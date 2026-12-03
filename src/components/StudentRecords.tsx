@@ -168,7 +168,7 @@ export function StudentRecords() {
         <p className="eyebrow">我的學習</p>
         <h1 className="page-title">我的練習記錄</h1>
         <p className="page-sub">
-          這裡顯示你自己的練習記錄（作答日期、課題、答對及答錯的題目），可隨時重看並下載。
+          這裡顯示你自己的練習記錄（開始及結束作答時間、課題、答對及答錯的題目），可隨時重看並下載。
           歷史科教師亦可在教師端查閱同一批記錄。
         </p>
         <p className="text-meta">

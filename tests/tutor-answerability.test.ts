@@ -664,4 +664,21 @@ describe("對話中的延伸追問及練習情境（2026-11-13 學生模擬）",
     });
     expect(decision.state).toBe("out-of-scope");
   });
+
+  it("詢問歷史科答題方法（資料題／漫畫題／論述題）不會被誤判為離題（2026-12-03 模擬補強）", () => {
+    for (const message of [
+      "我想知啲歷史題目點樣答「漫畫題」同「資料題」？",
+      "點樣寫DSE歷史論述題嘅駁論同相對重要性比較？",
+    ]) {
+      const decision = classifyTutorAnswerability({
+        message,
+        curriculum: EMPTY_CURRICULUM,
+        grounding: notCovered,
+        hasHistoryContext: false,
+        unclear: false,
+      });
+      expect(decision.state, message).toBe("C-general-knowledge");
+      expect(decision.scope, message).toBe("history");
+    }
+  });
 });

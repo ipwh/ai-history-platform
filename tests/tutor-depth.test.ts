@@ -17,6 +17,8 @@ describe("resolveTutorReplyDepth", () => {
     expect(resolveTutorReplyDepth("auto", "美國革命與法國大革命有哪些關係？")).toBe("advanced");
     expect(resolveTutorReplyDepth("auto", "英國如何對付美國革命？")).toBe("advanced");
     expect(resolveTutorReplyDepth("auto", "工業革命為何先在英國出現？")).toBe("advanced");
+    // 2026-12-03 模擬補強：香港粵語比較句式「有咩唔同」應達進階分析，不會降為精簡
+    expect(resolveTutorReplyDepth("auto", "古羅馬同古希臘有咩唔同？")).toBe("advanced");
   });
 
   it("評價／爭議類提問 → 挑戰・史觀", () => {
@@ -31,6 +33,8 @@ describe("resolveTutorReplyDepth", () => {
     expect(resolveTutorReplyDepth("auto", "你認為冷戰的結束是蘇聯內部崩潰的結果嗎？")).toBe(
       "challenge",
     );
+    // 2026-12-03 模擬補強：粵語比較評價「邊個…啲」應達挑戰・史觀，不會誤中「邊個」而降為精簡
+    expect(resolveTutorReplyDepth("auto", "柏林封鎖同古巴導彈危機邊個危險啲？")).toBe("challenge");
   });
 
   it("因果提問提及「不同意」不會被當成評價題", () => {

@@ -96,16 +96,25 @@ function accuracyPercent(record: PracticeRecordSession): number | null {
   return record.accuracy === null ? null : Math.round(record.accuracy * 100);
 }
 
+/** 結束作答時間的香港時間表示（供 Excel／Word／PDF 共用） */
+export function hongKongEndTime(record: PracticeRecordSession): string {
+  if (record.completedAt) return hongKongDateTime(record.completedAt);
+  if (record.lastAnsweredAt) return `未完成（最後提交：${hongKongDateTime(record.lastAnsweredAt)}）`;
+  return "未完成";
+}
+
 function sessionHeading(record: PracticeRecordSession): string {
   const learner = record.learnerName || record.learnerEmail || record.learnerLabel;
   const details = [record.learnerClassName, record.learnerStudentNumber]
     .filter((value): value is string => Boolean(value))
     .join("・");
-  return `${learner}${details ? `（${details}）` : ""}　${hongKongDateTime(record.createdAt)}　${record.topicTitle}　${record.modeLabel}`;
+  return `${learner}${details ? `（${details}）` : ""}　開始 ${hongKongDateTime(record.createdAt)} → 結束 ${hongKongEndTime(record)}　${record.topicTitle}　${record.modeLabel}`;
 }
 
 function sessionMeta(record: PracticeRecordSession): string {
   const parts = [
+    `開始作答：${hongKongDateTime(record.createdAt)}`,
+    `結束作答：${hongKongEndTime(record)}`,
     `練習類型：${record.modeLabel}`,
     `題目來源：${record.originLabel}`,
     `題型：${record.questionTypeLabels.join("、")}`,
@@ -165,7 +174,8 @@ function emptyNote(records: PracticeRecordSession[]): string | null {
 
 function buildXlsxBody(records: PracticeRecordSession[], options: RecordsExportOptions): Promise<Buffer> {
   const overviewColumns = [
-    "作答日期",
+    "開始作答時間",
+    "結束作答時間",
     "學生姓名",
     "班別",
     "學號",
@@ -185,6 +195,7 @@ function buildXlsxBody(records: PracticeRecordSession[], options: RecordsExportO
   ];
   const overviewRows: CellValue[][] = records.map((record) => [
     hongKongDateTime(record.createdAt),
+    hongKongEndTime(record),
     record.learnerName ?? "",
     record.learnerClassName ?? "",
     record.learnerStudentNumber ?? "",
@@ -202,13 +213,12 @@ function buildXlsxBody(records: PracticeRecordSession[], options: RecordsExportO
     accuracyPercent(record) ?? "",
     record.sessionId,
   ]);
-  // 逐題記錄與 CSV 共用欄位，但「作答日期」改用香港時間（與概況工作表一致）
-  const detailRows: CellValue[][] = records.flatMap((record) =>
-    recordRowValues(record).map(([createdAt, ...rest]) => [
-      hongKongDateTime(typeof createdAt === "string" ? createdAt : null),
-      ...rest,
-    ]),
-  );
+  // 逐題記錄與 CSV 共用欄位，但開始／結束作答時間改用香港時間（與概況工作表一致）
+  const detailRows: CellValue[][] = records.flatMap((record) => {
+    const startHk = hongKongDateTime(record.createdAt);
+    const endHk = hongKongEndTime(record);
+    return recordRowValues(record).map(([, , ...rest]) => [startHk, endHk, ...rest]);
+  });
 
   return buildXlsx(
     [
@@ -222,13 +232,13 @@ function buildXlsxBody(records: PracticeRecordSession[], options: RecordsExportO
         name: "練習概況",
         columns: overviewColumns,
         rows: overviewRows,
-        widths: [20, 12, 8, 8, 26, 28, 34, 12, 14, 16, 8, 8, 8, 8, 8, 12, 24],
+        widths: [20, 26, 12, 8, 8, 26, 28, 34, 12, 14, 16, 8, 8, 8, 8, 8, 12, 24],
       },
       {
         name: "逐題記錄",
         columns: [...RECORDS_ROW_HEADER],
         rows: detailRows,
-        widths: [20, 12, 8, 8, 26, 28, 34, 12, 14, 20, 8, 8, 60, 30, 30, 12, 24],
+        widths: [20, 26, 12, 8, 8, 26, 28, 34, 12, 14, 20, 8, 8, 60, 30, 30, 12, 24],
       },
     ],
     { title: "學生練習記錄" },

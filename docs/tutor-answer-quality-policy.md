@@ -259,3 +259,15 @@ C3 **不是**拒絕機制：提示詞明文「不可以因為找不到教材而�
 | 學生詢問 DSE 論述方法（例如「點樣寫駁論同相對重要性比較？」）被誤判為 `out-of-scope` | 在歷史題材辨識加入學科論述方法詞彙（`論述題`、`史料題`、`駁論`、`相對重要性`、`歷史分期`、`轉變與延續`、`分水嶺`） | [tutor-answerability.ts](../src/server/services/tutor-answerability.ts) |
 | 高中生查詢「聯合國處理環境同醫療問題」時誤跌落初中課題11，未優先檢索高中 `hs-topic-5` | 修正 `preferredTopicHasSharedScopedTerm` 長度下限（`>= 3`，讓「聯合國」命中）並補齊 `醫療`／`環境`／`九一八` 高中檢索擴充 | [tutor-grounding.ts](../src/server/services/tutor-grounding.ts) |
 | 高中生由論述工作台前來要求代寫全文或駁論段 | 在 `TUTOR_HOMEWORK_GUARD_STANDARD` 與 `TUTOR_HOMEWORK_GUARD_DEEP` 加入明確防代寫論述指示，改為只協助梳理時序、史實背景與思考框架，並引導回「高中 DSE 論述自學工作台」自行起草 | [tutor-grounding.ts](../src/server/services/tutor-grounding.ts)、[TutorView.tsx](../src/components/TutorView.tsx) |
+
+### 同日擴充模擬（中一至中六 24 條全級別學生提問）
+
+進一步模擬中一至中六各級學生冷啟動（不預選溫習課題）提問後，再檢出並修補 5 項缺口：
+
+| 發現的缺口 | 處理 | 相關程式 |
+| --- | --- | --- |
+| 學生問「點樣答漫畫題同資料題？」被誤判為 `out-of-scope` | 於 `HISTORICAL_CONCEPT_TERMS` 補收 `資料題`、`漫畫題`、`政治漫畫`、`歷史題`、`歷史科` | [tutor-answerability.ts](../src/server/services/tutor-answerability.ts) |
+| 粵語比較句式「古羅馬同古希臘有咩唔同？」降為 `standard` | `ANALYTICAL_PATTERN` 加入 `唔同\|不同(?!意)\|差別\|區別`（保留「不同意」不被誤判） | [tutor-depth.ts](../src/server/services/tutor-depth.ts) |
+| 粵語比較評價「柏林封鎖同古巴導彈危機邊個危險啲？」誤中 `邊個` 而降為 `standard` | `EVALUATIVE_PATTERN` 加入 `邊個[^？?]{1,8}啲\|邊一?項[^？?]{1,8}啲`，正確升為 `challenge` | [tutor-depth.ts](../src/server/services/tutor-depth.ts) |
+| 查詢「大蕭條／1929年華爾街股災」「香港五大氏族」「六七暴動／麥理浩」檢索落空（0 段） | 詞庫修正「經濟大蕭條」範疇為課題9 並補收教材用語「經濟大衰退」「華爾街股災」；補收「五大氏族」「姓族」「麥理浩」；為「六七暴動」指定 `topicId: "hs-topic-1"` | [history-lexicon.ts](../src/lib/history-lexicon.ts) |
+| 呼叫端直接傳入中五／中六原始級別（5／6）會錯過教材的 `level = 4` 同程度優先 | `guessTutorTopic` 與 `findTutorGrounding` 統一把 `studentLevel >= 4` 正規化為 `4` | [tutor-grounding.ts](../src/server/services/tutor-grounding.ts) |

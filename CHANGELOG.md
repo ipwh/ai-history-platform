@@ -16,6 +16,30 @@
 
 ---
 
+## [未發布] — 2026-12-03（三十四）：練習記錄明確標註開始及結束作答時間，並修補全級別學伴模擬檢出的 5 項缺口
+
+**狀態**：待部署（已推送 `main`，由 GitHub Actions CI 與 Cloud Build 自動建置）。
+
+### 變更
+
+- **「練習記錄（逐題作答）」與四種匯出明確註明開始及結束作答時間**：
+  - [PracticeRecordCard.tsx](src/components/PracticeRecordCard.tsx)：卡片標題由原本單一未標示的日期時間，改為清晰顯示**「開始作答」**與**「結束作答」**時間（已完成練習同時顯示「用時」；未完成練習若已有提交會顯示「未完成（最後提交：…）」，完全未作答則顯示「未完成」）；展開逐題作答時，每道已作答題目亦於右上角顯示**「提交時間」**。教師端（`/teacher/records`）與學生端（`/records`）共用此元件，兩端同步生效。
+  - [types.ts](src/lib/types.ts)、[practice-records.ts](src/server/services/practice-records.ts)：`PracticeRecordSession` 新增可選欄位 `lastAnsweredAt`、`PracticeRecordQuestion` 新增可選欄位 `answeredAt`，直接由 `attempts.answered_at` 計算，不涉及資料庫結構變更。
+  - [records-export.ts](src/server/services/records-export.ts)、[practice-records.ts](src/server/services/practice-records.ts)：CSV 及 Excel「逐題記錄」／「練習概況」將原「作答日期」改為獨立的**「開始作答時間」**與**「結束作答時間」**兩欄；Word 與 PDF 匯出的每節標題及摘要亦同步標註香港時間的開始與結束作答時間（未完成時清楚註明最後提交時間或未完成）。
+
+### 修正（全級別中一至中六 24 條模擬提問檢出的學伴缺口）
+
+- 詳見 [docs/tutor-answer-quality-policy.md](docs/tutor-answer-quality-policy.md) §13：
+  1. [tutor-answerability.ts](src/server/services/tutor-answerability.ts)：補收「資料題」「漫畫題」「政治漫畫」「歷史題」「歷史科」，修正詢問歷史答題技巧被誤判為 `out-of-scope` 的問題。
+  2. [tutor-depth.ts](src/server/services/tutor-depth.ts)：補收粵語比較「唔同／不同（排除『不同意』）／差別／區別」（→ `advanced`）及粵語比較評價「邊個…啲／邊一項…啲」（→ `challenge`，不再誤中 `邊個` 降為 `standard`）。
+  3. [history-lexicon.ts](src/lib/history-lexicon.ts)：修正「經濟大蕭條」範疇由無相關段落的課題7 改為課題9 並補收教材寫法「經濟大衰退」與「華爾街股災」；為「六七暴動」補上 `topicId: "hs-topic-1"`；補收「麥理浩」「五大氏族」「姓族」。
+  4. [tutor-grounding.ts](src/server/services/tutor-grounding.ts)：將 `studentLevel >= 4` 統一正規化為 `4`，避免中五／中六原始級別錯失高中同程度優先。
+
+### 驗證
+
+- 新增／更新回歸測試：[tests/records-export.test.ts](tests/records-export.test.ts)、[tests/practice-flow.test.ts](tests/practice-flow.test.ts)、[tests/tutor-depth.test.ts](tests/tutor-depth.test.ts)、[tests/tutor-answerability.test.ts](tests/tutor-answerability.test.ts)。
+- 12 個測試檔共 **632 項測試全部通過**；`npm run tutor:simulate-dse` **16／16 通過（0 缺口）**；`npm run typecheck`、`npm run lint`（0 errors）、`npm run build:webpack` 與 `npm run verify:build` 全部通過。
+
 ## [未發布] — 2026-12-03（三十三）：新增高中 DSE 歷史科卷二論述題自學功能及學伴 DSE 模擬修補
 
 **狀態**：待部署（已推送 `main`，由 GitHub Actions CI 與 Cloud Build 自動建置）。

@@ -1008,6 +1008,8 @@ export interface PracticeRecordQuestion {
   selfAssessment: "understood" | "needs-review" | null;
   aiVerdict: "correct" | "partial" | "incorrect" | null;
   answered: boolean;
+  /** 該題的提交作答時間（ISO 字串；未作答時為 null） */
+  answeredAt?: string | null;
 }
 
 /** 教師端查閱／匯出的一次練習記錄 */
@@ -1021,8 +1023,12 @@ export interface PracticeRecordSession {
   learnerEmail: string | null;
   topicId: string;
   topicTitle: string;
+  /** 開始作答時間（建立練習工作階段的 ISO 時間） */
   createdAt: string;
+  /** 結束作答時間（按「完成練習並查看結果」的 ISO 時間；未完成時為 null） */
   completedAt: string | null;
+  /** 最後一題的提交作答時間（未完成練習時供教師得知最後活動時間；完全未作答時為 null） */
+  lastAnsweredAt?: string | null;
   mode: PracticeMode;
   modeLabel: string;
   sourceSessionId: string | null;

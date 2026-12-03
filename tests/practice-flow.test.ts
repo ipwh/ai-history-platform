@@ -445,6 +445,12 @@ describe("學生練習流程（整合測試）", () => {
     const record = records[0];
     expect(record.learnerId).toBe(LEARNER);
     expect(record.createdAt.length).toBeGreaterThan(0);
+    const completedRecord = records.find((item) => item.completedAt !== null);
+    expect(completedRecord).toBeDefined();
+    expect(completedRecord?.lastAnsweredAt).not.toBeNull();
+    expect(
+      completedRecord?.questions.some((q) => q.answered && typeof q.answeredAt === "string"),
+    ).toBe(true);
     expect(record.topicTitle.length).toBeGreaterThan(0);
     expect(record.questionTypeLabels.length).toBeGreaterThan(0);
     expect(record.questions).toHaveLength(record.totalQuestions);
@@ -550,11 +556,12 @@ describe("學生練習流程（整合測試）", () => {
     });
   });
 
-  it("練習記錄可匯出 CSV，欄位包含作答日期、課題、題型及結果", () => {
+  it("練習記錄可匯出 CSV，欄位包含開始及結束作答時間、課題、題型及結果", () => {
     const csv = recordsService.buildRecordsCsv(
       recordsService.listPracticeRecords({ learnerId: LEARNER }),
     );
-    expect(csv).toContain("作答日期");
+    expect(csv).toContain("開始作答時間");
+    expect(csv).toContain("結束作答時間");
     expect(csv).toContain("學生姓名");
     expect(csv).toContain("班別");
     expect(csv).toContain("學號");

@@ -15,9 +15,14 @@ import type { PracticeRecordSession } from "@/lib/types";
 import {
   buildRecordsExport,
   hongKongDateTime,
+  hongKongEndTime,
   MAX_READABLE_SESSIONS,
   parseRecordsExportFormat,
 } from "@/server/services/records-export";
+import {
+  formatPracticeDuration,
+  formatPracticeEndTime,
+} from "@/components/PracticeRecordCard";
 
 function makeRecord(overrides: Partial<PracticeRecordSession> = {}): PracticeRecordSession {
   return {
@@ -133,10 +138,48 @@ describe("匯出格式", () => {
     expect(result.contentType).toContain("text/csv");
     expect(result.filename).toBe("practice-records-2026-10-22.csv");
     const text = result.body.toString("utf8");
-    expect(text.startsWith("\uFEFF作答日期,")).toBe(true);
+    expect(text.startsWith("\uFEFF開始作答時間,結束作答時間,")).toBe(true);
+    expect(text).toContain("2026-10-21T06:40:42.068Z,2026-10-21T06:45:00.000Z");
     expect(text).toContain("練習類型,題目來源");
     expect(text).toContain("一般練習,AI 即時生成");
     expect(text).toContain("'=1+1");
+  });
+
+  it("開始及結束作答時間於已完成、未完成（有作答）及未完成（無作答）皆清晰區分", async () => {
+    const completed = makeRecord();
+    expect(hongKongEndTime(completed)).toBe("2026-10-21 14:45");
+    expect(formatPracticeDuration(completed.createdAt, completed.completedAt)).toBe("4 分 18 秒");
+
+    const incompleteWithAnswer = makeRecord({
+      completedAt: null,
+      lastAnsweredAt: "2026-10-21T06:42:00.000Z",
+    });
+    expect(hongKongEndTime(incompleteWithAnswer)).toBe("未完成（最後提交：2026-10-21 14:42）");
+    expect(formatPracticeEndTime(incompleteWithAnswer)).toContain("未完成（最後提交：");
+    expect(formatPracticeDuration(incompleteWithAnswer.createdAt, null)).toBeNull();
+
+    const incompleteEmpty = makeRecord({
+      completedAt: null,
+      lastAnsweredAt: null,
+    });
+    expect(hongKongEndTime(incompleteEmpty)).toBe("未完成");
+    expect(formatPracticeEndTime(incompleteEmpty)).toBe("未完成");
+
+    // 驗證 DOCX 與 PDF 都會清楚標註「開始作答」及「結束作答」
+    const docx = await buildRecordsExport([completed, incompleteWithAnswer], { format: "docx" });
+    const docxFiles = await unzip(docx.body);
+    expect(docxFiles["word/document.xml"]).toContain("開始作答：2026-10-21 14:40");
+    expect(docxFiles["word/document.xml"]).toContain("結束作答：2026-10-21 14:45");
+    expect(docxFiles["word/document.xml"]).toContain("結束作答：未完成（最後提交：2026-10-21 14:42）");
+
+    const xlsx = await buildRecordsExport([completed, incompleteWithAnswer], { format: "xlsx" });
+    const xlsxFiles = await unzip(xlsx.body);
+    expect(xlsxFiles["xl/worksheets/sheet2.xml"]).toContain("開始作答時間");
+    expect(xlsxFiles["xl/worksheets/sheet2.xml"]).toContain("結束作答時間");
+    expect(xlsxFiles["xl/worksheets/sheet2.xml"]).toContain("2026-10-21 14:45");
+    expect(xlsxFiles["xl/worksheets/sheet2.xml"]).toContain("未完成（最後提交：2026-10-21 14:42）");
+    expect(xlsxFiles["xl/worksheets/sheet3.xml"]).toContain("開始作答時間");
+    expect(xlsxFiles["xl/worksheets/sheet3.xml"]).toContain("結束作答時間");
   });
 
   it("待教師覆核的答案在 CSV 結果欄同樣標明", async () => {

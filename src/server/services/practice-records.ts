@@ -166,11 +166,20 @@ function buildSessionRecord(
       selfAssessment: attempt?.selfAssessment ?? null,
       aiVerdict: attempt?.aiGrading?.verdict ?? null,
       answered: attempt !== null && attempt.answer.trim().length > 0,
+      answeredAt: attempt?.answeredAt ?? null,
     };
   });
 
   const graded = rows.filter((row) => row.isCorrect !== null);
   const correctCount = graded.filter((row) => row.isCorrect === true).length;
+  let lastAnsweredAt: string | null = null;
+  for (const row of rows) {
+    if (row.answered && row.answeredAt) {
+      if (lastAnsweredAt === null || row.answeredAt > lastAnsweredAt) {
+        lastAnsweredAt = row.answeredAt;
+      }
+    }
+  }
 
   return {
     sessionId: session.id,
@@ -186,6 +195,7 @@ function buildSessionRecord(
     topicTitle,
     createdAt: session.createdAt,
     completedAt: session.completedAt,
+    lastAnsweredAt,
     mode: session.mode,
     modeLabel: PRACTICE_MODE_LABELS[session.mode],
     sourceSessionId: session.sourceSessionId,
@@ -330,7 +340,8 @@ export function recordOutcomeLabel(row: PracticeRecordQuestion): string {
 
 /** 逐題記錄的欄位（CSV 及 XLSX 的「逐題記錄」工作表共用，次序不可任意改動） */
 export const RECORDS_ROW_HEADER = [
-  "作答日期",
+  "開始作答時間",
+  "結束作答時間",
   "學生姓名",
   "班別",
   "學號",
@@ -349,10 +360,19 @@ export const RECORDS_ROW_HEADER = [
   "練習編號",
 ] as const;
 
+/** 結束作答時間的純文字表示（CSV 用 ISO；未完成時註明最後提交時間或未完成） */
+export function recordEndTimeRaw(record: PracticeRecordSession): string {
+  if (record.completedAt) return record.completedAt;
+  if (record.lastAnsweredAt) return `未完成（最後提交：${record.lastAnsweredAt}）`;
+  return "未完成";
+}
+
 /** 一次練習中的每道題目各成一列（與 RECORDS_ROW_HEADER 對應） */
 export function recordRowValues(record: PracticeRecordSession): (string | null)[][] {
+  const endTime = recordEndTimeRaw(record);
   return record.questions.map((row) => [
     record.createdAt,
+    endTime,
     record.learnerName,
     record.learnerClassName,
     record.learnerStudentNumber,

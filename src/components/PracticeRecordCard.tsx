@@ -11,6 +11,33 @@ export function formatDateTime(value: string): string {
   return date.toLocaleString("zh-HK", { hour12: false });
 }
 
+/** 計算開始至結束的作答時長（無效或負值回傳 null） */
+export function formatPracticeDuration(startedAt: string, endedAt: string | null): string | null {
+  if (!endedAt) return null;
+  const startMs = new Date(startedAt).getTime();
+  const endMs = new Date(endedAt).getTime();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return null;
+  const totalSeconds = Math.round((endMs - startMs) / 1000);
+  if (totalSeconds < 60) return `${totalSeconds} 秒`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const remSeconds = totalSeconds % 60;
+  if (totalMinutes < 60) {
+    return remSeconds > 0 ? `${totalMinutes} 分 ${remSeconds} 秒` : `${totalMinutes} 分鐘`;
+  }
+  const hours = Math.floor(totalMinutes / 60);
+  const remMinutes = totalMinutes % 60;
+  return remMinutes > 0 ? `${hours} 小時 ${remMinutes} 分鐘` : `${hours} 小時`;
+}
+
+/** 結束作答時間的顯示文字（已完成顯示結束時間；未完成顯示最後提交時間或未完成） */
+export function formatPracticeEndTime(
+  record: Pick<PracticeRecordSession, "completedAt" | "lastAnsweredAt">,
+): string {
+  if (record.completedAt) return formatDateTime(record.completedAt);
+  if (record.lastAnsweredAt) return `未完成（最後提交：${formatDateTime(record.lastAnsweredAt)}）`;
+  return "未完成";
+}
+
 function outcomeBadge(record: PracticeRecordQuestion) {
   if (!record.answered) return { label: "未作答", className: "badge" };
   if (record.isCorrect === true) return { label: "答對", className: "badge badge-success" };
@@ -88,6 +115,7 @@ export function PracticeRecordCard({
   const visible = record.questions
     .map((question, index) => ({ question, index }))
     .filter((item) => !wrongOnly || needsReview(item.question));
+  const durationLabel = formatPracticeDuration(record.createdAt, record.completedAt);
 
   return (
     <article
@@ -103,7 +131,16 @@ export function PracticeRecordCard({
               .join(" ・ ")}
           </span>
         ) : null}
-        <span className="font-semibold">{formatDateTime(record.createdAt)}</span>
+        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="font-semibold">開始作答：{formatDateTime(record.createdAt)}</span>
+          <span className="text-gray-400" aria-hidden="true">→</span>
+          <span className={record.completedAt ? "font-semibold" : "text-amber-700 font-medium"}>
+            結束作答：{formatPracticeEndTime(record)}
+          </span>
+          {durationLabel ? (
+            <span className="text-xs text-gray-500">（用時 {durationLabel}）</span>
+          ) : null}
+        </span>
         <span>{topicLabel ?? record.topicTitle}</span>
         <span
           className={record.mode === "wrong-only" ? "badge badge-warning" : "badge badge-accent"}
@@ -193,6 +230,11 @@ export function PracticeRecordCard({
                     ) : null}
                     {question.sectionTitle ? (
                       <span className="text-xs text-gray-500">{question.sectionTitle}</span>
+                    ) : null}
+                    {question.answered && question.answeredAt ? (
+                      <span className="text-xs text-gray-500 ml-auto">
+                        提交時間：{formatDateTime(question.answeredAt)}
+                      </span>
                     ) : null}
                   </div>
                   <p className="whitespace-pre-wrap font-medium">{question.question}</p>

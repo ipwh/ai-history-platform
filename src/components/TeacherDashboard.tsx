@@ -91,7 +91,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail?: string | nul
           <StatBox label="有記錄的學習者" value={`${records.learners}`} />
         </div>
         <p className="text-sm text-gray-600">
-          學生的練習記錄會自動留檔（包含作答日期、課題、題型及答對／答錯的題目），
+          學生的練習記錄會自動留檔（包含開始及結束作答時間、課題、題型及答對／答錯的題目），
           教師可在「學習記錄」頁查閱及下載 CSV。
         </p>
         <div>

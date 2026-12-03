@@ -1182,7 +1182,11 @@ export function guessTutorTopic(
     [...normalizedText.matchAll(/課題\s*(\d+)/g)].map((match) => `topic-${match[1]}`),
   );
   const looseTerms = new Set(findLooseHistoryTerms(normalizedText));
-  const studentLevel = options.studentLevel ?? null;
+  // 高中課程（中四至中六）在教材資料庫統一標示為 level = 4，避免傳入 5／6 時錯失同程度優先
+  const studentLevel =
+    options.studentLevel !== null && options.studentLevel !== undefined
+      ? Math.min(options.studentLevel, 4)
+      : null;
 
   const isBetter = (candidate: TutorTopicGuess, current: TutorTopicGuess | null): boolean => {
     if (current === null) return true;
@@ -1879,7 +1883,11 @@ export function findTutorGrounding(
     // 次序：① 當前提問明確指出的課題 → ② 學生設定的學習目標（soft prior）
     //      → ③ 對話歷史。學習目標只在提問本身沒有課題線索時才生效。
     const preferredTopicId = options.preferredTopicId ?? null;
-    const studentLevel = options.studentLevel ?? null;
+    // 高中課程（中四至中六）在教材資料庫統一標示為 level = 4，避免傳入 5／6 時錯失同程度優先
+  const studentLevel =
+    options.studentLevel !== null && options.studentLevel !== undefined
+      ? Math.min(options.studentLevel, 4)
+      : null;
     const currentGuess = guessTutorTopic(message, topics, sectionsByTopic, { studentLevel });
     const preferredTopic =
       preferredTopicId === null ? null : (topics.find((topic) => topic.id === preferredTopicId) ?? null);

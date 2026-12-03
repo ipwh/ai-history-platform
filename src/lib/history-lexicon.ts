@@ -459,8 +459,8 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
   /* 課題4 早期香港地區的歷史 */
   {
     canonical: "新界五大族",
-    // 2026-11-02：教材分節寫「新界五大姓族」，學生亦慣用此寫法。
-    aliases: ["五大族", "新界五大氏族", "新界五大姓族", "五大姓族", "five major clans", "five clans of the new territories"],
+    // 2026-11-02：教材分節寫「新界五大姓族」，學生亦慣用此寫法；2026-12-03 補收「五大氏族」。
+    aliases: ["五大族", "五大氏族", "新界五大氏族", "新界五大姓族", "五大姓族", "five major clans", "five clans of the new territories"],
     category: "institution",
     scope: "課題4",
   },
@@ -472,7 +472,7 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
   },
   {
     canonical: "宗族",
-    aliases: ["氏族", "家族制度", "clan"],
+    aliases: ["氏族", "姓族", "家族制度", "clan"],
     category: "institution",
     scope: "課題4",
   },
@@ -954,10 +954,12 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
     scope: "課題7",
   },
   {
+    // 2026-12-03 模擬補強：校本教材於課題9（25段）及高中課題4（13段）主要寫「經濟大衰退」，
+    // 學生常問「大蕭條／1929年華爾街股災」；舊設 scope「課題7」無相關段落導致檢索落空。
     canonical: "經濟大蕭條",
-    aliases: ["大蕭條", "大蕭條時期", "great depression"],
+    aliases: ["經濟大衰退", "大蕭條", "大蕭條時期", "華爾街股災", "1929年股災", "great depression", "wall street crash"],
     category: "event",
-    scope: "課題7",
+    scope: "課題9",
   },
   {
     canonical: "羅斯福新政",
@@ -1542,10 +1544,19 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
   },
   {
     // 2026-11-02：教材在高中課題1（香港的現代化與蛻變，3 段）；學生亦會問「六七暴動」。
+    // 2026-12-03：指定 topicId 為 hs-topic-1，避免「高中」歧義範疇令檢索落空。
     canonical: "六七暴動",
     aliases: ["1967年暴動", "六七事件", "1967 riots", "1967 disturbances", "1967 leftist riots"],
     category: "event",
     scope: "高中",
+    topicId: "hs-topic-1",
+  },
+  {
+    // 2026-12-03：教材在課題12（13段）及高中課題1（3段）均有麥理浩改革內容。
+    canonical: "麥理浩",
+    aliases: ["麥理浩爵士", "麥理浩時期", "麥理浩改革", "murray maclehose", "maclehose"],
+    category: "person",
+    scope: "課題12",
   },
   {
     canonical: "九年免費教育",
