@@ -10,6 +10,7 @@ import { ErrorNotice, Loading, Notice, StatBox } from "@/components/ui";
 const QUICK_ACTIONS = [
   { href: "/teacher/questions", label: "題目管理、處理回報" },
   { href: "/teacher/questions/generate", label: "生成題目並審核" },
+  { href: "/teacher/essays", label: "高中 DSE 論述題管理與公開試參考" },
   { href: "/teacher/records", label: "查看／下載學生練習記錄" },
   { href: "/teacher/tutor", label: "學伴使用概況（只有統計）" },
   { href: "/", label: "學生端測試（以教師身分練習）" },

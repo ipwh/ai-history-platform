@@ -1591,6 +1591,110 @@ export const MIGRATIONS: Migration[] = [
       `ALTER TABLE tutor_messages ADD COLUMN replyDepth TEXT NOT NULL DEFAULT 'standard'`,
     ],
   },
+  {
+    id: "0036-dse-essay-self-study",
+    statements: [
+      // ── 香港 DSE 歷史科論述題（卷二）自學模組（中四至中六中文組）────────
+      //
+      // 與既有客觀題（questions / practice_sessions / practice_answers）完全隔離：
+      // 不影響答對率、錯題重溫佇列及中四每日練習匯出報表。
+      //
+      // 1. 教師專用公開試參考語料（學生端與學伴永不查詢，嚴守版權與隔離邊界）
+      `CREATE TABLE IF NOT EXISTS essay_reference_samples (
+        id TEXT PRIMARY KEY,
+        exam_year TEXT NOT NULL DEFAULT '',
+        paper_label TEXT NOT NULL DEFAULT '',
+        curriculum_theme TEXT NOT NULL CHECK (curriculum_theme IN ('A', 'B', 'AB')),
+        topic_ids_json TEXT NOT NULL DEFAULT '[]',
+        essay_type TEXT NOT NULL,
+        prompt_text TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        created_by TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_essay_ref_theme_created
+         ON essay_reference_samples(curriculum_theme, created_at DESC)`,
+      // 2. 校本論述題與評量藍圖（blueprint_json 僅供伺服器端批改，永不傳送學生端）
+      `CREATE TABLE IF NOT EXISTS essay_prompts (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        prompt_text TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'zh' CHECK (language = 'zh'),
+        curriculum_theme TEXT NOT NULL CHECK (curriculum_theme IN ('A', 'B', 'AB')),
+        topic_ids_json TEXT NOT NULL DEFAULT '[]',
+        section_ids_json TEXT NOT NULL DEFAULT '[]',
+        essay_type TEXT NOT NULL,
+        time_span TEXT NOT NULL DEFAULT '',
+        student_hints_json TEXT NOT NULL DEFAULT '{}',
+        blueprint_json TEXT NOT NULL DEFAULT '{}',
+        reference_sample_ids_json TEXT NOT NULL DEFAULT '[]',
+        similarity_warning INTEGER NOT NULL DEFAULT 0 CHECK (similarity_warning IN (0, 1)),
+        max_similarity_score REAL NOT NULL DEFAULT 0,
+        origin TEXT NOT NULL DEFAULT 'teacher-authored',
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published', 'disabled')),
+        revision INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_essay_prompts_status_theme
+         ON essay_prompts(status, curriculum_theme, updated_at DESC)`,
+      // 3. 論述題教師審批紀錄（append-only，與 question_reviews 相同稽核精神）
+      `CREATE TABLE IF NOT EXISTS essay_prompt_reviews (
+        id TEXT PRIMARY KEY,
+        prompt_id TEXT NOT NULL REFERENCES essay_prompts(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        decision TEXT NOT NULL CHECK (decision IN ('approved', 'returned', 'disabled')),
+        reason TEXT NOT NULL DEFAULT '',
+        actor_email TEXT NOT NULL,
+        actor_role TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_essay_prompt_reviews_prompt
+         ON essay_prompt_reviews(prompt_id, created_at DESC)`,
+      // 4. 學生四階論述自學工作階段與草稿（支援自動存檔與離開續寫）
+      `CREATE TABLE IF NOT EXISTS essay_attempts (
+        id TEXT PRIMARY KEY,
+        learner_id TEXT NOT NULL REFERENCES learners(id) ON DELETE CASCADE,
+        prompt_id TEXT NOT NULL REFERENCES essay_prompts(id) ON DELETE CASCADE,
+        stage TEXT NOT NULL CHECK (stage IN ('unpack', 'outline', 'paragraph', 'full')),
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'revised')),
+        timed_mode INTEGER NOT NULL DEFAULT 0 CHECK (timed_mode IN (0, 1)),
+        elapsed_seconds INTEGER NOT NULL DEFAULT 0 CHECK (elapsed_seconds >= 0),
+        draft_json TEXT NOT NULL DEFAULT '{}',
+        word_count INTEGER NOT NULL DEFAULT 0 CHECK (word_count >= 0),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_essay_attempts_learner_updated
+         ON essay_attempts(learner_id, updated_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_essay_attempts_prompt_learner
+         ON essay_attempts(prompt_id, learner_id, stage)`,
+      // 5. 提交與修訂快照（支援 V1→V2 對比及教師抽樣批註）
+      `CREATE TABLE IF NOT EXISTS essay_submissions (
+        id TEXT PRIMARY KEY,
+        attempt_id TEXT NOT NULL REFERENCES essay_attempts(id) ON DELETE CASCADE,
+        version_no INTEGER NOT NULL CHECK (version_no >= 1),
+        content_json TEXT NOT NULL DEFAULT '{}',
+        word_count INTEGER NOT NULL DEFAULT 0 CHECK (word_count >= 0),
+        feedback_json TEXT NOT NULL DEFAULT '{}',
+        estimated_band TEXT,
+        band_cap_reasons_json TEXT NOT NULL DEFAULT '[]',
+        teacher_note TEXT,
+        teacher_email TEXT,
+        teacher_noted_at TEXT,
+        prompt_version TEXT NOT NULL DEFAULT '',
+        provider TEXT NOT NULL DEFAULT 'mock',
+        model TEXT,
+        tokens_used INTEGER NOT NULL DEFAULT 0 CHECK (tokens_used >= 0),
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_essay_submissions_attempt_ver
+         ON essay_submissions(attempt_id, version_no DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_essay_submissions_created
+         ON essay_submissions(created_at DESC)`,
+    ],
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

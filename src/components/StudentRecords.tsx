@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, getLearnerId } from "@/lib/api-client";
 import { practiceTopicLabel } from "@/lib/practice-summary";
 import type {
+  AuthStatus,
   PracticeRecordSession,
   PracticeRecordSummary,
   PracticeRecordTopicOption,
@@ -13,6 +14,7 @@ import type {
 } from "@/lib/types";
 import { EmptyState, ErrorNotice, Loading, Notice, StatBox } from "@/components/ui";
 import { PracticeRecordCard } from "@/components/PracticeRecordCard";
+import { StudentEssayRecords } from "@/components/StudentEssayRecords";
 
 interface Filters {
   topicId: string;
@@ -69,6 +71,32 @@ export function StudentRecords() {
   const [wrongOnly, setWrongOnly] = useState(false);
   /** 篩選表單預設收起：大部分學生只想看記錄，不需要每次都見到七個輸入框 */
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [essayAllowed, setEssayAllowed] = useState(false);
+  const [activeTab, setActiveTab] = useState<"practice" | "essay">(() => {
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("tab") === "essay"
+        ? "essay"
+        : "practice";
+    }
+    return "practice";
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<AuthStatus>("/api/auth/session")
+      .then((status) => {
+        if (!cancelled) {
+          setEssayAllowed(status.essayAllowed === true || status.enabled === false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setEssayAllowed(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const fetchRecords = useCallback(async (filters: Filters): Promise<StudentRecordsPayload> => {
     const params = new URLSearchParams(queryString(filters));
@@ -144,10 +172,36 @@ export function StudentRecords() {
           歷史科教師亦可在教師端查閱同一批記錄。
         </p>
         <p className="text-meta">
-          {summary.sessions > 0 ? `共 ${summary.sessions} 次練習` : "尚未有練習記錄"}
+          {summary.sessions > 0 ? `共 ${summary.sessions} 次客觀題練習` : "尚未有客觀題練習記錄"}
         </p>
+        {essayAllowed ? (
+          <div className="flex flex-wrap gap-2 pt-2" role="tablist" aria-label="切換記錄類別">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "practice"}
+              className={`btn text-xs ${activeTab === "practice" ? "btn-primary" : ""}`}
+              onClick={() => setActiveTab("practice")}
+            >
+              📝 客觀題練習記錄（MC／填充）
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "essay"}
+              className={`btn text-xs ${activeTab === "essay" ? "btn-primary" : ""}`}
+              onClick={() => setActiveTab("essay")}
+            >
+              ✍️ DSE 論述題自學記錄（獨立統計）
+            </button>
+          </div>
+        ) : null}
       </header>
 
+      {essayAllowed && activeTab === "essay" ? <StudentEssayRecords /> : null}
+
+      {essayAllowed && activeTab === "essay" ? null : (
+      <>
       <section className="card flex flex-col gap-3">
         <div className="card__heading">
           <h2 className="card__title">篩選記錄</h2>
@@ -378,6 +432,8 @@ export function StudentRecords() {
           />
         ))}
       </section>
+      </>
+      )}
     </div>
   );
 }

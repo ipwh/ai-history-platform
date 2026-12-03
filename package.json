@@ -72,7 +72,9 @@
     "search:materials": "node scripts/search-materials.mjs",
     "build:answer-plan": "tsx scripts/build-answer-verification-plan.ts",
     "plan:topic-focus": "tsx scripts/plan-topic-focus.ts",
-    "tutor:export-utterances": "tsx scripts/export-tutor-utterances.ts"
+    "tutor:export-utterances": "tsx scripts/export-tutor-utterances.ts",
+    "tutor:simulate-dse": "tsx scripts/simulate-dse-tutor-gaps.ts",
+    "essay:eval": "tsx scripts/essay-golden-eval.ts"
   },
   "dependencies": {
     "jszip": "^3.10.2",

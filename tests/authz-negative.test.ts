@@ -234,6 +234,84 @@ const ROUTES: RouteCase[] = [
     load: () => import("@/app/api/teacher/reports/route"),
     body: { reportId: "missing-report", status: "resolved" },
   },
+  // 高中 DSE 論述自學（2026-12-03）：參考題庫、原創論述題審核、AI 生成與抽樣批註均限教師／管理員
+  {
+    target: "GET /api/teacher/essays/references",
+    method: "GET",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/references/route"),
+  },
+  {
+    target: "POST /api/teacher/essays/references",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/references/route"),
+    body: { sourceLabel: "測試", promptText: "" },
+  },
+  {
+    target: "DELETE /api/teacher/essays/references/[sampleId]",
+    method: "DELETE",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/references/[sampleId]/route"),
+    params: { sampleId: "missing-sample" },
+  },
+  {
+    target: "GET /api/teacher/essays/prompts",
+    method: "GET",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/prompts/route"),
+  },
+  {
+    target: "POST /api/teacher/essays/prompts",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/prompts/route"),
+    body: {},
+  },
+  {
+    target: "GET /api/teacher/essays/prompts/[promptId]",
+    method: "GET",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/prompts/[promptId]/route"),
+    params: { promptId: "missing-prompt" },
+  },
+  {
+    target: "PATCH /api/teacher/essays/prompts/[promptId]",
+    method: "PATCH",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/prompts/[promptId]/route"),
+    params: { promptId: "missing-prompt" },
+    body: {},
+  },
+  {
+    target: "POST /api/teacher/essays/prompts/[promptId]/review",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/prompts/[promptId]/review/route"),
+    params: { promptId: "missing-prompt" },
+    body: { decision: "approved" },
+  },
+  {
+    target: "POST /api/teacher/essays/generate",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/generate/route"),
+    body: { topicId: "hs-topic-1", archetype: "to-what-extent" },
+  },
+  {
+    target: "GET /api/teacher/essays/analytics",
+    method: "GET",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/analytics/route"),
+  },
+  {
+    target: "POST /api/teacher/essays/submissions/[submissionId]/note",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/essays/submissions/[submissionId]/note/route"),
+    params: { submissionId: "missing-submission" },
+    body: { note: "測試批註" },
+  },
   {
     target: "POST /api/health（後台系統資訊）",
     method: "POST",
@@ -523,6 +601,17 @@ const PUBLIC_API_ROUTES = new Set([
   // 練習→學伴的安全上下文（只回學生本來就看得到的欄位）。
   // 負向授權（401／他人練習 403／未發布題目 404）見 tests/tutor-practice-link.test.ts。
   "GET /api/tutor/practice-context",
+  // 高中 DSE 論述自學（只限名冊內中四至中六學生，或教師／管理員預覽；身分由工作階段推導，
+  // 絕不回傳 blueprint_json 或 essay_reference_samples）。
+  // 負向授權（初中 403／跨學生 404／不洩露 blueprint）見 tests/essay-self-study.test.ts。
+  "GET /api/essay/prompts",
+  "GET /api/essay/prompts/[promptId]",
+  "POST /api/essay/attempts",
+  "GET /api/essay/attempts/[attemptId]",
+  "PATCH /api/essay/attempts/[attemptId]",
+  "POST /api/essay/attempts/[attemptId]/feedback",
+  "GET /api/essay/records",
+  "GET /api/essay/records/export",
 ]);
 
 /** 由檔案系統取得完整的 API 路由清單（route.ts 及其匯出的 HTTP 方法） */

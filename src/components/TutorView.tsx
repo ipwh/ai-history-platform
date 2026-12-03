@@ -455,7 +455,33 @@ export function TutorView({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    if (params.get("from") !== "practice") return;
+    const from = params.get("from");
+    if (from === "essay") {
+      const topicId = params.get("topicId")?.trim() ?? "";
+      const essayTitle = params.get("essayTitle")?.trim() ?? "";
+      let cancelled = false;
+      void Promise.resolve().then(() => {
+        if (cancelled) return;
+        if (topicId.length > 0) setGoalTopicId(topicId);
+        if (essayTitle.length > 0) {
+          setOpening({
+            topicTitle: `DSE 論述題查史實：${essayTitle}`,
+            stemSummary:
+              "你正由高中 DSE 論述自學工作台前來查詢史實背景。學伴會依校本高中筆記協助你梳理概念、時序與史實證據，但不會代寫論述段落或範文。",
+            skillHint: "建議先查詢不確定的年份、人物或政策背景，再返回工作台用自己的文字組織比較論點。",
+            suggestions: [
+              `請按校本筆記梳理「${essayTitle}」涉及的主要發展階段與關鍵年份。`,
+              `「${essayTitle}」這題除了主要因素之外，課本還提到哪些其他相關因素？`,
+              `在分析「${essayTitle}」時，有哪些容易混淆的歷史概念或時期界線需要注意？`,
+            ],
+          });
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (from !== "practice") return;
     const questionId = params.get("questionId");
     if (questionId === null || questionId.length === 0) return;
     const practiceSessionId = params.get("sessionId");
@@ -837,10 +863,12 @@ export function TutorView({
       {returnHref !== null ? (
         <div className="practice-return" role="navigation" aria-label="返回練習">
           <Link className="btn btn-primary" href={returnHref}>
-            ← 返回這題繼續作答
+            {returnHref.startsWith("/essay") ? "← 返回論述自學工作台" : "← 返回這題繼續作答"}
           </Link>
           <span className="practice-return__hint">
-            你的作答及回饋已儲存，返回後會回到同一題。
+            {returnHref.startsWith("/essay")
+              ? "你的論述草稿已自動儲存，查完史實後可隨時返回續寫。"
+              : "你的作答及回饋已儲存，返回後會回到同一題。"}
           </span>
         </div>
       ) : null}

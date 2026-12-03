@@ -248,3 +248,14 @@ C3 **不是**拒絕機制：提示詞明文「不可以因為找不到教材而�
 
 **用語整理（同日）**：全部文件及介面中指向權利的字眼一律改為「使用授權」（`rights_confirmed_at`
 語意不變：只記錄「誰在何時確認學校有權向學生發布」，不代表已取得任何第三方授權）。
+
+## 13. 2026-12-03 更新（高中 DSE 論述自學聯動與 16 題模擬修補）
+
+配合高中 DSE 卷二論述題自學功能（見 [dse-essay-self-study.md](dse-essay-self-study.md)），以 16 條模擬高中 DSE 學生提問（`npm run tutor:simulate-dse`，涵蓋 5 個高中課題、粵語問法、評價判斷、方法論查詢及防代寫對照）實測後，修補 4 項缺口：
+
+| 發現的缺口 | 處理 | 相關程式 |
+| --- | --- | --- |
+| DSE 高頻評價口語（「有幾重要」「幾大影響」「分水嶺」「轉捩點」「主要由…引起」）被降為 `advanced` | 擴充評價與因果判斷規則，升為 `challenge` 深度，同時保留既有中階分析回歸（例如「美國革命有多大影響？」仍維持 `advanced`） | [tutor-depth.ts](../src/server/services/tutor-depth.ts) |
+| 學生詢問 DSE 論述方法（例如「點樣寫駁論同相對重要性比較？」）被誤判為 `out-of-scope` | 在歷史題材辨識加入學科論述方法詞彙（`論述題`、`史料題`、`駁論`、`相對重要性`、`歷史分期`、`轉變與延續`、`分水嶺`） | [tutor-answerability.ts](../src/server/services/tutor-answerability.ts) |
+| 高中生查詢「聯合國處理環境同醫療問題」時誤跌落初中課題11，未優先檢索高中 `hs-topic-5` | 修正 `preferredTopicHasSharedScopedTerm` 長度下限（`>= 3`，讓「聯合國」命中）並補齊 `醫療`／`環境`／`九一八` 高中檢索擴充 | [tutor-grounding.ts](../src/server/services/tutor-grounding.ts) |
+| 高中生由論述工作台前來要求代寫全文或駁論段 | 在 `TUTOR_HOMEWORK_GUARD_STANDARD` 與 `TUTOR_HOMEWORK_GUARD_DEEP` 加入明確防代寫論述指示，改為只協助梳理時序、史實背景與思考框架，並引導回「高中 DSE 論述自學工作台」自行起草 | [tutor-grounding.ts](../src/server/services/tutor-grounding.ts)、[TutorView.tsx](../src/components/TutorView.tsx) |

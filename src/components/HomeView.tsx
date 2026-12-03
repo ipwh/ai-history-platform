@@ -364,6 +364,29 @@ export function HomeView() {
           <p className="level-banner__count">{levelTopics.length} 個課題</p>
         </div>
 
+        {activeStage === "senior" && (auth?.essayAllowed === true || auth?.enabled === false) ? (
+          <div
+            className="card flex flex-wrap items-center justify-between gap-3"
+            style={{
+              borderColor: "var(--accent)",
+              background: "var(--accent-soft)",
+            }}
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                中四至中六中文組專區 ・ HKDSE 歷史科試卷二（25 分制校準）
+              </p>
+              <p className="font-bold text-base">✍️ DSE 歷史科論述題自學工作坊</p>
+              <p className="text-xs text-gray-700">
+                涵蓋全部 5 個高中課題與跨課題比較題：四階鷹架（審題 → 論綱 → PEEL／駁論單段 → 限時完整論述與修訂閉環），並附高中參考估算等級區間（不混入選擇題／填充題統計）。
+              </p>
+            </div>
+            <Link href="/essay" className="btn btn-primary text-sm shrink-0">
+              進入論述自學工作坊 →
+            </Link>
+          </div>
+        ) : null}
+
         <p className="text-xs text-gray-500">
           課題卡的「題庫進度 A／B 題」＝你在這課題做過的題庫題目（A）佔該課題已發布題庫題目總數（B）的比例；
           同一題只算一次，<strong>不要求全部完成</strong>。只練習 AI 即時生成的題目時，這個數字不會增加

@@ -16,6 +16,46 @@
 
 ---
 
+## [未發布] — 2026-12-03（三十三）：新增高中 DSE 歷史科卷二論述題自學功能及學伴 DSE 模擬修補
+
+**狀態**：待部署（已推送 `main`，由 GitHub Actions CI 與 Cloud Build 自動建置）。
+
+### 新增
+
+- **高中 DSE 歷史科卷二論述題自學（學生端 `/essay`、`/essay/[promptId]`；詳見 [docs/dse-essay-self-study.md](docs/dse-essay-self-study.md)）**：
+  - **權限與嚴格隔離**：預設開放予名冊內全部中四至中六（4／5／6 年級）學生（並保留 `ESSAY_ALLOWED_CLASSES` 環境變數作班別微調），教師／管理員可預覽；初中（中一至中三）不可見且存取 `/api/essay/*` 回 403。資料表、API、AI 配額（`essay-feedback`）及記錄分頁均與現行選擇題／填充題完全隔離，零改動客觀題題庫、練習統計、錯題重溫及中四每日／應補匯出。
+  - **全 5 個高中課題＋六大 DSE 題型＋四階段鷹架**：涵蓋 `hs-topic-1` 至 `hs-topic-5` 及跨課題比較（自動排除校本不設的 `0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`），內建 6 題涵蓋全六大題型的原創示範題（[essay-starter-prompts.ts](src/server/seed/essay-starter-prompts.ts)）；學生依序進行「階段一：審題拆問 → 階段二：結構大綱 → 階段三：論證段落 → 階段四：全文試寫（可選 45 分鐘計時器及 V1／V2 修訂對照）」。
+  - **2026-DSE 實證校準回饋引擎（[essay-feedback.ts](src/server/services/essay-feedback.ts)）**：階段一至三只輸出三維質性診斷與修改任務（`estimatedBand = null`）；階段四全文達 **350 字**始提供明確標示非官方的「高中參考估算等級區間」，絕不冒充考評局評核。內建確定性護欄：主因／多大程度／最高級題缺乏比較或他因、分水嶺題只談轉變不談延續均封頂於「有待改善（E 級上限）」；開放式重大事件題不強求反方；自動偵測超時限年份、重名譯名錯認（如《三藩市條約》與《舊金山和約》並列）、純簡體提醒及提示注入封頂；並以校本高中筆記補充可查證來源。
+  - **個人論述記錄與 PDF 匯出**：`/records` 為高中學生新增獨立的「DSE 論述練習」分頁（[StudentEssayRecords.tsx](src/components/StudentEssayRecords.tsx)），並提供一鍵匯出個人論述作品集 PDF（`GET /api/essay/records/export`、[essay-export.ts](src/server/services/essay-export.ts)）。
+  - **雙向聯動 AI 歷史學伴**：論述工作台提供「向學伴查詢史實背景」（`?from=essay&topicId=...&essayTitle=...&returnTo=/essay/...`），可梳理時序與史實背景後一鍵返回工作台，並禁止代寫完整論述或駁論段。
+- **教師端 DSE 論述題管理（`/teacher/essays`、[TeacherEssaysManager.tsx](src/components/TeacherEssaysManager.tsx)）**：
+  - 支援匯入「歷屆公開試參考題庫」（文字批次貼上或 DOCX／文字型 PDF，自動偵測掃描版 PDF），存放於教師專用資料表 `essay_reference_samples`，永不外流學生端。
+  - AI 結合參考題設問架構與校本高中筆記生成原創論述草稿及伺服器端評量藍圖（`status = 'draft'`），自動計算 2-gram／3-gram Jaccard 相似度警示與排除範圍檢查（[essay-similarity.ts](src/server/services/essay-similarity.ts)）。
+  - 提供題幹與藍圖編輯、審核發布／退回／停用流程（寫入 `essay_prompt_reviews`）、匿名練習趨勢分析，以及教師抽樣批註（同步呈現於學生工作台及匯出 PDF）。
+
+### 修正（模擬高中 DSE 學生使用學伴檢出的 4 項缺口）
+
+- 新增 `npm run tutor:simulate-dse`（16 條涵蓋全 5 個高中課題的模擬提問，見 [docs/tutor-answer-quality-policy.md](docs/tutor-answer-quality-policy.md) §13），檢出並修補 4 項缺口：
+  1. [tutor-depth.ts](src/server/services/tutor-depth.ts)：DSE 高頻評價說法（「有幾重要」「幾大影響」「分水嶺」「轉捩點」「主要由…引起」）升為 `challenge` 深度，同時保留既有中階分析回歸。
+  2. [tutor-answerability.ts](src/server/services/tutor-answerability.ts)：辨識 DSE 論述方法提問（`論述題`、`史料題`、`駁論`、`相對重要性`、`歷史分期`、`轉變與延續`、`分水嶺`），不再誤判為離題（`out-of-scope`）。
+  3. [tutor-grounding.ts](src/server/services/tutor-grounding.ts)：放寬 `preferredTopicHasSharedScopedTerm` 長度下限至 3 字（令「聯合國」命中）並補齊 `醫療`／`環境`／`九一八` 高中檢索擴充，修正高中生查詢聯合國環境與醫療工作時誤跌落初中課題11的問題。
+  4. [tutor-grounding.ts](src/server/services/tutor-grounding.ts)：於標準與進階防代寫護欄（`TUTOR_HOMEWORK_GUARD_STANDARD`／`TUTOR_HOMEWORK_GUARD_DEEP`）明確禁止代寫 DSE 論述全文或駁論段，改引導學生回論述工作台自行組織論證。
+
+### 資料庫
+
+- 新增 Migration `0036-dse-essay-self-study`（[migrations.ts](src/server/db/migrations.ts)）：建立 `essay_reference_samples`、`essay_prompts`、`essay_prompt_reviews`、`essay_attempts`、`essay_submissions` 五張獨立資料表及對應索引（只寫入程式碼，部署啟動時自動套用；不修改既有客觀題資料表）。
+
+### 安全
+
+- [tests/authz-negative.test.ts](tests/authz-negative.test.ts) 完整登錄全部 19 個新增 API handler（11 個 `/api/teacher/essays/*` 教師特權路由與 8 個 `/api/essay/*` 高中學生路由），驗證未登入 401、學生存取教師端 403；[tests/essay-self-study.test.ts](tests/essay-self-study.test.ts) 驗證初中學生 403、不洩露 `blueprint_json` 與教師參考題庫、以及零改動客觀題資料表。
+
+### 驗證
+
+- `npx vitest run tests/authz-negative.test.ts tests/tutor-language-regression.test.ts tests/essay-self-study.test.ts`：**251 項全部通過**；
+- `npm run essay:eval`：**8／8 通過**；
+- `npm run tutor:simulate-dse`：**16／16 通過（0 缺口）**；`npm run tutor:simulate-student`（20 條既有模擬計劃）正常；
+- `npm run typecheck`、`npm run lint`（0 errors）、`npm run build:webpack` 及 `npm run verify:build`（確認全數路由皆為動態渲染）全部通過。
+
 ## [未發布] — 2026-11-27（三十二）：作答頁只顧作答——不顯示出題過程，並防止誤按跳題／離開
 
 **狀態**：已部署。功能提交 `09f10e8` 的 GitHub Actions CI（run `45927303235`，第 149 次）及 Cloud Build（`40da00a2-214a-47ac-b725-f6113af2e0e8`，五個步驟全部 SUCCESS）均成功，Cloud Run revision `history-self-study-00128-dbx` 承接 100% 流量（前一個 revision 為 `00127-jcr`）；正式 `/api/health` 回應 200、`database=sqlite/ok`、`materials 46 份／26,599 段`（學生可見 22 份）。其後的文件提交亦觸發重建（`34610083` → `history-self-study-00129-5c6`，程式碼相同）；**程式碼以 commit `09f10e8` 為準，最新 revision 以 `gcloud run services describe` 為準**。詳見 [deployment-evidence-2026-11-27-practice-focus.json](docs/deployment-evidence-2026-11-27-practice-focus.json)。

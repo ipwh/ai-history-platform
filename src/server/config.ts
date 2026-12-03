@@ -157,11 +157,21 @@ export interface ServerConfig {
   tutorQueryExpansion: TutorQueryExpansionConfig;
   /** AI 用量上限（避免個別帳戶或整體用量失控） */
   aiLimits: AiLimitConfig;
+  /** 高中 DSE 論述題自學功能設定 */
+  essay: EssayConfig;
   /** 資料庫備份（把 SQLite 檔案備份到 Cloud Storage，令容器重建後仍保留資料） */
   backup: BackupConfig;
   maxUploadBytes: number;
   /** 伺服器端寫入的最大教材段落數，避免超大文件拖垮服務 */
   maxBlocksPerDocument: number;
+}
+
+export interface EssayConfig {
+  /**
+   * 允許使用 DSE 論述題自學功能的班別（例如 `4A,4B,5A,6A`）。
+   * 空陣列代表預設開放予名冊內全部中四至中六（4/5/6 年級）學生。
+   */
+  allowedClasses: string[];
 }
 
 /**
@@ -187,6 +197,10 @@ export interface AiLimitConfig {
   generationsGlobal: number;
   /** 所有使用者合計在時間窗內最多可觸發的 AI 批改次數 */
   gradingsGlobal: number;
+  /** 每位高中學習者在時間窗內最多可觸發的論述自學回饋次數 */
+  essayFeedbackPerLearner: number;
+  /** 所有高中使用者合計在時間窗內最多可觸發的論述自學回饋次數 */
+  essayFeedbackGlobal: number;
 }
 
 /** 學生登入（學校 Google Workspace 帳戶）設定 */
@@ -531,6 +545,8 @@ function readAiLimits(): AiLimitConfig {
     gradingsPerLearner: readNonNegativeInt("AI_GRADINGS_PER_LEARNER", 300),
     generationsGlobal: readNonNegativeInt("AI_GENERATIONS_GLOBAL", 600),
     gradingsGlobal: readNonNegativeInt("AI_GRADINGS_GLOBAL", 3000),
+    essayFeedbackPerLearner: readNonNegativeInt("AI_ESSAY_FEEDBACK_PER_LEARNER", 12),
+    essayFeedbackGlobal: readNonNegativeInt("AI_ESSAY_FEEDBACK_GLOBAL", 240),
   };
 }
 
@@ -831,6 +847,9 @@ export function getServerConfig(): ServerConfig {
     webSupplement: readWebSupplementConfig(),
     tutorQueryExpansion: readTutorQueryExpansionConfig(),
     aiLimits: readAiLimits(),
+    essay: {
+      allowedClasses: readList("ESSAY_ALLOWED_CLASSES"),
+    },
     backup: readBackupConfig(),
     maxUploadBytes: readPositiveInt("APP_MAX_UPLOAD_BYTES", DEFAULT_MAX_UPLOAD_BYTES),
     maxBlocksPerDocument: readPositiveInt("APP_MAX_BLOCKS", DEFAULT_MAX_BLOCKS),

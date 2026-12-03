@@ -224,6 +224,10 @@ const RETRIEVAL_CONCEPT_TERMS: readonly {
   // 教材寫的是「英國侵佔香港」→「割讓香港島／九龍半島」及「自由港政策的確立」。
   // 只靠字詞重疊會一段都召回不到，令學伴回覆「教材找不到」（屬補充）。
   { trigger: "開埠", expansions: ["自由港", "割讓", "侵佔"] },
+  // 2026-12-03 高中 DSE 論述學生模擬補強：高中卷二常問「環境和醫療問題」「九一八事變」
+  { trigger: "醫療", expansions: ["醫學", "世界衛生組織", "傳染病", "公共衛生", "聯合國愛滋病規劃署"], weight: 10 },
+  { trigger: "環境", expansions: ["環境保育", "環境保護", "全球暖化", "污染"], weight: 8 },
+  { trigger: "九一八", expansions: ["九一八事變", "滿洲事變", "軍國主義", "軍事擴張"], weight: 12 },
 ];
 
 export interface QueryTerm {
@@ -1920,7 +1924,7 @@ export function findTutorGrounding(
         if (!groupMatchesText(normalizedMessage, group)) return false;
         return [group.canonical, ...group.aliases].some((term) => {
           const normalizedTerm = normalizeHistoryAnswer(term);
-          return normalizedTerm.length >= 4 && preferredText.includes(normalizedTerm);
+          return normalizedTerm.length >= 3 && preferredText.includes(normalizedTerm);
         });
       });
     const extraTerms = options.extraTerms ?? [];
@@ -2321,10 +2325,10 @@ export const TUTOR_BASE_SYSTEM_PROMPT = `你是「${TUTOR_NAME}（Beta）」，�
  * （2026-11-06 產品決定：能力較高的學生需要看到「示範到哪個程度」，而不是只有線索）。
  */
 const TUTOR_HOMEWORK_GUARD_STANDARD =
-  "【作業支援】即使學生要求列點、長篇或可直接抄寫內容，也不可提供可直接提交的完整作業答案；改提供答題框架或少量提示，再以引導問題讓學生自行組織及撰寫。";
+  "【作業支援】即使學生要求列點、長篇或可直接抄寫內容，也不可提供可直接提交的完整作業答案，亦不可代寫整篇 DSE 論述題、範文或完整駁論段；改提供審題拆解、答題框架或少量校本史實線索，再以引導問題讓學生自行組織及撰寫（如屬高中論述練習，可提醒學生前往「DSE 論述自學工作坊」親自練習與獲取回饋）。";
 
 const TUTOR_HOMEWORK_GUARD_DEEP =
-  "【作業支援】不可提供可直接提交的完整作業答案；但本回合容許較完整的示範論述（分析框架、正反論據、有條件的判斷），並必須：① 結尾用一句說明這是示範，不可直接提交為作業；② 留下最少一個由學生自行完成的環節（例如選定立場、補上教材引文、改寫成自己的文字）；③ 不可寫成一篇已完成的文章。";
+  "【作業支援】不可提供可直接提交的完整作業答案，亦不可代寫整篇 DSE 論述題、範文或完整駁論段；但本回合容許較完整的示範論述框架（分析角度、正反論據方向、有條件的判斷示範），並必須：① 結尾用一句說明這是示範框架，不可直接提交為作業；② 留下最少一個由學生自行完成的環節（例如選定立場、補上教材史實、改寫成自己的文字）；③ 不可寫成一篇已完成的文章，如屬高中論述練習可提醒學生到「DSE 論述自學工作坊」親自撰寫。";
 
 const TUTOR_LEARNING_LOOP_PROMPT = [
   "【核心知識卡與自我檢查】只適用於意思清楚、需要實質歷史回答的提問；簡單寒暄、澄清、離題回覆及自我檢查作答回饋不套用。",

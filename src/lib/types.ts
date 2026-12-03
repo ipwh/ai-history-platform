@@ -1326,6 +1326,8 @@ export const authStatusSchema = z.object({
   /** 校內網域（供登入頁說明使用） */
   schoolDomains: z.array(z.string()).default([]),
   user: sessionUserSchema.nullable().default(null),
+  /** 目前使用者是否可使用高中 DSE 論述題自學功能（中四至中六中文組及教職員） */
+  essayAllowed: z.boolean().default(false),
 });
 export type AuthStatus = z.infer<typeof authStatusSchema>;
 
@@ -1823,6 +1825,10 @@ export const LLM_REQUEST_TYPES = [
    * 用來把學生用語改寫成教材用語，見 services/tutor-query-expansion.ts。
    */
   "tutor-expansion",
+  /** 高中 DSE 論述題與評量藍圖草稿生成（教師端，參照公開試風格及校本高中筆記） */
+  "essay-generation",
+  /** 高中 DSE 論述題四階形成性回饋與等級區間推算 */
+  "essay-feedback",
 ] as const;
 export const llmRequestTypeSchema = z.enum(LLM_REQUEST_TYPES);
 export type LlmRequestType = z.infer<typeof llmRequestTypeSchema>;
@@ -1832,6 +1838,8 @@ export const LLM_REQUEST_TYPE_LABELS: Record<LlmRequestType, string> = {
   "question-bank": "題庫批次生成",
   grading: "AI 語意批改",
   "tutor-expansion": "學伴提問語意改寫",
+  "essay-generation": "DSE 論述題與藍圖生成",
+  "essay-feedback": "DSE 論述自學回饋",
 };
 
 export const llmUsageEntrySchema = z.object({

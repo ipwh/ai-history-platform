@@ -1,0 +1,1023 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { api, getLearnerId } from "@/lib/api-client";
+import {
+  ESSAY_COMPARISON_TOOLKIT,
+  ESSAY_DIMENSION_LEVEL_LABELS,
+  ESSAY_FULL_ESTIMATE_MIN_CHARS,
+  ESSAY_GRADE_BAND_META,
+  ESSAY_PARAGRAPH_KIND_LABELS,
+  ESSAY_PARAGRAPH_KINDS,
+  ESSAY_STAGE_LABELS,
+  ESSAY_STAGE_SHORT_LABELS,
+  ESSAY_STAGES,
+  ESSAY_TYPE_LABELS,
+  type EssayAttempt,
+  type EssayDraft,
+  type EssayOutlinePoint,
+  type EssayParagraphKind,
+  type EssayPromptPublic,
+  type EssayStage,
+  type EssaySubmission,
+} from "@/lib/essay-types";
+import { ErrorNotice, Loading, Notice } from "@/components/ui";
+
+interface PromptDetailPayload {
+  staffPreview: boolean;
+  prompt: EssayPromptPublic;
+  attempts: EssayAttempt[];
+}
+
+const DEFAULT_OUTLINE_POINTS: EssayOutlinePoint[] = [
+  { side: "pro", claim: "", evidence: "", comparisonNote: "" },
+  { side: "pro", claim: "", evidence: "", comparisonNote: "" },
+  { side: "con", claim: "", evidence: "", comparisonNote: "" },
+];
+
+const EXAM_SECONDS = 45 * 60;
+
+function countCharsClient(text: string): number {
+  const cjk = (text.match(/[\u3400-\u9fff]/g) ?? []).length;
+  const latin = (text.match(/[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)*/g) ?? []).length;
+  return cjk + latin;
+}
+
+function formatTimer(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function defaultDraftForStage(stage: EssayStage): EssayDraft {
+  if (stage === "outline") {
+    return {
+      thesis: "",
+      outlinePoints: DEFAULT_OUTLINE_POINTS.map((p) => ({ ...p })),
+      periodCoverageNote: "",
+    };
+  }
+  if (stage === "paragraph") {
+    return { paragraphKind: "rebuttal-comparison", paragraphText: "" };
+  }
+  if (stage === "full") {
+    return { fullEssayText: "" };
+  }
+  return {
+    commandWord: "",
+    timeSpanCheck: "",
+    keyTermsDefinition: "",
+    stance: "",
+    yardstick: "",
+    otherFactorsPlanned: "",
+  };
+}
+
+function dimensionTone(level: string): string {
+  if (level === "persuasive") return "badge-success";
+  if (level === "solid") return "badge-accent";
+  if (level === "emerging") return "badge-warning";
+  return "";
+}
+
+export function EssayWorkbenchView({
+  promptId,
+  staffPreview = false,
+}: {
+  promptId: string;
+  staffPreview?: boolean;
+}) {
+  const [prompt, setPrompt] = useState<EssayPromptPublic | null>(null);
+  const [attemptsByStage, setAttemptsByStage] = useState<Partial<Record<EssayStage, EssayAttempt>>>({});
+  const [activeStage, setActiveStage] = useState<EssayStage>("unpack");
+  const [draft, setDraft] = useState<EssayDraft>(() => defaultDraftForStage("unpack"));
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<unknown>(null);
+  const [pasteNotice, setPasteNotice] = useState(false);
+  const [hintsOpen, setHintsOpen] = useState(true);
+  const [selectedSubmissionIdx, setSelectedSubmissionIdx] = useState(0);
+
+  // 階段四 45 分鐘計時器（可自選啟用）
+  const [timedMode, setTimedMode] = useState(false);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const editorRef = useRef<HTMLDivElement>(null);
+
+  const loadPrompt = useCallback(async (withSpinner = true) => {
+    if (withSpinner) setLoading(true);
+    try {
+      const learnerId = getLearnerId();
+      const payload = await api.get<PromptDetailPayload>(
+        `/api/essay/prompts/${encodeURIComponent(promptId)}?learnerId=${encodeURIComponent(learnerId)}`,
+      );
+      setPrompt(payload.prompt);
+      const map: Partial<Record<EssayStage, EssayAttempt>> = {};
+      for (const att of payload.attempts) {
+        if (!map[att.stage]) map[att.stage] = att;
+      }
+      setAttemptsByStage(map);
+
+      // 預設打開最近編輯或第一個階段
+      const latest = payload.attempts[0];
+      const initialStage: EssayStage = latest?.stage ?? "unpack";
+      setActiveStage(initialStage);
+      const initialAttempt = map[initialStage];
+      setDraft(
+        initialAttempt && Object.keys(initialAttempt.draft).length > 0
+          ? initialAttempt.draft
+          : defaultDraftForStage(initialStage),
+      );
+      setTimedMode(initialAttempt?.timedMode ?? false);
+      setElapsedSeconds(initialAttempt?.elapsedSeconds ?? 0);
+      setSelectedSubmissionIdx(0);
+      setError(null);
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setLoading(false);
+    }
+  }, [promptId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const learnerId = getLearnerId();
+        const payload = await api.get<PromptDetailPayload>(
+          `/api/essay/prompts/${encodeURIComponent(promptId)}?learnerId=${encodeURIComponent(learnerId)}`,
+        );
+        if (cancelled) return;
+        setPrompt(payload.prompt);
+        const map: Partial<Record<EssayStage, EssayAttempt>> = {};
+        for (const att of payload.attempts) {
+          if (!map[att.stage]) map[att.stage] = att;
+        }
+        setAttemptsByStage(map);
+
+        const latest = payload.attempts[0];
+        const initialStage: EssayStage = latest?.stage ?? "unpack";
+        setActiveStage(initialStage);
+        const initialAttempt = map[initialStage];
+        setDraft(
+          initialAttempt && Object.keys(initialAttempt.draft).length > 0
+            ? initialAttempt.draft
+            : defaultDraftForStage(initialStage),
+        );
+        setTimedMode(initialAttempt?.timedMode ?? false);
+        setElapsedSeconds(initialAttempt?.elapsedSeconds ?? 0);
+        setSelectedSubmissionIdx(0);
+        setError(null);
+      } catch (caught) {
+        if (!cancelled) setError(caught);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [promptId]);
+
+  // 45 分鐘計時器
+  useEffect(() => {
+    if (!timerRunning || activeStage !== "full") return;
+    const interval = setInterval(() => {
+      setElapsedSeconds((sec) => sec + 1);
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [timerRunning, activeStage]);
+
+  const activeAttempt = attemptsByStage[activeStage] ?? null;
+  const submissions: EssaySubmission[] = activeAttempt?.submissions ?? [];
+  const activeSubmission = submissions[selectedSubmissionIdx] ?? submissions[0] ?? null;
+
+  const ensureAttempt = useCallback(
+    async (stage: EssayStage): Promise<EssayAttempt> => {
+      const existing = attemptsByStage[stage];
+      if (existing) return existing;
+      const learnerId = getLearnerId();
+      const res = await api.post<{ attempt: EssayAttempt }>("/api/essay/attempts", {
+        promptId,
+        stage,
+        timedMode: stage === "full" ? timedMode : false,
+        learnerId,
+      });
+      setAttemptsByStage((prev) => ({ ...prev, [stage]: res.attempt }));
+      return res.attempt;
+    },
+    [attemptsByStage, promptId, timedMode],
+  );
+
+  const persistDraft = useCallback(
+    async (nextDraft: EssayDraft, stage: EssayStage) => {
+      setSavingDraft(true);
+      try {
+        const attempt = await ensureAttempt(stage);
+        const learnerId = getLearnerId();
+        const res = await api.patch<{ attempt: EssayAttempt }>(
+          `/api/essay/attempts/${encodeURIComponent(attempt.id)}`,
+          {
+            draft: nextDraft,
+            timedMode: stage === "full" ? timedMode : false,
+            elapsedSeconds: stage === "full" ? elapsedSeconds : 0,
+            learnerId,
+          },
+        );
+        setAttemptsByStage((prev) => ({ ...prev, [stage]: res.attempt }));
+        setSaveNotice(`草稿已自動儲存（${new Date().toLocaleTimeString("zh-HK", { hour: "2-digit", minute: "2-digit" })}）`);
+      } catch {
+        setSaveNotice("草稿自動儲存暫時失敗，請稍後按「手動儲存草稿」。");
+      } finally {
+        setSavingDraft(false);
+      }
+    },
+    [ensureAttempt, timedMode, elapsedSeconds],
+  );
+
+  const scheduleAutosave = useCallback(
+    (nextDraft: EssayDraft, stage: EssayStage) => {
+      if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+      autosaveTimer.current = setTimeout(() => {
+        void persistDraft(nextDraft, stage);
+      }, 2200);
+    },
+    [persistDraft],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (autosaveTimer.current) clearTimeout(autosaveTimer.current);
+    };
+  }, []);
+
+  const updateDraft = (patch: Partial<EssayDraft>) => {
+    setDraft((prev) => {
+      const next = { ...prev, ...patch };
+      scheduleAutosave(next, activeStage);
+      return next;
+    });
+  };
+
+  const handleStageSwitch = (stage: EssayStage) => {
+    if (autosaveTimer.current) {
+      clearTimeout(autosaveTimer.current);
+      autosaveTimer.current = null;
+    }
+    setTimerRunning(false);
+    setActiveStage(stage);
+    setSubmitError(null);
+    setSaveNotice(null);
+    setPasteNotice(false);
+    setSelectedSubmissionIdx(0);
+    const existing = attemptsByStage[stage];
+    setDraft(
+      existing && Object.keys(existing.draft).length > 0
+        ? existing.draft
+        : defaultDraftForStage(stage),
+    );
+    setTimedMode(existing?.timedMode ?? false);
+    setElapsedSeconds(existing?.elapsedSeconds ?? 0);
+  };
+
+  const handlePasteCheck = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = event.clipboardData.getData("text");
+    if (countCharsClient(pasted) >= 400) {
+      setPasteNotice(true);
+      updateDraft({ largePasteDetected: true });
+    }
+  };
+
+  const handleSubmitForFeedback = async () => {
+    if (autosaveTimer.current) {
+      clearTimeout(autosaveTimer.current);
+      autosaveTimer.current = null;
+    }
+    setSubmitting(true);
+    setSubmitError(null);
+    setTimerRunning(false);
+    try {
+      const attempt = await ensureAttempt(activeStage);
+      const learnerId = getLearnerId();
+      const res = await api.post<{ submission: EssaySubmission; attempt: EssayAttempt }>(
+        `/api/essay/attempts/${encodeURIComponent(attempt.id)}/feedback`,
+        {
+          draft,
+          timedMode: activeStage === "full" ? timedMode : false,
+          elapsedSeconds: activeStage === "full" ? elapsedSeconds : 0,
+          learnerId,
+        },
+      );
+      setAttemptsByStage((prev) => ({ ...prev, [activeStage]: res.attempt }));
+      setSelectedSubmissionIdx(0);
+      setSaveNotice("已提交並完成形成性診斷。");
+    } catch (caught) {
+      setSubmitError(caught);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const liveCharCount = useMemo(() => {
+    if (activeStage === "full") return countCharsClient(draft.fullEssayText ?? "");
+    if (activeStage === "paragraph") return countCharsClient(draft.paragraphText ?? "");
+    if (activeStage === "outline") {
+      const parts = [
+        draft.thesis ?? "",
+        ...(draft.outlinePoints ?? []).flatMap((p) => [p.claim, p.evidence, p.comparisonNote]),
+        draft.periodCoverageNote ?? "",
+      ];
+      return countCharsClient(parts.join(" "));
+    }
+    return countCharsClient(
+      [
+        draft.commandWord,
+        draft.timeSpanCheck,
+        draft.keyTermsDefinition,
+        draft.stance,
+        draft.yardstick,
+        draft.otherFactorsPlanned,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    );
+  }, [activeStage, draft]);
+
+  if (error) return <ErrorNotice error={error} onRetry={() => void loadPrompt()} />;
+  if (loading || !prompt) return <Loading label="正在載入論述自學工作台…" />;
+
+  const tutorHref = `/tutor?from=essay&topicId=${encodeURIComponent(
+    prompt.topicIds[0] ?? "",
+  )}&essayTitle=${encodeURIComponent(prompt.title)}&returnTo=${encodeURIComponent(
+    `/essay/${prompt.id}`,
+  )}`;
+
+  const remainingExamSeconds = Math.max(0, EXAM_SECONDS - elapsedSeconds);
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* 頁首題目區 */}
+      <section className="card flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link href="/essay" className="btn text-xs">
+            ← 返回論述題庫
+          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href={tutorHref} className="btn text-xs">
+              🏛️ 問學伴查史實（不代寫）
+            </Link>
+            <Link href="/records?tab=essay" className="btn text-xs">
+              📄 我的論述記錄
+            </Link>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="badge badge-accent">{ESSAY_TYPE_LABELS[prompt.essayType]}</span>
+          {prompt.timeSpan ? <span className="badge">指定時期：{prompt.timeSpan}</span> : null}
+          {staffPreview ? <span className="badge badge-warning">教職員測試模式</span> : null}
+        </div>
+
+        <h1 className="text-xl font-bold leading-snug">{prompt.title}</h1>
+        <div
+          className="p-3 rounded-lg text-base font-medium leading-relaxed"
+          style={{ background: "var(--accent-soft)" }}
+        >
+          {prompt.promptText}
+        </div>
+
+        {/* 可摺疊：審題提示與高分比較準則錦囊 */}
+        <div className="border-t pt-2" style={{ borderColor: "var(--border)" }}>
+          <button
+            type="button"
+            className="text-xs font-semibold underline"
+            onClick={() => setHintsOpen((open) => !open)}
+          >
+            {hintsOpen ? "▾ 收起審題方向與高分比較準則錦囊" : "▸ 展開審題方向與高分比較準則錦囊"}
+          </button>
+
+          {hintsOpen ? (
+            <div className="mt-3 grid gap-3 md:grid-cols-2 text-xs">
+              <div className="p-3 rounded-lg border space-y-1.5" style={{ borderColor: "var(--border)" }}>
+                <p className="font-semibold">🧭 審題方向（只提供思考切入點，不含答案）</p>
+                {prompt.studentHints.timeSpanHint ? (
+                  <p>
+                    <strong>時段提示：</strong>
+                    {prompt.studentHints.timeSpanHint}
+                  </p>
+                ) : null}
+                {prompt.studentHints.keyConcepts.length > 0 ? (
+                  <p>
+                    <strong>關鍵概念：</strong>
+                    {prompt.studentHints.keyConcepts.join("、")}
+                  </p>
+                ) : null}
+                {prompt.studentHints.thinkingAngles.length > 0 ? (
+                  <ul className="list-disc pl-4 space-y-1">
+                    {prompt.studentHints.thinkingAngles.map((angle) => (
+                      <li key={angle}>{angle}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                {prompt.studentHints.comparisonTip ? (
+                  <p className="text-amber-800">
+                    <strong>奪分提醒：</strong>
+                    {prompt.studentHints.comparisonTip}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="p-3 rounded-lg border space-y-1.5" style={{ borderColor: "var(--border)" }}>
+                <p className="font-semibold">⚖️ DSE Level 5 比較準則錦囊</p>
+                <ul className="space-y-1.5">
+                  {ESSAY_COMPARISON_TOOLKIT.map((item) => (
+                    <li key={item.id}>
+                      <strong>{item.title}：</strong>
+                      <span className="text-gray-600">{item.description}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </section>
+
+      {/* 四階鷹架切換列 */}
+      <nav
+        className="grid gap-2 sm:grid-cols-4"
+        aria-label="選擇論述自學階段"
+      >
+        {ESSAY_STAGES.map((stage) => {
+          const att = attemptsByStage[stage];
+          const done = att?.status === "submitted" || att?.status === "revised";
+          const active = activeStage === stage;
+          return (
+            <button
+              key={stage}
+              type="button"
+              onClick={() => handleStageSwitch(stage)}
+              className={`card text-left transition cursor-pointer ${
+                active ? "ring-2 ring-blue-600" : ""
+              }`}
+              style={{
+                padding: "0.75rem",
+                borderColor: active ? "var(--accent)" : "var(--border)",
+              }}
+            >
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold">{ESSAY_STAGE_SHORT_LABELS[stage]}</span>
+                {done ? (
+                  <span className="badge badge-success">
+                    {att?.status === "revised" ? "已修訂" : "已完成"}
+                  </span>
+                ) : att && att.wordCount > 0 ? (
+                  <span className="badge badge-warning">草稿中</span>
+                ) : null}
+              </div>
+              <p className="text-xs text-gray-600 mt-1">{ESSAY_STAGE_LABELS[stage]}</p>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* 作答編輯區 */}
+      <section ref={editorRef} className="card flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold">{ESSAY_STAGE_LABELS[activeStage]}</h2>
+            <p className="text-xs text-gray-500 mt-0.5">
+              {activeStage === "full"
+                ? `完整論述達 ${ESSAY_FULL_ESTIMATE_MIN_CHARS} 字以上會提供三維診斷及高中參考估算等級區間（目前約 ${liveCharCount} 字）。`
+                : `本階段提供三維形成性診斷與具體修訂建議，協助你先紮穩框架（目前約 ${liveCharCount} 字）。`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {saveNotice ? <span className="text-gray-500">{saveNotice}</span> : null}
+            <button
+              type="button"
+              className="btn"
+              disabled={savingDraft}
+              onClick={() => void persistDraft(draft, activeStage)}
+            >
+              {savingDraft ? "儲存中…" : "手動儲存草稿"}
+            </button>
+          </div>
+        </div>
+
+        {/* 階段一：審題拆解 */}
+        {activeStage === "unpack" ? (
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">1. 題目指令詞與核心問法</span>
+              <input
+                className="input"
+                placeholder="例：「你是否同意（主要受…影響）」／「在多大程度上是分水嶺」"
+                value={draft.commandWord ?? ""}
+                onChange={(e) => updateDraft({ commandWord: e.target.value })}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">2. 時間跨度與預計分期</span>
+              <input
+                className="input"
+                placeholder="例：1946–1997，分成戰後初期、70年代、80–97過渡期"
+                value={draft.timeSpanCheck ?? ""}
+                onChange={(e) => updateDraft({ timeSpanCheck: e.target.value })}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm md:col-span-2">
+              <span className="font-semibold">3. 關鍵詞界定與因素歸類邊界（防歸類錯置）</span>
+              <textarea
+                className="input min-h-[76px]"
+                placeholder="界定題目核心詞彙，並釐清哪些屬於題目主角範疇、哪些屬於其他因素範疇…"
+                value={draft.keyTermsDefinition ?? ""}
+                onChange={(e) => updateDraft({ keyTermsDefinition: e.target.value })}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">4. 我的中心立場</span>
+              <input
+                className="input"
+                placeholder="例：大程度上同意／小程度上同意／鎖定單一最重要角色"
+                value={draft.stance ?? ""}
+                onChange={(e) => updateDraft({ stance: e.target.value })}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">5. 評量量尺（Yardstick）或比較準則</span>
+              <input
+                className="input"
+                placeholder="例：先決條件 vs. 輔助條件／影響時長／奠定基礎 vs. 實質突破"
+                value={draft.yardstick ?? ""}
+                onChange={(e) => updateDraft({ yardstick: e.target.value })}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm md:col-span-2">
+              <span className="font-semibold">
+                6. 必須涵蓋的對照面向（其他因素／延續面／地區多國）
+              </span>
+              <textarea
+                className="input min-h-[76px]"
+                placeholder="列出你計劃比較的其他因素（防「無比較」）、分水嶺延續面，或地區內多個國家…"
+                value={draft.otherFactorsPlanned ?? ""}
+                onChange={(e) => updateDraft({ otherFactorsPlanned: e.target.value })}
+              />
+            </label>
+          </div>
+        ) : null}
+
+        {/* 階段二：論綱與史實配對 */}
+        {activeStage === "outline" ? (
+          <div className="flex flex-col gap-4">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">中心立場句與評量量尺</span>
+              <textarea
+                className="input min-h-[70px]"
+                placeholder="用 2–3 句清楚寫出你的立場、預計涵蓋的主要時期及比較準則…"
+                value={draft.thesis ?? ""}
+                onChange={(e) => updateDraft({ thesis: e.target.value })}
+              />
+            </label>
+
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-sm">論點與校本史實卡片</span>
+                <button
+                  type="button"
+                  className="btn text-xs"
+                  onClick={() => {
+                    const current = draft.outlinePoints ?? [];
+                    if (current.length >= 8) return;
+                    updateDraft({
+                      outlinePoints: [
+                        ...current,
+                        { side: "con", claim: "", evidence: "", comparisonNote: "" },
+                      ],
+                    });
+                  }}
+                >
+                  ＋ 新增論點卡
+                </button>
+              </div>
+
+              {(draft.outlinePoints ?? DEFAULT_OUTLINE_POINTS).map((point, index) => (
+                <div
+                  key={index}
+                  className="p-3 rounded-lg border flex flex-col gap-2"
+                  style={{ borderColor: "var(--border)" }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-bold">論點 {index + 1}</span>
+                      <select
+                        className="input text-xs py-1"
+                        value={point.side}
+                        onChange={(e) => {
+                          const list = [...(draft.outlinePoints ?? DEFAULT_OUTLINE_POINTS)];
+                          list[index] = {
+                            ...list[index],
+                            side: e.target.value as EssayOutlinePoint["side"],
+                          };
+                          updateDraft({ outlinePoints: list });
+                        }}
+                      >
+                        <option value="pro">正方／核心論點</option>
+                        <option value="con">反方／其他因素／延續面</option>
+                        <option value="dimension">多面向論點（政治／經濟／軍事／外交）</option>
+                      </select>
+                    </div>
+                    {(draft.outlinePoints ?? []).length > 2 ? (
+                      <button
+                        type="button"
+                        className="text-xs text-red-600 underline"
+                        onClick={() => {
+                          const list = (draft.outlinePoints ?? []).filter((_, idx) => idx !== index);
+                          updateDraft({ outlinePoints: list });
+                        }}
+                      >
+                        移除
+                      </button>
+                    ) : null}
+                  </div>
+                  <input
+                    className="input text-sm"
+                    placeholder="主題句／論點（清楚扣題）"
+                    value={point.claim}
+                    onChange={(e) => {
+                      const list = [...(draft.outlinePoints ?? DEFAULT_OUTLINE_POINTS)];
+                      list[index] = { ...list[index], claim: e.target.value };
+                      updateDraft({ outlinePoints: list });
+                    }}
+                  />
+                  <textarea
+                    className="input text-sm min-h-[64px]"
+                    placeholder="具體校本史實（人名、條約、政策、年份與歷史脈絡）"
+                    value={point.evidence}
+                    onChange={(e) => {
+                      const list = [...(draft.outlinePoints ?? DEFAULT_OUTLINE_POINTS)];
+                      list[index] = { ...list[index], evidence: e.target.value };
+                      updateDraft({ outlinePoints: list });
+                    }}
+                  />
+                  <input
+                    className="input text-sm"
+                    placeholder="比較／駁論扣題句（為何此因素重要／不及核心因素重要？）"
+                    value={point.comparisonNote}
+                    onChange={(e) => {
+                      const list = [...(draft.outlinePoints ?? DEFAULT_OUTLINE_POINTS)];
+                      list[index] = { ...list[index], comparisonNote: e.target.value };
+                      updateDraft({ outlinePoints: list });
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">時段覆蓋自檢（防漏寫前期或後期）</span>
+              <input
+                className="input"
+                placeholder="檢查以上論點已覆蓋哪些時期，還有哪一段時期尚未涵蓋？"
+                value={draft.periodCoverageNote ?? ""}
+                onChange={(e) => updateDraft({ periodCoverageNote: e.target.value })}
+              />
+            </label>
+          </div>
+        ) : null}
+
+        {/* 階段三：單段精練 */}
+        {activeStage === "paragraph" ? (
+          <div className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">選擇本回合精練的段落類型</span>
+              <select
+                className="input"
+                value={draft.paragraphKind ?? "rebuttal-comparison"}
+                onChange={(e) =>
+                  updateDraft({ paragraphKind: e.target.value as EssayParagraphKind })
+                }
+              >
+                {ESSAY_PARAGRAPH_KINDS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {ESSAY_PARAGRAPH_KIND_LABELS[kind]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-semibold">
+                撰寫單段（建議 150–350 字，注重主題句 → 具體史實 → 推論／比較準則 → 扣題）
+              </span>
+              <textarea
+                className="input min-h-[220px] leading-relaxed"
+                placeholder="請以香港繁體中文撰寫單一段落…"
+                value={draft.paragraphText ?? ""}
+                onChange={(e) => updateDraft({ paragraphText: e.target.value })}
+                onPaste={handlePasteCheck}
+              />
+            </label>
+          </div>
+        ) : null}
+
+        {/* 階段四：限時完整論述 */}
+        {activeStage === "full" ? (
+          <div className="flex flex-col gap-3">
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border text-xs"
+              style={{ borderColor: "var(--border)" }}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={timedMode}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setTimedMode(next);
+                      if (!next) setTimerRunning(false);
+                    }}
+                  />
+                  啟用 DSE 45 分鐘模擬計時
+                </label>
+                {timedMode ? (
+                  <>
+                    <span className="badge badge-accent font-mono">
+                      剩餘：{formatTimer(remainingExamSeconds)}（已用 {formatTimer(elapsedSeconds)}）
+                    </span>
+                    <button
+                      type="button"
+                      className="btn text-xs"
+                      onClick={() => setTimerRunning((run) => !run)}
+                    >
+                      {timerRunning ? "暫停計時" : "開始計時"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn text-xs"
+                      onClick={() => {
+                        setTimerRunning(false);
+                        setElapsedSeconds(0);
+                      }}
+                    >
+                      重設
+                    </button>
+                  </>
+                ) : null}
+              </div>
+              <span
+                className={`badge ${
+                  liveCharCount >= ESSAY_FULL_ESTIMATE_MIN_CHARS ? "badge-success" : "badge-warning"
+                }`}
+              >
+                目前字數：{liveCharCount} 字
+                {liveCharCount < ESSAY_FULL_ESTIMATE_MIN_CHARS
+                  ? `（達 ${ESSAY_FULL_ESTIMATE_MIN_CHARS} 字可啟動參考估算等級區間）`
+                  : "（已達估算門檻）"}
+              </span>
+            </div>
+
+            <textarea
+              className="input min-h-[340px] leading-relaxed text-sm"
+              placeholder="請以香港繁體中文撰寫完整 DSE 論述（建議分段包含：引言立論、正方論點、反方／其他因素＋相對重要性比較、簡明結語）…"
+              value={draft.fullEssayText ?? ""}
+              onChange={(e) => updateDraft({ fullEssayText: e.target.value })}
+              onPaste={handlePasteCheck}
+            />
+          </div>
+        ) : null}
+
+        {pasteNotice ? (
+          <Notice tone="warning">
+            留意：系統偵測到一次貼上較長文字。自學回饋需要真實反映你的思考與論證，直接貼上外部生成的文章無助準備 DSE 現場筆試；如是貼上自己預先撰寫的草稿則可繼續作答。
+          </Notice>
+        ) : null}
+
+        {submitError ? <ErrorNotice error={submitError} /> : null}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: "var(--border)" }}>
+          <p className="text-xs text-gray-500">
+            每次提交都會保留版本快照（V1、V2…），方便修訂前後對比進步。
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={submitting || liveCharCount < 10}
+            onClick={() => void handleSubmitForFeedback()}
+          >
+            {submitting
+              ? "正在分析論證與校本史實…"
+              : submissions.length > 0
+                ? `提交修訂稿（V${submissions.length + 1}）並取得 AI 回饋`
+                : "提交並取得 AI 形成性回饋"}
+          </button>
+        </div>
+      </section>
+
+      {/* AI 形成性回饋與版本對比區 */}
+      {activeSubmission ? (
+        <section className="card flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-bold">
+                📊 AI 形成性診斷（第 {activeSubmission.versionNo} 版｜約 {activeSubmission.wordCount} 字）
+              </h2>
+              <p className="text-xs text-gray-500">
+                提交時間：{new Date(activeSubmission.createdAt).toLocaleString("zh-HK")}
+              </p>
+            </div>
+            {submissions.length > 1 ? (
+              <div className="flex flex-wrap gap-1.5 text-xs">
+                {submissions.map((sub, idx) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    className={`btn text-xs ${idx === selectedSubmissionIdx ? "btn-primary" : ""}`}
+                    onClick={() => setSelectedSubmissionIdx(idx)}
+                  >
+                    V{sub.versionNo}（{sub.wordCount}字）
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {/* 高中完整論述：參考估算等級區間 */}
+          {activeSubmission.feedback.estimatedBand ? (
+            <div
+              className="p-4 rounded-lg border flex flex-col gap-2"
+              style={{
+                borderColor: "var(--accent)",
+                background: "var(--accent-soft)",
+              }}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold">高中完整論述參考估算等級區間</span>
+                <span className="badge badge-accent text-sm font-bold">
+                  {ESSAY_GRADE_BAND_META[activeSubmission.feedback.estimatedBand].label}（
+                  {ESSAY_GRADE_BAND_META[activeSubmission.feedback.estimatedBand].dseRange}）
+                </span>
+                <span className="badge text-xs">
+                  {ESSAY_GRADE_BAND_META[activeSubmission.feedback.estimatedBand].rubricTier}
+                </span>
+              </div>
+              {activeSubmission.feedback.bandRationale ? (
+                <p className="text-sm leading-relaxed">{activeSubmission.feedback.bandRationale}</p>
+              ) : null}
+              {activeSubmission.feedback.bandCapReasons.length > 0 ? (
+                <div className="text-xs text-amber-900 bg-amber-50 p-2 rounded border border-amber-200">
+                  <strong>觸發的評卷上限檢核：</strong>
+                  <ul className="list-disc pl-4 mt-1 space-y-0.5">
+                    {activeSubmission.feedback.bandCapReasons.map((reason) => (
+                      <li key={reason}>{reason}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : activeStage === "full" && activeSubmission.feedback.bandCapReasons.length > 0 ? (
+            <Notice tone="warning">{activeSubmission.feedback.bandCapReasons.join(" ")}</Notice>
+          ) : null}
+
+          {activeSubmission.feedback.revisionComparisonNote ? (
+            <Notice tone="info">
+              <strong>修訂前後對比：</strong>
+              {activeSubmission.feedback.revisionComparisonNote}
+            </Notice>
+          ) : null}
+
+          {activeSubmission.feedback.simplifiedChineseNotice ? (
+            <Notice tone="warning">{activeSubmission.feedback.simplifiedChineseNotice}</Notice>
+          ) : null}
+
+          <p className="text-sm leading-relaxed">{activeSubmission.feedback.summary}</p>
+
+          {/* 三維診斷卡 */}
+          <div className="grid gap-3 md:grid-cols-3">
+            {[
+              { key: "argument", label: "一、切題與論證", data: activeSubmission.feedback.dimensions.argument },
+              { key: "evidence", label: "二、史實與時空覆蓋", data: activeSubmission.feedback.dimensions.evidence },
+              { key: "structure", label: "三、結構與表達", data: activeSubmission.feedback.dimensions.structure },
+            ].map((dim) => (
+              <div
+                key={dim.key}
+                className="p-3 rounded-lg border flex flex-col gap-1.5"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-sm">{dim.label}</span>
+                  <span className={`badge ${dimensionTone(dim.data.level)}`}>
+                    {ESSAY_DIMENSION_LEVEL_LABELS[dim.data.level]}
+                  </span>
+                </div>
+                <p className="text-xs text-gray-700 leading-relaxed">{dim.data.comment}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2 text-sm">
+            <div className="p-3 rounded-lg border space-y-1.5" style={{ borderColor: "var(--border)" }}>
+              <p className="font-semibold text-emerald-800">✅ 做得好的地方</p>
+              <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed">
+                {activeSubmission.feedback.strengths.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="p-3 rounded-lg border space-y-1.5" style={{ borderColor: "var(--border)" }}>
+              <p className="font-semibold text-amber-800">⚠️ 關鍵失分風險</p>
+              <ul className="list-disc pl-5 space-y-1 text-xs leading-relaxed">
+                {activeSubmission.feedback.criticalRisks.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg border space-y-1.5" style={{ borderColor: "var(--accent)" }}>
+            <p className="font-semibold text-sm">🛠️ 下一步修訂任務（改寫成下一版 V{submissions.length + 1}）</p>
+            <ol className="list-decimal pl-5 space-y-1 text-xs leading-relaxed">
+              {activeSubmission.feedback.revisionTasks.map((task) => (
+                <li key={task}>{task}</li>
+              ))}
+            </ol>
+            <div className="pt-2">
+              <button
+                type="button"
+                className="btn btn-primary text-xs"
+                onClick={() => editorRef.current?.scrollIntoView({ behavior: "smooth" })}
+              >
+                ↑ 依以上建議修訂重寫（V{submissions.length + 1}）
+              </button>
+            </div>
+          </div>
+
+          {activeSubmission.feedback.factualChecks.length > 0 ||
+          activeSubmission.feedback.missingPeriods.length > 0 ||
+          activeSubmission.feedback.missingDimensions.length > 0 ? (
+            <div className="p-3 rounded-lg border space-y-1.5 text-xs" style={{ borderColor: "var(--border)" }}>
+              <p className="font-semibold">🔎 史實、時期與面向核對</p>
+              {activeSubmission.feedback.missingPeriods.length > 0 ? (
+                <p>
+                  <strong>尚未充分覆蓋的時期：</strong>
+                  {activeSubmission.feedback.missingPeriods.join("、")}
+                </p>
+              ) : null}
+              {activeSubmission.feedback.missingDimensions.length > 0 ? (
+                <p>
+                  <strong>遺漏的必答面向：</strong>
+                  {activeSubmission.feedback.missingDimensions.join("、")}
+                </p>
+              ) : null}
+              {activeSubmission.feedback.factualChecks.length > 0 ? (
+                <ul className="list-disc pl-5 space-y-1">
+                  {activeSubmission.feedback.factualChecks.map((check) => (
+                    <li key={check}>{check}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+
+          {activeSubmission.feedback.sources.length > 0 ? (
+            <div className="p-3 rounded-lg border space-y-1.5 text-xs" style={{ borderColor: "var(--border)" }}>
+              <p className="font-semibold">📖 校本高中筆記溫習定位（僅節錄 60 字內供查對）</p>
+              <ul className="space-y-1">
+                {activeSubmission.feedback.sources.map((source, idx) => (
+                  <li key={`${source.topicId}-${idx}`} className="text-gray-700">
+                    <span className="font-medium">
+                      {source.topicTitle}・{source.sectionTitle}
+                    </span>
+                    ：「{source.excerpt}…」
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {activeSubmission.teacherNote ? (
+            <Notice tone="success">
+              <strong>👩‍🏫 歷史科教師批註：</strong>
+              {activeSubmission.teacherNote}
+              {activeSubmission.teacherEmail ? (
+                <span className="text-xs ml-2">（{activeSubmission.teacherEmail}）</span>
+              ) : null}
+            </Notice>
+          ) : null}
+
+          <p className="text-xs text-gray-500 border-t pt-2" style={{ borderColor: "var(--border)" }}>
+            ⚠️ {activeSubmission.feedback.disclaimer}
+          </p>
+        </section>
+      ) : null}
+    </div>
+  );
+}

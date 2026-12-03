@@ -6,7 +6,7 @@
  */
 import { getDb, newId, nowIso } from "../db/connection";
 
-export type AiOperationKind = "generation" | "grading";
+export type AiOperationKind = "generation" | "grading" | "essay-feedback";
 
 interface AiOperationRow {
   total: number;

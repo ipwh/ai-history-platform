@@ -9,10 +9,11 @@ import { api } from "@/lib/api-client";
 import { TUTOR_NAME } from "@/lib/site";
 import { SIGN_IN_ROLE_LABELS, type AuthStatus, type Health } from "@/lib/types";
 
-/** 教師端導覽：只包含出題相關功能及學生練習記錄 */
+/** 教師端導覽：出題、論述題管理及學生練習記錄 */
 const TEACHER_NAV_ITEMS = [
   { href: "/teacher", label: "教師端", exact: true },
   { href: "/teacher/questions", label: "題目管理", exact: false },
+  { href: "/teacher/essays", label: "論述管理", exact: false },
   { href: "/teacher/review", label: "教師審核", exact: false },
   { href: "/teacher/records", label: "學習記錄", exact: false },
 ];
@@ -108,6 +109,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       short: "首頁",
     },
     { href: "/review", label: "重溫", exact: false, icon: "🔁", short: "重溫" },
+    // 高中 DSE 論述題自學：只向中四至中六中文組學生及教職員顯示
+    ...(auth?.essayAllowed === true || demoMode
+      ? [{ href: "/essay", label: "論述自學", exact: false, icon: "✍️", short: "論述" }]
+      : []),
     // 學伴：學生及教職員都可進入（教師供科組測試，2026-10-27 起）。
     ...(role === "student" || role === "teacher" || role === "admin"
       ? [{ href: "/tutor", label: TUTOR_NAME, exact: false, icon: "🏛️", short: "學伴" }]

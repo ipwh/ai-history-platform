@@ -52,9 +52,13 @@ function windowStartIso(now: Date = new Date()): string {
 /** 依類別取得設定的上限（0 = 不設限） */
 function limitsFor(kind: AiOperationKind): { learner: number; global: number } {
   const config = getServerConfig().aiLimits;
-  return kind === "generation"
-    ? { learner: config.generationsPerLearner, global: config.generationsGlobal }
-    : { learner: config.gradingsPerLearner, global: config.gradingsGlobal };
+  if (kind === "generation") {
+    return { learner: config.generationsPerLearner, global: config.generationsGlobal };
+  }
+  if (kind === "essay-feedback") {
+    return { learner: config.essayFeedbackPerLearner, global: config.essayFeedbackGlobal };
+  }
+  return { learner: config.gradingsPerLearner, global: config.gradingsGlobal };
 }
 
 /** 查詢目前用量（不寫入記錄） */
