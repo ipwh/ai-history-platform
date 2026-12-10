@@ -3,7 +3,11 @@ import { NextResponse } from "next/server";
 import { handleRoute, privateResponseHeaders } from "@/server/http";
 import { resolveLearnerId } from "@/server/auth/guards";
 import { listPracticeRecords, recordFilterFromParams } from "@/server/services/practice-records";
-import { buildRecordsExport, parseRecordsExportFormat } from "@/server/services/records-export";
+import {
+  buildExamPrepPdfExport,
+  buildRecordsExport,
+  parseRecordsExportFormat,
+} from "@/server/services/records-export";
 
 export const runtime = "nodejs";
 
@@ -39,19 +43,29 @@ export async function GET(request: Request) {
     const params = new URL(request.url).searchParams;
     const learnerId = await resolveLearnerId(request, params.get("learnerId"));
     const format = parseRecordsExportFormat(params.get("format"));
+    const preset = params.get("preset")?.trim() ?? "";
+    const sessionId = params.get("sessionId")?.trim() ?? "";
     const filter = recordFilterFromParams(params, 2000);
-    const records = listPracticeRecords({
+    const allRecords = listPracticeRecords({
       ...filter,
       learnerId,
       learnerIds: undefined,
       className: null,
       formLevel: null,
     });
+    const records = sessionId ? allRecords.filter((r) => r.sessionId === sessionId) : allRecords;
 
-    const result = await buildRecordsExport(records, {
-      format,
-      filterSummary: `我的記錄・${describeFilter(params)}`,
-    });
+    const result =
+      preset === "exam-prep" && format === "pdf"
+        ? await buildExamPrepPdfExport(records, {
+            filterSummary: sessionId
+              ? `單次練習錯題溫習單`
+              : `我的記錄・${describeFilter(params)}`,
+          })
+        : await buildRecordsExport(records, {
+            format,
+            filterSummary: `我的記錄・${describeFilter(params)}`,
+          });
 
     return new NextResponse(new Uint8Array(result.body), {
       status: 200,

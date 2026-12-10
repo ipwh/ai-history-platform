@@ -1695,6 +1695,63 @@ export const MIGRATIONS: Migration[] = [
          ON essay_submissions(created_at DESC)`,
     ],
   },
+  {
+    id: "0037-dbq-and-study-enhancements",
+    statements: [
+      // ── DBQ 資料回應題工作坊（初中精簡版 ＋ 高中 DSE 卷一專項）────────
+      `CREATE TABLE IF NOT EXISTS dbq_prompts (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        stage TEXT NOT NULL DEFAULT 'senior' CHECK (stage IN ('junior', 'senior')),
+        topic_id TEXT NOT NULL,
+        section_ids_json TEXT NOT NULL DEFAULT '[]',
+        skill_type TEXT NOT NULL,
+        sources_json TEXT NOT NULL DEFAULT '[]',
+        sub_questions_json TEXT NOT NULL DEFAULT '[]',
+        rubric_notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft', 'published', 'disabled')),
+        created_by TEXT NOT NULL DEFAULT 'system',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_dbq_prompts_stage_status
+         ON dbq_prompts(stage, status)`,
+      `CREATE TABLE IF NOT EXISTS dbq_attempts (
+        id TEXT PRIMARY KEY,
+        learner_id TEXT NOT NULL REFERENCES learners(id) ON DELETE CASCADE,
+        prompt_id TEXT NOT NULL REFERENCES dbq_prompts(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted', 'revised')),
+        answers_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(learner_id, prompt_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_dbq_attempts_learner_updated
+         ON dbq_attempts(learner_id, updated_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS dbq_submissions (
+        id TEXT PRIMARY KEY,
+        attempt_id TEXT NOT NULL REFERENCES dbq_attempts(id) ON DELETE CASCADE,
+        learner_id TEXT NOT NULL,
+        prompt_id TEXT NOT NULL,
+        version_no INTEGER NOT NULL CHECK (version_no >= 1),
+        answers_json TEXT NOT NULL DEFAULT '{}',
+        feedback_json TEXT NOT NULL DEFAULT '{}',
+        total_score REAL NOT NULL DEFAULT 0,
+        max_score REAL NOT NULL DEFAULT 0,
+        teacher_note TEXT,
+        teacher_email TEXT,
+        teacher_noted_at TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_dbq_submissions_attempt
+         ON dbq_submissions(attempt_id, version_no DESC)`,
+      // ── 5 題自適應快測欄位（預設關閉，不影響現有一般練習）────────
+      `ALTER TABLE practice_sessions ADD COLUMN adaptive INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE practice_sessions ADD COLUMN current_star INTEGER NOT NULL DEFAULT 3`,
+      `ALTER TABLE practice_sessions ADD COLUMN star_history_json TEXT NOT NULL DEFAULT '[]'`,
+      `ALTER TABLE practice_sessions ADD COLUMN adaptive_pool_json TEXT NOT NULL DEFAULT '[]'`,
+    ],
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

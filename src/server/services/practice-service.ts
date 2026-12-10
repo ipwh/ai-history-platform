@@ -7,6 +7,7 @@
 import {
   practiceSetupSchema,
   QUESTION_TYPE_LABELS,
+  type AdaptiveStarEntry,
   type AiGrading,
   type AssembledPractice,
   type Difficulty,
@@ -17,6 +18,7 @@ import {
   type QuestionFeedback,
   type QuestionType,
   type StudentQuestion,
+  type StudyPrescription,
 } from "../../lib/types";
 import { ensureBootstrap } from "../seed";
 import { ensureLearner, getLearnerProgress } from "../repositories/learners";
@@ -29,16 +31,19 @@ import {
   createSession,
   getAttempt,
   getSession,
+  getSessionAdaptivePool,
   getSessionNotice,
   getSessionQuestions,
   listAttempts,
   listWrongAttempts,
   markSessionCompleted,
   saveAttempt,
+  updateAdaptiveSessionState,
   type WrongAttemptRef,
 } from "../repositories/practice";
 import { getQuestion, listQuestions } from "../repositories/questions";
 import { expandSectionIds, getTopic, sectionTitleMap } from "../repositories/topics";
+import { getReviewQueue } from "./learning-loop";
 import { toStudentQuestions } from "../../lib/student-question";
 import {
   calculateAccuracy,
@@ -129,13 +134,106 @@ function shuffleQuestionOptions(question: Question): Question {
 
 function getCompleteSessionQuestions(session: PracticeSession): Question[] {
   const questions = getSessionQuestions(session.id);
-  if (questions.length !== session.questionCount || questions.length === 0) {
+  if (questions.length === 0 || (!session.adaptive && questions.length !== session.questionCount)) {
     throw new PracticeServiceError(
       "這次練習的題目資料不完整，暫時無法顯示。請返回課題頁重新開始練習。",
       409,
     );
   }
   return questions;
+}
+
+function difficultyForStar(star: number): Difficulty {
+  if (star <= 2) return "basic";
+  if (star === 3) return "advanced";
+  return "challenge";
+}
+
+function pickAdaptiveCandidate(
+  pool: Question[],
+  targetDifficulty: Difficulty,
+  usedIds: Set<string>,
+): { picked: Question | null; remaining: Question[] } {
+  const available = pool.filter((q) => !usedIds.has(q.id));
+  if (available.length === 0) return { picked: null, remaining: [] };
+  const exact = available.find((q) => q.difficulty === targetDifficulty);
+  const picked = exact ?? available[0];
+  return {
+    picked,
+    remaining: available.filter((q) => q.id !== picked.id),
+  };
+}
+
+export function buildStudyPrescription(input: {
+  session: PracticeSession;
+  feedback: QuestionFeedback[];
+  questions: Question[];
+}): StudyPrescription {
+  const { session, feedback, questions } = input;
+  const graded = feedback.filter((f) => f.autoGraded);
+  const correct = graded.filter((f) => f.isCorrect === true).length;
+  const wrongFeedbacks = feedback.filter((f) => f.isCorrect === false);
+  const weakKnowledgePoints = Array.from(
+    new Set(wrongFeedbacks.map((f) => f.knowledgePoint).filter(Boolean)),
+  ).slice(0, 4);
+
+  const accuracy = graded.length > 0 ? Math.round((correct / graded.length) * 100) : null;
+  const strategies: string[] = [];
+
+  const qById = new Map(questions.map((q) => [q.id, q]));
+  const wrongSkills = wrongFeedbacks
+    .map((f) => qById.get(f.questionId)?.skill)
+    .filter((s): s is NonNullable<typeof s> => Boolean(s));
+
+  if (wrongSkills.some((s) => s.includes("次序"))) {
+    strategies.push("以「時間軸筆記」重新標記本課題關鍵年份與事件先後次序，避免倒果為因。");
+  }
+  if (wrongSkills.some((s) => s.includes("資料") || s.includes("歸納"))) {
+    strategies.push("重溫「課題事件脈絡卡」的直接與深層原因拆解，練習先找證據再下結論。");
+  }
+  if (weakKnowledgePoints.length >= 2) {
+    strategies.push(
+      `建議使用「雙欄對照表」整理「${weakKnowledgePoints[0]}」與「${weakKnowledgePoints[1]}」的背景、人物與結果差異。`,
+    );
+  } else if (weakKnowledgePoints.length === 1) {
+    strategies.push(
+      `先到「課題知識梳理中心」或向「AI 歷史學伴」追問「${weakKnowledgePoints[0]}」的核心脈絡，再重做錯題。`,
+    );
+  }
+
+  if (session.adaptive && (session.starHistory?.length ?? 0) > 0) {
+    const maxStar = Math.max(...session.starHistory!.map((h) => h.star));
+    const endStar = session.currentStar ?? 3;
+    strategies.push(
+      `自適應難度軌跡：最高達 ${maxStar}★，結束於 ${endStar}★。建議先穩固答錯的星級知識點，再挑戰高星難題。`,
+    );
+  }
+
+  if (strategies.length === 0) {
+    strategies.push("表現紮實！可前往「資料回應題（DBQ）工作坊」或「論述自學」進階訓練文字組織與史料運用。");
+  }
+
+  const headline =
+    accuracy === null
+      ? "練習溫習建議"
+      : accuracy >= 80
+        ? "表現出色・可向高階思維進發"
+        : accuracy >= 50
+          ? "基礎尚穩・建議針對錯題補漏"
+          : "先梳理脈絡・再進行重溫練習";
+
+  const summary =
+    weakKnowledgePoints.length > 0
+      ? `今次主要失分集中於「${weakKnowledgePoints.join("」、「")}」。建議依下方溫習處方先釐清概念，再重溫錯題。`
+      : "今次練習未見明顯弱項知識點，建議保持間隔重溫節奏並嘗試 DBQ／論述應用。";
+
+  return {
+    headline,
+    summary,
+    weakKnowledgePoints,
+    strategies,
+    suggestedStudyTopicId: session.topicId,
+  };
 }
 
 export function buildFeedback(
@@ -506,6 +604,52 @@ export async function createPractice(setup: PracticeSetupInput): Promise<Assembl
   const parsed = practiceSetupSchema.parse(setup);
   ensureLearner(parsed.learnerId);
 
+  // 一鍵跨課題／單課題「到期錯題重溫」快捷路徑
+  if (parsed.mode === "review-due") {
+    const scopedTopicId = parsed.topicId === "mixed" ? undefined : parsed.topicId;
+    const queue = getReviewQueue(parsed.learnerId, { topicId: scopedTopicId });
+    const dueQuestions: Question[] = [];
+    for (const item of queue.dueItems) {
+      if (dueQuestions.length >= parsed.questionCount) break;
+      const q = getQuestion(item.questionId);
+      if (
+        q &&
+        q.status === "published" &&
+        !q.teacherConfirmationRequired &&
+        checkQuestionDeliverable(q).ok
+      ) {
+        dueQuestions.push(shuffleQuestionOptions(q));
+      }
+    }
+    if (dueQuestions.length === 0) {
+      throw new PracticeServiceError(
+        "目前沒有到期需要重溫的題目。可前往課題首頁展開新練習。",
+        409,
+      );
+    }
+    const effectiveTopicId = scopedTopicId ?? dueQuestions[0].topicId;
+    const effectiveSections = Array.from(new Set(dueQuestions.map((q) => q.sectionId)));
+    const effectiveTypes = Array.from(new Set(dueQuestions.map((q) => q.questionType)));
+    const notice = `這次練習彙整了 ${dueQuestions.length} 條到期需要鞏固的重溫題目。`;
+    const session = createSession({
+      learnerId: parsed.learnerId,
+      topicId: effectiveTopicId,
+      sectionIds: effectiveSections,
+      questionTypes: effectiveTypes,
+      difficulty: parsed.difficulty,
+      mode: "review-due",
+      sourceSessionId: null,
+      origin: "bank",
+      questions: dueQuestions,
+      notice,
+    });
+    return {
+      session,
+      questions: toStudentQuestions(dueQuestions),
+      notice,
+    };
+  }
+
   const topic = getTopic(parsed.topicId);
   if (!topic) throw new PracticeServiceError("找不到指定的課題", 404);
   // 未發布的課題不得建立新練習：若練習仍可建立，學生便可直接以 topicId 繞過
@@ -518,6 +662,99 @@ export async function createPractice(setup: PracticeSetupInput): Promise<Assembl
   const notices: string[] = [];
   let selected: Question[] = [];
   let origin: AssembledPractice["session"]["origin"] = "bank";
+
+  // 5 題自適應快測（答對升星、答錯降星，固定為選擇題）
+  if (parsed.adaptive) {
+    const startStar = parsed.startingStar ?? 3;
+    const startDifficulty = difficultyForStar(startStar);
+    const holdPolicy = getServerConfig().explanationHoldPolicy;
+    const bankPool = shuffle(
+      filterByExplanationPolicy(
+        listQuestions({
+          topicId: topic.id,
+          sectionIds,
+          questionTypes: ["mc"],
+          statuses: ["published"],
+        }).filter((item) => !item.teacherConfirmationRequired && checkQuestionDeliverable(item).ok),
+        holdPolicy,
+      ),
+    );
+
+    let pool: Question[] = [...bankPool];
+    if (parsed.questionSource === "ai" || pool.length < 5) {
+      try {
+        reserveAiOperation(parsed.learnerId, "generation");
+        const generated = await generateQuestions({
+          topicId: topic.id,
+          sectionIds,
+          questionTypes: ["mc"],
+          difficulty: startDifficulty,
+          questionCount: Math.max(5, 8 - pool.length),
+          overGenerate: 2,
+          topUpRounds: 0,
+          requestType: "question-instant",
+          audience: "student",
+        });
+        const deliverable = generated.questions.filter(
+          (q) => !q.teacherConfirmationRequired && checkQuestionDeliverable(q).ok,
+        );
+        if (deliverable.length > 0) {
+          pool = parsed.questionSource === "ai" ? [...deliverable, ...pool] : [...pool, ...deliverable];
+          origin = "generated";
+        }
+      } catch (err) {
+        if (pool.length === 0) {
+          if (err instanceof ApiRouteError && err.status === 429) {
+            throw err;
+          }
+          throw new PracticeServiceError(
+            "此分節暫時沒有足夠選擇題進行自適應快測，請改用標準練習或選擇其他主題。",
+            409,
+          );
+        }
+      }
+    }
+
+    if (pool.length === 0) {
+      throw new PracticeServiceError(
+        "此分節暫時沒有可用選擇題進行自適應快測，請先選擇其他分節或改用標準練習。",
+        409,
+      );
+    }
+
+    const preparedPool = pool.slice(0, 15).map(shuffleQuestionOptions);
+    const { picked: firstQuestion, remaining } = pickAdaptiveCandidate(
+      preparedPool,
+      startDifficulty,
+      new Set(),
+    );
+    if (!firstQuestion) {
+      throw new PracticeServiceError("未能準備自適應快測題目。", 409);
+    }
+    const targetCount = Math.min(5, 1 + remaining.length);
+    const notice = `⚡ 5 題自適應快測：從 ${startStar}★ 起步，答對自動提升難度、答錯調低穩固基礎。`;
+    const session = createSession({
+      learnerId: parsed.learnerId,
+      topicId: topic.id,
+      sectionIds,
+      questionTypes: ["mc"],
+      difficulty: startDifficulty,
+      mode: "standard",
+      sourceSessionId: null,
+      origin,
+      questions: [firstQuestion],
+      questionCount: targetCount,
+      adaptive: true,
+      currentStar: startStar,
+      adaptivePool: remaining,
+      notice,
+    });
+    return {
+      session,
+      questions: toStudentQuestions([firstQuestion]),
+      notice,
+    };
+  }
 
   if (parsed.mode === "wrong-only") {
     const wrongAttempts = listWrongAttempts({
@@ -795,6 +1032,10 @@ export interface SubmitAnswerResult {
   /** 已完成題數／總題數 */
   answeredCount: number;
   totalQuestions: number;
+  /** 自適應快測：下一題（若有）與星級變化 */
+  nextQuestion?: StudentQuestion | null;
+  currentStar?: number;
+  starHistory?: AdaptiveStarEntry[];
 }
 
 export async function submitAnswer(
@@ -902,6 +1143,63 @@ export async function submitAnswer(
   });
 
   const answeredCount = listAttempts(sessionId).length;
+
+  let nextQuestion: StudentQuestion | null = null;
+  let updatedStar = session.currentStar ?? 3;
+  let updatedHistory = session.starHistory ?? [];
+
+  if (session.adaptive) {
+    const usedStar = updatedStar;
+    updatedStar = isCorrect ? Math.min(5, usedStar + 1) : Math.max(1, usedStar - 1);
+    updatedHistory = [
+      ...updatedHistory,
+      {
+        questionIndex: questions.length - 1,
+        questionId,
+        star: usedStar,
+        knowledgePoint: question.knowledgePoint,
+        isCorrect: isCorrect === true,
+      },
+    ];
+    let updatedQuestions = [...questions];
+    let remainingPool = getSessionAdaptivePool(sessionId);
+
+    if (updatedQuestions.length < session.questionCount && remainingPool.length > 0) {
+      const usedIds = new Set(updatedQuestions.map((q) => q.id));
+      const { picked, remaining } = pickAdaptiveCandidate(
+        remainingPool,
+        difficultyForStar(updatedStar),
+        usedIds,
+      );
+      if (picked) {
+        updatedQuestions = [...updatedQuestions, picked];
+        remainingPool = remaining;
+        nextQuestion = toStudentQuestions([picked])[0];
+      }
+    }
+
+    updateAdaptiveSessionState(sessionId, {
+      questions: updatedQuestions,
+      currentStar: updatedStar,
+      starHistory: updatedHistory,
+      adaptivePool: remainingPool,
+    });
+
+    if (answeredCount >= session.questionCount || (nextQuestion === null && answeredCount >= updatedQuestions.length)) {
+      markSessionCompleted(sessionId);
+    }
+
+    return {
+      feedback: buildFeedback(question, trimmed, attempt, questionUsesOcr(question), nearMiss, aiLimitReached),
+      recorded: true,
+      answeredCount,
+      totalQuestions: session.questionCount,
+      nextQuestion,
+      currentStar: updatedStar,
+      starHistory: updatedHistory,
+    };
+  }
+
   if (answeredCount >= questions.length) markSessionCompleted(sessionId);
 
   return {
@@ -960,6 +1258,7 @@ export function getPracticeResult(sessionId: string, learnerId: string): Practic
     accuracy: calculateAccuracy(correctCount, graded.length),
     knowledgePointsToReview: [...toReview.values()],
     feedback,
+    studyPrescription: buildStudyPrescription({ session, feedback, questions }),
   };
 }
 

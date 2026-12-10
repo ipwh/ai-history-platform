@@ -9,7 +9,12 @@
  *     - 初中學生（中一至中三）或未核對名冊者 → 403。
  *   - 未啟用學校登入（本機示範模式）→ 沿用匿名示範學習者 ID 放行。
  */
-import { essayAccessState, type EssayAccessState } from "@/lib/essay-access";
+import {
+  essayAccessState,
+  essayModeForUser,
+  type EssayAccessState,
+  type EssayMode,
+} from "@/lib/essay-access";
 import type { SessionUser } from "@/lib/types";
 import {
   guardStudentPage,
@@ -24,6 +29,7 @@ export interface EssayActor {
   user: SessionUser | null;
   learnerId: string;
   accessState: EssayAccessState;
+  essayMode: EssayMode;
   staffPreview: boolean;
 }
 
@@ -39,6 +45,7 @@ export async function requireSeniorEssayAccess(
       user: null,
       learnerId,
       accessState: "allowed",
+      essayMode: "full",
       staffPreview: false,
     };
   }
@@ -49,6 +56,18 @@ export async function requireSeniorEssayAccess(
   }
 
   const state = essayAccessState(actor.user, essay.allowedClasses);
+  const mode = essayModeForUser(actor.user, essay.allowedClasses);
+
+  if (mode === "s3-bridge") {
+    return {
+      user: actor.user,
+      learnerId: actor.learnerId,
+      accessState: state,
+      essayMode: "s3-bridge",
+      staffPreview: false,
+    };
+  }
+
   if (state === "unverified") {
     throw new ApiRouteError(
       "你的帳戶尚未完成學生名冊核對，暫不可使用高中 DSE 論述自學功能；請聯絡歷史科老師。",
@@ -57,7 +76,7 @@ export async function requireSeniorEssayAccess(
   }
   if (state === "junior-restricted") {
     throw new ApiRouteError(
-      "DSE 歷史科論述題自學功能只開放予高中（中四至中六）中文組學生使用。",
+      "DSE 歷史科論述題自學功能只開放予高中（中四至中六）及中三銜接學生使用。",
       403,
     );
   }
@@ -72,6 +91,7 @@ export async function requireSeniorEssayAccess(
     user: actor.user,
     learnerId: actor.learnerId,
     accessState: state,
+    essayMode: mode,
     staffPreview: state === "staff-preview",
   };
 }
@@ -79,16 +99,18 @@ export async function requireSeniorEssayAccess(
 export async function guardSeniorEssayPage(currentPath: string): Promise<{
   user: SessionUser | null;
   accessState: EssayAccessState;
+  essayMode: EssayMode;
   demoMode: boolean;
 }> {
   const { auth, essay } = getServerConfig();
   if (!auth.enabled) {
-    return { user: null, accessState: "allowed", demoMode: true };
+    return { user: null, accessState: "allowed", essayMode: "full", demoMode: true };
   }
   const user = await guardStudentPage(currentPath);
   return {
     user,
     accessState: essayAccessState(user, essay.allowedClasses),
+    essayMode: essayModeForUser(user, essay.allowedClasses),
     demoMode: false,
   };
 }

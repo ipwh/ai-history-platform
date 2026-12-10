@@ -23,6 +23,7 @@ import {
 import { practiceAccuracy, topicBadge } from "@/lib/practice-summary";
 import { levelFromClassName } from "@/lib/student-level";
 import { api, getLearnerId } from "@/lib/api-client";
+import { SkillProgressCard } from "@/components/SkillProgressCard";
 import { ErrorNotice, Loading, Notice, ProgressBar } from "@/components/ui";
 
 /** 學生最後開啟的課題（用於「繼續上次練習」） */
@@ -309,6 +310,12 @@ export function HomeView() {
               重溫 {dueCount} 條到期題目 →
             </Link>
           ) : null}
+          <Link href="/study" className="home-cta home-cta--light">
+            📚 課題脈絡與雙語詞彙
+          </Link>
+          <Link href="/dbq" className="home-cta home-cta--light">
+            📜 資料回應題（DBQ）
+          </Link>
         </div>
       </section>
 
@@ -376,13 +383,40 @@ export function HomeView() {
               <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
                 中四至中六中文組專區 ・ HKDSE 歷史科試卷二（25 分制校準）
               </p>
-              <p className="font-bold text-base">✍️ DSE 歷史科論述題自學工作坊</p>
+              <p className="font-bold text-base">✍️ DSE 歷史科論述自學工作坊 (Beta)</p>
               <p className="text-xs text-gray-700">
                 涵蓋全部 5 個高中課題與跨課題比較題：四階鷹架（審題 → 論綱 → PEEL／駁論單段 → 限時完整論述與修訂閉環），並附高中參考估算等級區間（不混入選擇題／填充題統計）。
               </p>
             </div>
             <Link href="/essay" className="btn btn-primary text-sm shrink-0">
-              進入論述自學工作坊 →
+              進入論述自學 (Beta) →
+            </Link>
+          </div>
+        ) : null}
+
+        {activeStage === "junior" &&
+        activeLevel === 3 &&
+        (auth?.essayMode === "s3-bridge" ||
+          auth?.essayAllowed === true ||
+          auth?.enabled === false) ? (
+          <div
+            className="card flex flex-wrap items-center justify-between gap-3"
+            style={{
+              borderColor: "var(--accent)",
+              background: "var(--accent-soft)",
+            }}
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                中三升高中銜接專區 ・ 審題拆解 ＋ PEEL 單段精練
+              </p>
+              <p className="font-bold text-base">🌱 中三論述銜接工作坊 (Beta)</p>
+              <p className="text-xs text-gray-700">
+                先練習審題拆解與單段 PEEL 論證，順利過渡中四 DSE 歷史科長篇論述題（不設等級評定）。
+              </p>
+            </div>
+            <Link href="/essay" className="btn btn-primary text-sm shrink-0">
+              進入論述銜接 (Beta) →
             </Link>
           </div>
         ) : null}
@@ -472,7 +506,34 @@ export function HomeView() {
       {started.length > 0 ? (
         <section className="card flex flex-col gap-2">
           <h2 className="font-bold">我的學習進度</h2>
-          <p className="text-xs text-gray-500">
+          {activeStage === "junior" &&
+        activeLevel === 3 &&
+        (auth?.essayMode === "s3-bridge" ||
+          auth?.essayAllowed === true ||
+          auth?.enabled === false) ? (
+          <div
+            className="card flex flex-wrap items-center justify-between gap-3"
+            style={{
+              borderColor: "var(--accent)",
+              background: "var(--accent-soft)",
+            }}
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                中三升高中銜接專區 ・ 審題拆解 ＋ PEEL 單段精練
+              </p>
+              <p className="font-bold text-base">🌱 中三論述銜接工作坊 (Beta)</p>
+              <p className="text-xs text-gray-700">
+                先練習審題拆解與單段 PEEL 論證，順利過渡中四 DSE 歷史科長篇論述題（不設等級評定）。
+              </p>
+            </div>
+            <Link href="/essay" className="btn btn-primary text-sm shrink-0">
+              進入論述銜接 (Beta) →
+            </Link>
+          </div>
+        ) : null}
+
+        <p className="text-xs text-gray-500">
             只計算題庫內已發布的題目，同一題重複作答不會重複計算；「已多次答對」代表同一課題至少 2
             條不同題目答對，並非課程意義上的精熟。
           </p>
@@ -500,6 +561,8 @@ export function HomeView() {
         </section>
       ) : null}
 
+      <SkillProgressCard skills={progress?.skills ?? []} />
+
       <section className="card flex flex-col gap-2">
         <h2 className="font-bold">學習記錄</h2>
         {signedIn && auth?.user ? (
@@ -508,7 +571,34 @@ export function HomeView() {
               你以學校帳戶 <strong>{auth.user.email}</strong> 登入，
               練習記錄會儲存在這個帳戶之下，並供歷史科教師查閱及下載。
             </p>
-            <p className="text-xs text-gray-500">
+            {activeStage === "junior" &&
+        activeLevel === 3 &&
+        (auth?.essayMode === "s3-bridge" ||
+          auth?.essayAllowed === true ||
+          auth?.enabled === false) ? (
+          <div
+            className="card flex flex-wrap items-center justify-between gap-3"
+            style={{
+              borderColor: "var(--accent)",
+              background: "var(--accent-soft)",
+            }}
+          >
+            <div className="space-y-1">
+              <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
+                中三升高中銜接專區 ・ 審題拆解 ＋ PEEL 單段精練
+              </p>
+              <p className="font-bold text-base">🌱 中三論述銜接工作坊 (Beta)</p>
+              <p className="text-xs text-gray-700">
+                先練習審題拆解與單段 PEEL 論證，順利過渡中四 DSE 歷史科長篇論述題（不設等級評定）。
+              </p>
+            </div>
+            <Link href="/essay" className="btn btn-primary text-sm shrink-0">
+              進入論述銜接 (Beta) →
+            </Link>
+          </div>
+        ) : null}
+
+        <p className="text-xs text-gray-500">
               如需查看帳戶資料或登出，請使用右上角的選單。
             </p>
           </>

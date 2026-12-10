@@ -1,0 +1,416 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import {
+  DBQ_SKILLS,
+  DBQ_SKILL_META,
+  DBQ_STAGE_LABELS,
+  type DbqPromptStatus,
+  type DbqPromptTeacher,
+  type DbqSkill,
+  type DbqStage,
+} from "@/lib/dbq-types";
+import { api } from "@/lib/api-client";
+import { ShareQrModal } from "@/components/ShareQrModal";
+
+interface TopicOption {
+  id: string;
+  title: string;
+  level: number;
+}
+
+export function TeacherDbqManager() {
+  const [prompts, setPrompts] = useState<DbqPromptTeacher[]>([]);
+  const [topics, setTopics] = useState<TopicOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [stageFilter, setStageFilter] = useState<DbqStage | "all">("all");
+  const [shareTarget, setShareTarget] = useState<{ title: string; path: string } | null>(null);
+
+  // Create form state
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newStage, setNewStage] = useState<DbqStage>("senior");
+  const [newTopicId, setNewTopicId] = useState("hs-topic-4");
+  const [newSkill, setNewSkill] = useState<DbqSkill>("clue-inference");
+  const [sourceTitle, setSourceTitle] = useState("");
+  const [sourceProv, setSourceProv] = useState("");
+  const [sourceContent, setSourceContent] = useState("");
+  const [subQuestionText, setSubQuestionText] = useState("");
+  const [subMarks, setSubMarks] = useState(4);
+  const [subPointsText, setSubPointsText] = useState("");
+  const [rubricNotes, setRubricNotes] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api.get<{ prompts: DbqPromptTeacher[] }>("/api/teacher/dbq/prompts"),
+      api.get<{ topics: TopicOption[] }>("/api/topics"),
+    ])
+      .then(([dbqData, topicData]) => {
+        if (!active) return;
+        setPrompts(dbqData.prompts);
+        setTopics(topicData.topics);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : "無法載入資料回應題管理清單");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleStatusChange(promptId: string, status: DbqPromptStatus) {
+    try {
+      const res = await api.patch<{ prompt: DbqPromptTeacher }>(
+        `/api/teacher/dbq/prompts/${encodeURIComponent(promptId)}`,
+        { status },
+      );
+      setPrompts((prev) => prev.map((p) => (p.id === promptId ? res.prompt : p)));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "更新狀態失敗");
+    }
+  }
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    const markingPoints = subPointsText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (markingPoints.length === 0) {
+      setError("請至少輸入一項教師評分要點（每行一項）。");
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    try {
+      const res = await api.post<{ prompt: DbqPromptTeacher }>("/api/teacher/dbq/prompts", {
+        title: newTitle,
+        stage: newStage,
+        topicId: newTopicId,
+        skillType: newSkill,
+        sources: [
+          {
+            label: "資料 A",
+            title: sourceTitle,
+            provenance: sourceProv || "校本整理史料",
+            content: sourceContent,
+            sourceType: "text",
+          },
+        ],
+        subQuestions: [
+          {
+            id: "q1",
+            label: "(a)",
+            question: subQuestionText,
+            marks: subMarks,
+            skillHint: DBQ_SKILL_META[newSkill].scaffoldTip,
+            markingPoints,
+          },
+        ],
+        rubricNotes,
+        status: "published",
+      });
+      setPrompts((prev) => [res.prompt, ...prev]);
+      setShowCreate(false);
+      setNewTitle("");
+      setSourceTitle("");
+      setSourceProv("");
+      setSourceContent("");
+      setSubQuestionText("");
+      setSubPointsText("");
+      setRubricNotes("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "新增資料回應題失敗");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  const visible = prompts.filter((p) => stageFilter === "all" || p.stage === stageFilter);
+
+  return (
+    <div className="space-y-5">
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">教師端管理</p>
+          <h1 className="page-title">📜 資料回應題（DBQ）管理與課堂派發</h1>
+          <p className="page-sub">
+            管理初中及高中校本 DBQ 題組、檢視教師評改要點，並一鍵產生課堂 QR Code 派發給學生。
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => setShowCreate((prev) => !prev)}
+        >
+          {showCreate ? "收起新增表單" : "＋ 新增校本 DBQ 題組"}
+        </button>
+      </div>
+
+      {error && (
+        <div className="card border-red-200 bg-red-50 text-sm text-red-800">{error}</div>
+      )}
+
+      {showCreate && (
+        <form onSubmit={handleCreate} className="card space-y-4">
+          <h2 className="card__title">新增校本資料回應題</h2>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">題組標題</span>
+              <input
+                required
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                placeholder="例如：1930 年代慕尼黑協定與綏靖政策"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">適用階段</span>
+              <select
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                value={newStage}
+                onChange={(e) => setNewStage(e.target.value as DbqStage)}
+              >
+                <option value="senior">高中 DSE 卷一專項</option>
+                <option value="junior">初中資料題銜接</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">對應課題</span>
+              <select
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                value={newTopicId}
+                onChange={(e) => setNewTopicId(e.target.value)}
+              >
+                {topics.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">核心考核技能</span>
+              <select
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                value={newSkill}
+                onChange={(e) => setNewSkill(e.target.value as DbqSkill)}
+              >
+                {DBQ_SKILLS.map((sk) => (
+                  <option key={sk} value={sk}>
+                    {DBQ_SKILL_META[sk].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">資料 A 標題</span>
+              <input
+                required
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                value={sourceTitle}
+                onChange={(e) => setSourceTitle(e.target.value)}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">資料出處／年份</span>
+              <input
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                placeholder="例如：1938 年英國國會演說節錄"
+                value={sourceProv}
+                onChange={(e) => setSourceProv(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">資料 A 內容</span>
+            <textarea
+              required
+              rows={4}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              value={sourceContent}
+              onChange={(e) => setSourceContent(e.target.value)}
+            />
+          </label>
+
+          <div className="grid gap-3 md:grid-cols-[1fr_140px]">
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">分題 (a) 題目</span>
+              <input
+                required
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                value={subQuestionText}
+                onChange={(e) => setSubQuestionText(e.target.value)}
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">分數</span>
+              <input
+                type="number"
+                min={1}
+                max={15}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2"
+                value={subMarks}
+                onChange={(e) => setSubMarks(Number(e.target.value) || 4)}
+              />
+            </label>
+          </div>
+
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">教師評分要點（每行一項，學生作答時不可見）</span>
+            <textarea
+              required
+              rows={3}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              placeholder="例如：指出作者對政策的批判立場&#10;引用資料中的關鍵句..."
+              value={subPointsText}
+              onChange={(e) => setSubPointsText(e.target.value)}
+            />
+          </label>
+
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">教師評改總備註（選填）</span>
+            <input
+              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              value={rubricNotes}
+              onChange={(e) => setRubricNotes(e.target.value)}
+            />
+          </label>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn" onClick={() => setShowCreate(false)}>
+              取消
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={creating}>
+              {creating ? "建立中…" : "建立並立即發布"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {(["all", "senior", "junior"] as const).map((s) => (
+          <button
+            key={s}
+            type="button"
+            className={`chip ${stageFilter === s ? "chip--selected" : ""}`}
+            onClick={() => setStageFilter(s)}
+          >
+            {s === "all" ? "全部階段" : DBQ_STAGE_LABELS[s]}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="card skeleton h-48" />
+      ) : (
+        <div className="space-y-3">
+          {visible.map((p) => (
+            <article key={p.id} className="card space-y-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="badge">{DBQ_STAGE_LABELS[p.stage]}</span>
+                    <span className="badge badge-accent">
+                      {DBQ_SKILL_META[p.skillType].shortLabel}
+                    </span>
+                    <span
+                      className={`badge ${
+                        p.status === "published" ? "badge-success" : "badge-warning"
+                      }`}
+                    >
+                      {p.status === "published"
+                        ? "已對學生開放"
+                        : p.status === "draft"
+                          ? "草稿"
+                          : "已停用"}
+                    </span>
+                  </div>
+                  <h2 className="mt-1 text-base font-bold">{p.title}</h2>
+                  <p className="text-meta">
+                    {p.sources.length} 則史料 · {p.subQuestions.length} 分題 · 總分 {p.maxMarks} 分
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      setShareTarget({
+                        title: p.title,
+                        path: `/dbq/${p.id}`,
+                      })
+                    }
+                  >
+                    📱 課堂 QR 派發
+                  </button>
+                  {p.status === "published" ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => void handleStatusChange(p.id, "disabled")}
+                    >
+                      暫停開放
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => void handleStatusChange(p.id, "published")}
+                    >
+                      開放給學生
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <details className="text-xs text-slate-600">
+                <summary className="cursor-pointer font-semibold">
+                  查看教師評分要點與備註（僅教師可見）
+                </summary>
+                <div className="mt-2 space-y-2 rounded-lg bg-slate-50 p-3">
+                  {p.rubricNotes && <p>備註：{p.rubricNotes}</p>}
+                  {p.subQuestions.map((sq) => (
+                    <div key={sq.id}>
+                      <p className="font-semibold">
+                        {sq.label} {sq.question}（{sq.marks} 分）
+                      </p>
+                      <ul className="list-disc pl-5">
+                        {sq.markingPoints.map((mp, idx) => (
+                          <li key={idx}>{mp}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </details>
+            </article>
+          ))}
+        </div>
+      )}
+
+      <ShareQrModal
+        open={shareTarget !== null}
+        title={shareTarget?.title ?? ""}
+        subtitle="資料回應題（DBQ）直接作答連結"
+        relativePath={shareTarget?.path ?? "/dbq"}
+        onClose={() => setShareTarget(null)}
+      />
+    </div>
+  );
+}

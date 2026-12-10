@@ -28,6 +28,7 @@ import {
 } from "@/lib/types";
 import { ErrorNotice, Loading, Notice, ProgressBar } from "@/components/ui";
 import { QuestionReportPanel } from "@/components/QuestionReportPanel";
+import { ShareQrModal } from "@/components/ShareQrModal";
 
 interface GenerateResult extends GeneratedQuestionPreview {
   notice: string | null;
@@ -213,6 +214,7 @@ export function QuestionManager({
   );
 
   const [questionsReloadToken, setQuestionsReloadToken] = useState(0);
+  const [shareTopicOpen, setShareTopicOpen] = useState(false);
   const generateSectionRef = useRef<HTMLElement | null>(null);
 
   /** 由 /teacher/questions/generate 進入時，把生成區塊捲入畫面（方便直接開始生成） */
@@ -778,7 +780,18 @@ export function QuestionManager({
 
       <section className="card flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
-          <h2 className="font-semibold">題庫</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-semibold">題庫</h2>
+            {topic ? (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setShareTopicOpen(true)}
+              >
+                📱 派發此課題練習 QR
+              </button>
+            ) : null}
+          </div>
           <div className="flex flex-wrap items-end gap-2 text-sm">
             <label>
               分節
@@ -836,6 +849,22 @@ export function QuestionManager({
           />
         )}
       </section>
+
+      <ShareQrModal
+        open={shareTopicOpen}
+        title={topic?.title ?? "課題練習"}
+        subtitle={
+          sectionId
+            ? "學生掃碼後將直接進入所選課題與分節的練習設定"
+            : "學生掃碼後將直接進入此課題的練習設定"
+        }
+        relativePath={
+          topic
+            ? `/practice/new?topic=${encodeURIComponent(topic.id)}${sectionId ? `&section=${encodeURIComponent(sectionId)}` : ""}`
+            : "/"
+        }
+        onClose={() => setShareTopicOpen(false)}
+      />
     </div>
   );
 }

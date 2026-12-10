@@ -13,6 +13,7 @@ import {
   QUESTION_REPORT_REASON_LABELS,
   QUESTION_TYPE_LABELS,
   QUESTION_ORIGIN_LABELS,
+  type AdaptiveStarEntry,
   type Health,
   type PracticeSession,
   type QuestionFeedback,
@@ -65,6 +66,7 @@ export function PracticeRunner({ sessionId }: { sessionId: string }) {
   const [aiGradingAvailable, setAiGradingAvailable] = useState(false);
   /** 「其他選項」（跳過、返回未作答、提早結束、離開）預設收起，避免與主要按鈕並排誤按 */
   const [moreOpen, setMoreOpen] = useState(false);
+  const [adaptBanner, setAdaptBanner] = useState<string | null>(null);
 
   const [reloadToken, setReloadToken] = useState(0);
 
@@ -117,6 +119,10 @@ export function PracticeRunner({ sessionId }: { sessionId: string }) {
   }, [sessionId, reloadToken, returnQuestionId]);
 
   const questions = data?.questions ?? [];
+  const isAdaptive = data?.session.adaptive === true;
+  const totalTarget = isAdaptive ? (data?.session.questionCount ?? questions.length) : questions.length;
+  const currentStar = data?.session.currentStar ?? 3;
+  const starHistory: AdaptiveStarEntry[] = data?.session.starHistory ?? [];
   const current = questions[currentIndex];
   const currentFeedback = current ? feedback[current.id] : undefined;
   const answeredCount = Object.keys(feedback).length;
@@ -145,8 +151,8 @@ export function PracticeRunner({ sessionId }: { sessionId: string }) {
   }, [data, unanswered.length]);
 
   const progress = useMemo(
-    () => (questions.length === 0 ? 0 : answeredCount / questions.length),
-    [answeredCount, questions.length],
+    () => (totalTarget === 0 ? 0 : answeredCount / totalTarget),
+    [answeredCount, totalTarget],
   );
 
   /**
@@ -187,13 +193,52 @@ export function PracticeRunner({ sessionId }: { sessionId: string }) {
     // （該題已作答），可用「上一題」返回；未作答的題目不會因此被跳過。
     setSubmitting(true);
     setSubmitError(null);
+    setAdaptBanner(null);
     try {
-      const result = await api.post<{ feedback: QuestionFeedback }>(
+      const result = await api.post<{
+        feedback: QuestionFeedback;
+        nextQuestion?: StudentQuestion | null;
+        currentStar?: number;
+        starHistory?: AdaptiveStarEntry[];
+      }>(
         `/api/practice/${sessionId}/answers`,
         { learnerId: getLearnerId(), questionId: current.id, answer },
         { timeoutMs: ANSWER_SUBMIT_TIMEOUT_MS },
       );
       setFeedback((prev) => ({ ...prev, [current.id]: result.feedback }));
+      if (data?.session.adaptive) {
+        const prevStar = data.session.currentStar ?? 3;
+        const nextStarVal = result.currentStar ?? prevStar;
+        if (result.feedback.isCorrect === true) {
+          setAdaptBanner(
+            nextStarVal > prevStar
+              ? `表現出色！難度提升至 ${nextStarVal}★，下一題更具挑戰。`
+              : `已達最高難度 ${nextStarVal}★！繼續保持。`,
+          );
+        } else if (result.feedback.isCorrect === false) {
+          setAdaptBanner(
+            nextStarVal < prevStar
+              ? `難度調低至 ${nextStarVal}★，先穩固核心概念。`
+              : `目前維持 ${nextStarVal}★ 基礎題，先重溫本題解說再繼續。`,
+          );
+        }
+        setData((prev) => {
+          if (!prev) return prev;
+          const appended =
+            result.nextQuestion && !prev.questions.some((q) => q.id === result.nextQuestion!.id)
+              ? [...prev.questions, result.nextQuestion]
+              : prev.questions;
+          return {
+            ...prev,
+            questions: appended,
+            session: {
+              ...prev.session,
+              currentStar: nextStarVal,
+              starHistory: result.starHistory ?? prev.session.starHistory,
+            },
+          };
+        });
+      }
     } catch (caught) {
       setSubmitError(caught);
       void refreshRecordedAnswer(current.id);
@@ -267,7 +312,7 @@ export function PracticeRunner({ sessionId }: { sessionId: string }) {
 
   const isLast = currentIndex === questions.length - 1;
   const hasAnswer = (drafts[current.id] ?? "").trim().length > 0;
-  const allAnswered = answeredCount >= questions.length;
+  const allAnswered = answeredCount >= totalTarget;
   /**
    * 最後一題已提交但仍有其他題目未作答時，主要按鈕改為「補答未作答的 N 題」：
    * 預設行動是補齊，而不是結束（要提早結束須經「其他選項」再確認）。
@@ -291,9 +336,15 @@ export function PracticeRunner({ sessionId }: { sessionId: string }) {
       <div className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-meta">
-            第 {currentIndex + 1} / {questions.length} 題 ・ 已作答 {answeredCount} 題
+            第 {currentIndex + 1} / {totalTarget} 題 ・ 已作答 {answeredCount} 題
           </p>
           <div className="meta-row">
+            {isAdaptive ? (
+              <span className="badge badge-warning" aria-label={`目前難度 ${currentStar} 星`}>
+                目前難度：{"★".repeat(currentStar)}
+                {"☆".repeat(5 - currentStar)}
+              </span>
+            ) : null}
             <span className="badge">{QUESTION_TYPE_LABELS[current.questionType]}</span>
             {/* 填充題不設難度（練習設定不提供），因此不顯示難度標籤，避免顯示一個學生沒有選過的難度。 */}
             {current.questionType === "mc" ? (
@@ -304,6 +355,31 @@ export function PracticeRunner({ sessionId }: { sessionId: string }) {
         </div>
 
         <ProgressBar value={progress} />
+
+        {isAdaptive ? (
+          <div className="adaptive-steps" aria-label="自適應快測進度">
+            {Array.from({ length: totalTarget }, (_, idx) => {
+              const entry = starHistory[idx];
+              const isCurrent = idx === currentIndex;
+              return (
+                <span
+                  key={idx}
+                  className={`adaptive-step ${
+                    entry
+                      ? entry.isCorrect
+                        ? "adaptive-step--ok"
+                        : "adaptive-step--bad"
+                      : isCurrent
+                        ? "adaptive-step--current"
+                        : ""
+                  }`}
+                >
+                  第{idx + 1}題 {entry ? (entry.isCorrect ? "✔" : "✘") : ""}
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
 
       {/* 練習的組成（題數／題型）只佔一行淡色文字：不描述題目是怎樣生成的，
@@ -366,6 +442,10 @@ export function PracticeRunner({ sessionId }: { sessionId: string }) {
         )}
 
         {submitError ? <ErrorNotice error={submitError} /> : null}
+
+        {adaptBanner && currentFeedback ? (
+          <Notice tone={currentFeedback.isCorrect ? "info" : "warning"}>{adaptBanner}</Notice>
+        ) : null}
 
         {currentFeedback ? (
           <FeedbackPanel
@@ -531,6 +611,29 @@ export function PracticeRunner({ sessionId }: { sessionId: string }) {
           </div>
         </div>
       </div>
+
+      {isAdaptive && starHistory.length > 0 ? (
+        <section className="card space-y-2">
+          <h2 className="card__title">⚡ 即時答題記錄</h2>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {starHistory.map((item) => (
+              <div
+                key={`${item.questionIndex}-${item.questionId}`}
+                className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <span className="font-semibold">第 {item.questionIndex + 1} 題</span>
+                  <span className="ml-1.5 text-amber-700">{"★".repeat(item.star)}</span>
+                  <p className="truncate text-slate-600">{item.knowledgePoint || "核心概念"}</p>
+                </div>
+                <span className={`badge ${item.isCorrect ? "badge-success" : "badge-danger"}`}>
+                  {item.isCorrect ? "✔ 答對" : "✘ 錯題"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

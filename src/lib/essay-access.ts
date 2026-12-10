@@ -54,3 +54,33 @@ export function canAccessEssayFeature(
   const state = essayAccessState(user, allowedClasses);
   return state === "allowed" || state === "staff-preview";
 }
+
+export type EssayMode = "full" | "s3-bridge" | "denied";
+
+/** 中三論述銜接模式只開放審題拆解（unpack）及單段 PEEL 精練（paragraph） */
+export const ESSAY_BRIDGE_STAGES = ["unpack", "paragraph"] as const;
+
+export function isStageAllowedInMode(stage: string, mode: EssayMode): boolean {
+  if (mode === "full") return true;
+  if (mode === "s3-bridge") {
+    return (ESSAY_BRIDGE_STAGES as readonly string[]).includes(stage);
+  }
+  return false;
+}
+
+export function essayModeForUser(
+  user: SessionUser | null,
+  allowedClasses: readonly string[] = [],
+): EssayMode {
+  const state = essayAccessState(user, allowedClasses);
+  if (state === "allowed" || state === "staff-preview") return "full";
+  if (
+    user !== null &&
+    user.role === "student" &&
+    user.rosterVerified &&
+    levelFromClassName(user.className) === 3
+  ) {
+    return "s3-bridge";
+  }
+  return "denied";
+}

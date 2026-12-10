@@ -1,0 +1,498 @@
+import type {
+  DbqAttemptRecord,
+  DbqFeedback,
+  DbqPromptListItem,
+  DbqPromptPublic,
+  DbqPromptStatus,
+  DbqPromptTeacher,
+  DbqSkill,
+  DbqSource,
+  DbqStage,
+  DbqSubQuestionPublic,
+  DbqSubQuestionTeacher,
+  DbqSubmissionRecord,
+} from "../../lib/dbq-types";
+import { dbqFeedbackSchema, dbqSourceSchema, dbqSubQuestionTeacherSchema } from "../../lib/dbq-types";
+import { getDb, newId, nowIso } from "../db/connection";
+import { STARTER_DBQ_PROMPTS } from "../seed/dbq-starter-prompts";
+import { ensureLearner } from "./learners";
+
+interface DbqPromptRow {
+  id: string;
+  title: string;
+  stage: string;
+  topic_id: string;
+  section_ids_json: string;
+  skill_type: string;
+  sources_json: string;
+  sub_questions_json: string;
+  rubric_notes: string;
+  status: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbqAttemptRow {
+  id: string;
+  learner_id: string;
+  prompt_id: string;
+  status: string;
+  answers_json: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DbqSubmissionRow {
+  id: string;
+  attempt_id: string;
+  learner_id: string;
+  prompt_id: string;
+  version_no: number;
+  answers_json: string;
+  feedback_json: string;
+  total_score: number;
+  max_score: number;
+  teacher_note: string | null;
+  teacher_email: string | null;
+  teacher_noted_at: string | null;
+  created_at: string;
+}
+
+function parseJson<T>(raw: string, fallback: T): T {
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function parseSources(raw: string): DbqSource[] {
+  const parsed = parseJson<unknown[]>(raw, []);
+  if (!Array.isArray(parsed)) return [];
+  const results: DbqSource[] = [];
+  for (const item of parsed) {
+    const res = dbqSourceSchema.safeParse(item);
+    if (res.success) results.push(res.data);
+  }
+  return results;
+}
+
+function parseSubQuestionsTeacher(raw: string): DbqSubQuestionTeacher[] {
+  const parsed = parseJson<unknown[]>(raw, []);
+  if (!Array.isArray(parsed)) return [];
+  const results: DbqSubQuestionTeacher[] = [];
+  for (const item of parsed) {
+    const res = dbqSubQuestionTeacherSchema.safeParse(item);
+    if (res.success) results.push(res.data);
+  }
+  return results;
+}
+
+function toPublicSubQuestions(items: DbqSubQuestionTeacher[]): DbqSubQuestionPublic[] {
+  return items.map((item) => ({
+    id: item.id,
+    label: item.label,
+    question: item.question,
+    marks: item.marks,
+    skillHint: item.skillHint,
+  }));
+}
+
+function mapPromptTeacher(row: DbqPromptRow): DbqPromptTeacher {
+  const subQuestions = parseSubQuestionsTeacher(row.sub_questions_json);
+  return {
+    id: row.id,
+    title: row.title,
+    stage: row.stage as DbqStage,
+    topicId: row.topic_id,
+    sectionIds: parseJson<string[]>(row.section_ids_json, []),
+    skillType: row.skill_type as DbqSkill,
+    sources: parseSources(row.sources_json),
+    subQuestions,
+    maxMarks: subQuestions.reduce((sum, item) => sum + item.marks, 0),
+    rubricNotes: row.rubric_notes,
+    status: row.status as DbqPromptStatus,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapPromptPublic(row: DbqPromptRow): DbqPromptPublic {
+  const teacher = mapPromptTeacher(row);
+  return {
+    id: teacher.id,
+    title: teacher.title,
+    stage: teacher.stage,
+    topicId: teacher.topicId,
+    sectionIds: teacher.sectionIds,
+    skillType: teacher.skillType,
+    sources: teacher.sources,
+    subQuestions: toPublicSubQuestions(teacher.subQuestions),
+    maxMarks: teacher.maxMarks,
+    status: teacher.status,
+    createdAt: teacher.createdAt,
+    updatedAt: teacher.updatedAt,
+  };
+}
+
+function mapAttempt(row: DbqAttemptRow): DbqAttemptRecord {
+  return {
+    id: row.id,
+    learnerId: row.learner_id,
+    promptId: row.prompt_id,
+    status: row.status as DbqAttemptRecord["status"],
+    answers: parseJson<Record<string, string>>(row.answers_json, {}),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapSubmission(row: DbqSubmissionRow): DbqSubmissionRecord {
+  const parsedFeedback = dbqFeedbackSchema.safeParse(parseJson(row.feedback_json, {}));
+  const fallbackFeedback: DbqFeedback = parsedFeedback.success
+    ? parsedFeedback.data
+    : {
+        summary: "評改紀錄載入完成。",
+        totalScore: row.total_score,
+        maxScore: Math.max(1, row.max_score),
+        subFeedbacks: [],
+        overallStrengths: [],
+        revisionTasks: [],
+        disclaimer: "此評分與回饋由 AI 輔助生成，僅供校本自學參考，並非香港考評局正式評分。",
+      };
+  return {
+    id: row.id,
+    attemptId: row.attempt_id,
+    learnerId: row.learner_id,
+    promptId: row.prompt_id,
+    versionNo: row.version_no,
+    answers: parseJson<Record<string, string>>(row.answers_json, {}),
+    feedback: fallbackFeedback,
+    totalScore: row.total_score,
+    maxScore: row.max_score,
+    teacherNote: row.teacher_note,
+    teacherEmail: row.teacher_email,
+    teacherNotedAt: row.teacher_noted_at,
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * 冪等寫入校本示範 DBQ 題組。
+ */
+export function ensureStarterDbqPrompts(): void {
+  const db = getDb();
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO dbq_prompts
+     (id, title, stage, topic_id, section_ids_json, skill_type, sources_json, sub_questions_json,
+      rubric_notes, status, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', 'system', ?, ?)`,
+  );
+  const now = nowIso();
+  for (const seed of STARTER_DBQ_PROMPTS) {
+    insert.run(
+      seed.id,
+      seed.title,
+      seed.stage,
+      seed.topicId,
+      JSON.stringify(seed.sectionIds),
+      seed.skillType,
+      JSON.stringify(seed.sources),
+      JSON.stringify(seed.subQuestions),
+      seed.rubricNotes,
+      now,
+      now,
+    );
+  }
+}
+
+export function listPublishedDbqPromptsForStudent(
+  learnerId: string,
+  stage?: DbqStage,
+): DbqPromptListItem[] {
+  ensureStarterDbqPrompts();
+  const db = getDb();
+  const rows = (
+    stage
+      ? db
+          .prepare(
+            "SELECT * FROM dbq_prompts WHERE status = 'published' AND stage = ? ORDER BY stage DESC, updated_at DESC",
+          )
+          .all(stage)
+      : db
+          .prepare(
+            "SELECT * FROM dbq_prompts WHERE status = 'published' ORDER BY stage DESC, updated_at DESC",
+          )
+          .all()
+  ) as unknown as DbqPromptRow[];
+
+  const subRows = db
+    .prepare(
+      `SELECT prompt_id, COUNT(*) AS version_count,
+              (SELECT s2.total_score FROM dbq_submissions s2
+               WHERE s2.learner_id = s1.learner_id AND s2.prompt_id = s1.prompt_id
+               ORDER BY s2.version_no DESC LIMIT 1) AS latest_score
+       FROM dbq_submissions s1
+       WHERE learner_id = ?
+       GROUP BY prompt_id`,
+    )
+    .all(learnerId) as unknown as {
+    prompt_id: string;
+    version_count: number;
+    latest_score: number | null;
+  }[];
+
+  const attemptRows = db
+    .prepare("SELECT prompt_id, status FROM dbq_attempts WHERE learner_id = ?")
+    .all(learnerId) as unknown as { prompt_id: string; status: string }[];
+
+  const statsMap = new Map(subRows.map((item) => [item.prompt_id, item]));
+  const attemptMap = new Map(attemptRows.map((item) => [item.prompt_id, item.status]));
+
+  return rows.map((row) => {
+    const base = mapPromptPublic(row);
+    const stat = statsMap.get(base.id);
+    const attemptStatus = attemptMap.get(base.id);
+    const statusLabel =
+      attemptStatus === "revised"
+        ? "已修訂"
+        : attemptStatus === "submitted"
+          ? "已提交批改"
+          : attemptStatus === "draft"
+            ? "草稿中"
+            : "尚未作答";
+    return {
+      ...base,
+      latestScore: stat?.latest_score ?? null,
+      versionCount: stat?.version_count ?? 0,
+      statusLabel,
+    };
+  });
+}
+
+export function getPublishedDbqPromptForStudent(promptId: string): DbqPromptPublic | null {
+  ensureStarterDbqPrompts();
+  const row = getDb()
+    .prepare("SELECT * FROM dbq_prompts WHERE id = ? AND status = 'published'")
+    .get(promptId) as unknown as DbqPromptRow | undefined;
+  return row ? mapPromptPublic(row) : null;
+}
+
+export function getDbqPromptInternal(promptId: string): DbqPromptTeacher | null {
+  ensureStarterDbqPrompts();
+  const row = getDb()
+    .prepare("SELECT * FROM dbq_prompts WHERE id = ?")
+    .get(promptId) as unknown as DbqPromptRow | undefined;
+  return row ? mapPromptTeacher(row) : null;
+}
+
+export function listDbqPromptsForTeacher(): DbqPromptTeacher[] {
+  ensureStarterDbqPrompts();
+  const rows = getDb()
+    .prepare("SELECT * FROM dbq_prompts ORDER BY updated_at DESC")
+    .all() as unknown as DbqPromptRow[];
+  return rows.map(mapPromptTeacher);
+}
+
+export function createDbqPrompt(input: {
+  title: string;
+  stage: DbqStage;
+  topicId: string;
+  sectionIds?: string[];
+  skillType: DbqSkill;
+  sources: DbqSource[];
+  subQuestions: DbqSubQuestionTeacher[];
+  rubricNotes?: string;
+  status?: DbqPromptStatus;
+  createdBy: string;
+}): DbqPromptTeacher {
+  const id = newId("dbq");
+  const now = nowIso();
+  getDb()
+    .prepare(
+      `INSERT INTO dbq_prompts
+       (id, title, stage, topic_id, section_ids_json, skill_type, sources_json, sub_questions_json,
+        rubric_notes, status, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      input.title.trim(),
+      input.stage,
+      input.topicId,
+      JSON.stringify(input.sectionIds ?? []),
+      input.skillType,
+      JSON.stringify(input.sources),
+      JSON.stringify(input.subQuestions),
+      (input.rubricNotes ?? "").trim(),
+      input.status ?? "published",
+      input.createdBy,
+      now,
+      now,
+    );
+  const created = getDbqPromptInternal(id);
+  if (!created) throw new Error("無法建立資料回應題");
+  return created;
+}
+
+export function updateDbqPrompt(
+  promptId: string,
+  patch: Partial<{
+    title: string;
+    stage: DbqStage;
+    topicId: string;
+    sectionIds: string[];
+    skillType: DbqSkill;
+    sources: DbqSource[];
+    subQuestions: DbqSubQuestionTeacher[];
+    rubricNotes: string;
+    status: DbqPromptStatus;
+  }>,
+): DbqPromptTeacher | null {
+  const existing = getDbqPromptInternal(promptId);
+  if (!existing) return null;
+  const now = nowIso();
+  getDb()
+    .prepare(
+      `UPDATE dbq_prompts
+       SET title = ?, stage = ?, topic_id = ?, section_ids_json = ?, skill_type = ?,
+           sources_json = ?, sub_questions_json = ?, rubric_notes = ?, status = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(
+      patch.title?.trim() ?? existing.title,
+      patch.stage ?? existing.stage,
+      patch.topicId ?? existing.topicId,
+      JSON.stringify(patch.sectionIds ?? existing.sectionIds),
+      patch.skillType ?? existing.skillType,
+      JSON.stringify(patch.sources ?? existing.sources),
+      JSON.stringify(patch.subQuestions ?? existing.subQuestions),
+      patch.rubricNotes !== undefined ? patch.rubricNotes.trim() : existing.rubricNotes,
+      patch.status ?? existing.status,
+      now,
+      promptId,
+    );
+  return getDbqPromptInternal(promptId);
+}
+
+export function findOrCreateDbqAttempt(learnerId: string, promptId: string): DbqAttemptRecord {
+  ensureLearner(learnerId);
+  const db = getDb();
+  const existing = db
+    .prepare("SELECT * FROM dbq_attempts WHERE learner_id = ? AND prompt_id = ?")
+    .get(learnerId, promptId) as unknown as DbqAttemptRow | undefined;
+  if (existing) return mapAttempt(existing);
+
+  const id = newId("dbqa");
+  const now = nowIso();
+  db.prepare(
+    `INSERT INTO dbq_attempts (id, learner_id, prompt_id, status, answers_json, created_at, updated_at)
+     VALUES (?, ?, ?, 'draft', '{}', ?, ?)`,
+  ).run(id, learnerId, promptId, now, now);
+
+  const created = db
+    .prepare("SELECT * FROM dbq_attempts WHERE id = ?")
+    .get(id) as unknown as DbqAttemptRow;
+  return mapAttempt(created);
+}
+
+export function getDbqAttemptById(attemptId: string): DbqAttemptRecord | null {
+  const row = getDb()
+    .prepare("SELECT * FROM dbq_attempts WHERE id = ?")
+    .get(attemptId) as unknown as DbqAttemptRow | undefined;
+  return row ? mapAttempt(row) : null;
+}
+
+export function listDbqSubmissions(attemptId: string): DbqSubmissionRecord[] {
+  const rows = getDb()
+    .prepare("SELECT * FROM dbq_submissions WHERE attempt_id = ? ORDER BY version_no DESC")
+    .all(attemptId) as unknown as DbqSubmissionRow[];
+  return rows.map(mapSubmission);
+}
+
+export function saveDbqAttemptDraft(input: {
+  attemptId: string;
+  learnerId: string;
+  answers: Record<string, string>;
+}): DbqAttemptRecord | null {
+  const db = getDb();
+  const existing = getDbqAttemptById(input.attemptId);
+  if (!existing || existing.learnerId !== input.learnerId) return null;
+  const now = nowIso();
+  db.prepare("UPDATE dbq_attempts SET answers_json = ?, updated_at = ? WHERE id = ?").run(
+    JSON.stringify(input.answers),
+    now,
+    input.attemptId,
+  );
+  return getDbqAttemptById(input.attemptId);
+}
+
+export function createDbqSubmission(input: {
+  attemptId: string;
+  learnerId: string;
+  promptId: string;
+  answers: Record<string, string>;
+  feedback: DbqFeedback;
+}): DbqSubmissionRecord {
+  const db = getDb();
+  const latest = db
+    .prepare("SELECT MAX(version_no) AS max_ver FROM dbq_submissions WHERE attempt_id = ?")
+    .get(input.attemptId) as unknown as { max_ver: number | null } | undefined;
+  const versionNo = (latest?.max_ver ?? 0) + 1;
+  const id = newId("dbqs");
+  const now = nowIso();
+
+  db.prepare(
+    `INSERT INTO dbq_submissions
+     (id, attempt_id, learner_id, prompt_id, version_no, answers_json, feedback_json,
+      total_score, max_score, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.attemptId,
+    input.learnerId,
+    input.promptId,
+    versionNo,
+    JSON.stringify(input.answers),
+    JSON.stringify(input.feedback),
+    input.feedback.totalScore,
+    input.feedback.maxScore,
+    now,
+  );
+
+  const nextStatus = versionNo >= 2 ? "revised" : "submitted";
+  db.prepare("UPDATE dbq_attempts SET status = ?, answers_json = ?, updated_at = ? WHERE id = ?").run(
+    nextStatus,
+    JSON.stringify(input.answers),
+    now,
+    input.attemptId,
+  );
+
+  const row = db
+    .prepare("SELECT * FROM dbq_submissions WHERE id = ?")
+    .get(id) as unknown as DbqSubmissionRow;
+  return mapSubmission(row);
+}
+
+export function addTeacherNoteToDbqSubmission(input: {
+  submissionId: string;
+  teacherNote: string;
+  teacherEmail: string;
+}): DbqSubmissionRecord | null {
+  const db = getDb();
+  const now = nowIso();
+  const info = db
+    .prepare(
+      `UPDATE dbq_submissions
+       SET teacher_note = ?, teacher_email = ?, teacher_noted_at = ?
+       WHERE id = ?`,
+    )
+    .run(input.teacherNote.trim(), input.teacherEmail, now, input.submissionId);
+  if (info.changes === 0) return null;
+  const row = db
+    .prepare("SELECT * FROM dbq_submissions WHERE id = ?")
+    .get(input.submissionId) as unknown as DbqSubmissionRow | undefined;
+  return row ? mapSubmission(row) : null;
+}

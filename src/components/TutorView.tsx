@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 import { safeInternalPath } from "@/lib/safe-internal-path";
+import { socraticStartersForTopic } from "@/lib/micro-facts";
 import { TUTOR_NAME } from "@/lib/site";
 import type {
   TopicOverview,
@@ -121,6 +122,12 @@ const DISCLAIMER =
 function readStoredSessionId(): string | null {
   if (typeof window === "undefined") return null;
   try {
+    // 若是由練習／論述／DBQ／知識梳理或指定課題連結進入，開啟獨立新對話，避免混入舊課題上下文
+    const params = new URLSearchParams(window.location.search);
+    const hasIncomingContext = ["from", "topicId", "prefill", "questionId"].some((key) =>
+      Boolean(params.get(key)?.trim()),
+    );
+    if (hasIncomingContext) return null;
     return window.localStorage.getItem(SESSION_STORAGE_KEY);
   } catch {
     return null;
@@ -340,6 +347,7 @@ function TutorSelfCheck({
     event.preventDefault();
     const message = buildTutorSelfCheckSubmission(question, answer);
     if (message.length === 0 || disabled) return;
+    setAnswer("");
     onSubmit(message);
   }
 
@@ -456,7 +464,20 @@ export function TutorView({
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const from = params.get("from");
-    if (from === "essay") {
+    const prefill = params.get("prefill")?.trim() ?? "";
+    const directTopicId = params.get("topicId")?.trim() ?? "";
+
+    if (prefill.length > 0 || (directTopicId.length > 0 && from !== "essay" && from !== "practice")) {
+      void Promise.resolve().then(() => {
+        if (prefill.length > 0) setInput(prefill);
+        if (directTopicId.length > 0 && from !== "essay" && from !== "practice") {
+          setGoalTopicId(directTopicId);
+        }
+      });
+    }
+
+    if (from === "essay" || from === "dbq") {
+      const isDbq = from === "dbq";
       const topicId = params.get("topicId")?.trim() ?? "";
       const essayTitle = params.get("essayTitle")?.trim() ?? "";
       let cancelled = false;
@@ -465,13 +486,18 @@ export function TutorView({
         if (topicId.length > 0) setGoalTopicId(topicId);
         if (essayTitle.length > 0) {
           setOpening({
-            topicTitle: `DSE 論述題查史實：${essayTitle}`,
-            stemSummary:
-              "你正由高中 DSE 論述自學工作台前來查詢史實背景。學伴會依校本高中筆記協助你梳理概念、時序與史實證據，但不會代寫論述段落或範文。",
-            skillHint: "建議先查詢不確定的年份、人物或政策背景，再返回工作台用自己的文字組織比較論點。",
+            topicTitle: isDbq ? `DBQ 資料回應題查史實：${essayTitle}` : `DSE 論述題查史實：${essayTitle}`,
+            stemSummary: isDbq
+              ? "你正由資料回應題（DBQ）工作台前來查詢歷史背景與史實。學伴會依校本筆記協助你梳理概念，但不會代寫分題答案。"
+              : "你正由高中 DSE 論述自學工作台前來查詢史實背景。學伴會依校本高中筆記協助你梳理概念、時序與史實證據，但不會代寫論述段落或範文。",
+            skillHint: isDbq
+              ? "建議先釐清史料背後的年代事件與人物立場，再返回 DBQ 工作台結合「資料線索＋個人史實」作答。"
+              : "建議先查詢不確定的年份、人物或政策背景，再返回工作台用自己的文字組織比較論點。",
             suggestions: [
               `請按校本筆記梳理「${essayTitle}」涉及的主要發展階段與關鍵年份。`,
-              `「${essayTitle}」這題除了主要因素之外，課本還提到哪些其他相關因素？`,
+              isDbq
+                ? `作答「${essayTitle}」的「就你所知」或「史料評估」部分時，有哪些核心史實需要注意？`
+                : `「${essayTitle}」這題除了主要因素之外，課本還提到哪些其他相關因素？`,
               `在分析「${essayTitle}」時，有哪些容易混淆的歷史概念或時期界線需要注意？`,
             ],
           });
@@ -575,8 +601,10 @@ export function TutorView({
         dailyLimit: payload.dailyLimit ?? 15,
       });
       setWindowLimitReached(payload.windowLimitReached === true);
-      // 學習目標課題：沿用對話已保存的設定（學生可隨時更改）
-      if (typeof payload.topicId === "string") setGoalTopicId(payload.topicId);
+      // 學習目標課題：只在未由網址帶入指定課題時，才沿用對話已保存的設定
+      if (typeof payload.topicId === "string" && initialSessionId.current !== null) {
+        setGoalTopicId((current) => (current.length > 0 ? current : payload.topicId ?? ""));
+      }
       // 重新載入後重建練習開場（網址沒有 from=practice 時，用對話保存的上下文）
       if (payload.practiceContext) {
         const context = payload.practiceContext;
@@ -651,7 +679,7 @@ export function TutorView({
         body: JSON.stringify({
           message,
           ...(sessionId ? { sessionId } : {}),
-          ...(goalTopicId.length > 0 ? { goalTopicId } : {}),
+          goalTopicId: goalTopicId.length > 0 ? goalTopicId : null,
           ...(depth !== "auto" ? { depth } : {}),
           // 只帶關聯 ID；伺服器會自行重組安全上下文，前端不會傳任何答案欄位。
           ...(practiceLink.current
@@ -666,7 +694,13 @@ export function TutorView({
       });
 
       if (!response.ok) {
-        const payload: unknown = await response.json();
+        const rawText = await response.text();
+        let payload: unknown = null;
+        try {
+          payload = rawText.length > 0 ? JSON.parse(rawText) : null;
+        } catch {
+          payload = null;
+        }
         if (response.status === 429) {
           setWindowLimitReached(true);
           if (
@@ -863,12 +897,18 @@ export function TutorView({
       {returnHref !== null ? (
         <div className="practice-return" role="navigation" aria-label="返回練習">
           <Link className="btn btn-primary" href={returnHref}>
-            {returnHref.startsWith("/essay") ? "← 返回論述自學工作台" : "← 返回這題繼續作答"}
+            {returnHref.startsWith("/essay")
+              ? "← 返回論述自學 (Beta) 工作台"
+              : returnHref.startsWith("/dbq")
+                ? "← 返回資料回應題工作台"
+                : "← 返回這題繼續作答"}
           </Link>
           <span className="practice-return__hint">
             {returnHref.startsWith("/essay")
               ? "你的論述草稿已自動儲存，查完史實後可隨時返回續寫。"
-              : "你的作答及回饋已儲存，返回後會回到同一題。"}
+              : returnHref.startsWith("/dbq")
+                ? "你的 DBQ 作答草稿已自動儲存，查完史實後可隨時返回續寫。"
+                : "你的作答及回饋已儲存，返回後會回到同一題。"}
           </span>
         </div>
       ) : null}
@@ -1051,9 +1091,22 @@ export function TutorView({
             </p>
             <div className="space-y-2" aria-label="歷史事件分析起步問題">
               <p className="text-sm text-gray-600">
-                或選一個事件開始分析；問題會先填入下方輸入框，讓你自行修改：
+                或選一個事件／蘇格拉底式思考題開始（點選後會填入下方輸入框，可自行修改）：
               </p>
               <div className="flex flex-wrap gap-2">
+                {socraticStartersForTopic(goalTopicId || null).map((starter) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    className="btn text-left text-sm"
+                    disabled={sending || inputBlocked || loading}
+                    onClick={() => chooseQuestionSuggestion(starter)}
+                  >
+                    💡 {starter}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
                 {EVENT_ANALYSIS_STARTERS.map((starter) => (
                   <button
                     key={starter.label}

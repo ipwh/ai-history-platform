@@ -11,6 +11,7 @@ export async function GET(request: Request) {
     const records = listStudentEssayRecords(actor.learnerId);
     return jsonOk({
       staffPreview: actor.staffPreview,
+      essayMode: actor.essayMode,
       records,
     });
   });

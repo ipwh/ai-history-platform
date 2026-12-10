@@ -23,6 +23,7 @@ export async function GET(
     const attempts = listEssayAttemptsForLearner(actor.learnerId, id);
     return jsonOk({
       staffPreview: actor.staffPreview,
+      essayMode: actor.essayMode,
       prompt,
       attempts,
     });

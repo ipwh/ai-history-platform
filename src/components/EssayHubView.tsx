@@ -5,6 +5,11 @@ import { useEffect, useMemo, useState } from "react";
 
 import { api, getLearnerId } from "@/lib/api-client";
 import {
+  ESSAY_BRIDGE_STAGES,
+  isStageAllowedInMode,
+  type EssayMode,
+} from "@/lib/essay-access";
+import {
   ESSAY_GRADE_BAND_META,
   ESSAY_STAGE_SHORT_LABELS,
   ESSAY_STAGES,
@@ -17,6 +22,7 @@ import {
   type EssayType,
 } from "@/lib/essay-types";
 import { SENIOR_CURRICULUM_TOPICS } from "@/server/seed/senior-curriculum";
+import { EssayRubricPanel } from "@/components/EssayRubricPanel";
 import { EmptyState, ErrorNotice, Loading, Notice } from "@/components/ui";
 
 interface EssayPromptWithProgress extends EssayPromptPublic {
@@ -30,6 +36,7 @@ interface EssayPromptWithProgress extends EssayPromptPublic {
 
 interface PromptsPayload {
   staffPreview: boolean;
+  essayMode?: EssayMode;
   prompts: EssayPromptWithProgress[];
 }
 
@@ -37,7 +44,13 @@ const SENIOR_TOPIC_MAP = new Map(
   SENIOR_CURRICULUM_TOPICS.map((topic) => [topic.id, topic.title]),
 );
 
-export function EssayHubView({ staffPreview = false }: { staffPreview?: boolean }) {
+export function EssayHubView({
+  staffPreview = false,
+  essayMode = "full",
+}: {
+  staffPreview?: boolean;
+  essayMode?: EssayMode;
+}) {
   const [data, setData] = useState<PromptsPayload | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [themeFilter, setThemeFilter] = useState<EssayThemeScope | "all">("all");
@@ -76,8 +89,12 @@ export function EssayHubView({ staffPreview = false }: { staffPreview?: boolean 
   if (error) return <ErrorNotice error={error} />;
   if (!data) return <Loading label="正在載入高中 DSE 論述題庫…" />;
 
+  const effectiveMode: EssayMode =
+    essayMode === "s3-bridge" || data.essayMode === "s3-bridge" ? "s3-bridge" : "full";
+  const isS3Bridge = effectiveMode === "s3-bridge";
+  const visibleStages = isS3Bridge ? ESSAY_BRIDGE_STAGES : ESSAY_STAGES;
   const completedCount = data.prompts.filter(
-    (p) => p.progress.completedStages.length > 0,
+    (p) => p.progress.completedStages.some((st) => isStageAllowedInMode(st, effectiveMode)),
   ).length;
   const fullCompletedCount = data.prompts.filter((p) =>
     p.progress.completedStages.includes("full"),
@@ -89,12 +106,19 @@ export function EssayHubView({ staffPreview = false }: { staffPreview?: boolean 
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-              中四至中六中文組專區 ・ HKDSE 歷史科試卷二（25 分制校準）
+              {isS3Bridge
+                ? "中三升高中銜接專區 ・ 審題拆解 ＋ PEEL 單段精練（Beta）"
+                : "中四至中六中文組專區 ・ HKDSE 歷史科試卷二（25 分制校準・Beta）"}
             </p>
-            <h1 className="text-2xl font-bold mt-1">✍️ DSE 歷史科論述題自學工作坊</h1>
+            <h1 className="text-2xl font-bold mt-1">
+              {isS3Bridge
+                ? "🌱 中三論述銜接工作坊 (Beta)"
+                : "✍️ DSE 歷史科論述自學工作坊 (Beta)"}
+            </h1>
             <p className="text-sm text-gray-600 mt-1">
-              採用「審題拆解 → 論綱與史實配對 → 單段精練（PEEL／駁論）→ 限時完整論述與修訂」四階鷹架。
-              完整論述（達 350 字）會附三維診斷及高中參考估算等級區間；此紀錄完全獨立於 MC／填充題每日統計。
+              {isS3Bridge
+                ? "開放「審題拆解 → 單段精練（PEEL／駁論）」兩階基礎練習，協助順利銜接高中論述寫作（不設 DSE 等級評定）；此紀錄完全獨立於 MC／填充題每日統計。"
+                : "採用「審題拆解 → 論綱與史實配對 → 單段精練（PEEL／駁論）→ 限時完整論述與修訂」四階鷹架。完整論述（達 350 字）會附三維診斷及高中參考估算等級區間；此紀錄完全獨立於 MC／填充題每日統計。"}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -110,8 +134,18 @@ export function EssayHubView({ staffPreview = false }: { staffPreview?: boolean 
         <div className="flex flex-wrap gap-2 text-xs">
           <span className="badge badge-accent">已開放題目：{data.prompts.length} 題</span>
           <span className="badge badge-success">曾練習題目：{completedCount} 題</span>
-          <span className="badge">完成完整論述：{fullCompletedCount} 題</span>
+          {!isS3Bridge ? (
+            <span className="badge">完成完整論述：{fullCompletedCount} 題</span>
+          ) : null}
         </div>
+
+        {isS3Bridge ? (
+          <Notice tone="info">
+            🌱 <strong>中三論述銜接模式 (Beta)</strong>：為協助中三同學平滑過渡至高中，現已開放「審題拆解」及「單段 PEEL 精練」兩個基礎階段（不顯示 DSE 等級評定）。
+          </Notice>
+        ) : (
+          <EssayRubricPanel />
+        )}
 
         {staffPreview || data.staffPreview ? (
           <Notice tone="info">
@@ -230,7 +264,7 @@ export function EssayHubView({ staffPreview = false }: { staffPreview?: boolean 
                 <div className="flex flex-col gap-2 pt-2 border-t" style={{ borderColor: "var(--border)" }}>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="text-gray-500">階段進度：</span>
-                    {ESSAY_STAGES.map((stage) => {
+                    {visibleStages.map((stage) => {
                       const done = prompt.progress.completedStages.includes(stage);
                       const inDraft = prompt.progress.draftStages.includes(stage);
                       return (
@@ -245,7 +279,7 @@ export function EssayHubView({ staffPreview = false }: { staffPreview?: boolean 
                         </span>
                       );
                     })}
-                    {bandMeta ? (
+                    {!isS3Bridge && bandMeta ? (
                       <span className="badge badge-accent ml-auto" title={bandMeta.rubricTier}>
                         參考區間：{bandMeta.label}（{bandMeta.dseRange}）
                       </span>
@@ -257,9 +291,15 @@ export function EssayHubView({ staffPreview = false }: { staffPreview?: boolean 
                       href={`/essay/${prompt.id}`}
                       className="btn btn-primary text-sm"
                     >
-                      {prompt.progress.completedStages.length > 0 ||
-                      prompt.progress.draftStages.length > 0
-                        ? "繼續四階自學工作台 →"
+                      {prompt.progress.completedStages.some((st) =>
+                        isStageAllowedInMode(st, effectiveMode),
+                      ) ||
+                      prompt.progress.draftStages.some((st) =>
+                        isStageAllowedInMode(st, effectiveMode),
+                      )
+                        ? isS3Bridge
+                          ? "繼續銜接自學工作台 →"
+                          : "繼續四階自學工作台 →"
                         : "開始審題與論述練習 →"}
                     </Link>
                   </div>

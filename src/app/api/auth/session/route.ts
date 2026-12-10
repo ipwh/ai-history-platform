@@ -1,4 +1,4 @@
-import { canAccessEssayFeature } from "@/lib/essay-access";
+import { canAccessEssayFeature, essayModeForUser } from "@/lib/essay-access";
 import { authStatusSchema } from "@/lib/types";
 import { getServerConfig } from "@/server/config";
 import { getSessionUser } from "@/server/auth/session";
@@ -14,6 +14,7 @@ export async function GET() {
     const essayAllowed = auth.enabled
       ? canAccessEssayFeature(user, essay.allowedClasses)
       : true;
+    const essayMode = auth.enabled ? essayModeForUser(user, essay.allowedClasses) : "full";
     return jsonOk(
       authStatusSchema.parse({
         enabled: auth.enabled,
@@ -21,6 +22,7 @@ export async function GET() {
         schoolDomains: auth.schoolDomains,
         user,
         essayAllowed,
+        essayMode,
       }),
     );
   });

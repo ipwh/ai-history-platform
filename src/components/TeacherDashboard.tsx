@@ -5,15 +5,25 @@ import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api-client";
 import type { TeacherQuestionOverview } from "@/lib/types";
+import { ShareQrModal } from "@/components/ShareQrModal";
 import { ErrorNotice, Loading, Notice, StatBox } from "@/components/ui";
 
 const QUICK_ACTIONS = [
   { href: "/teacher/questions", label: "題目管理、處理回報" },
   { href: "/teacher/questions/generate", label: "生成題目並審核" },
+  { href: "/teacher/dbq", label: "📜 資料回應題（DBQ）管理與派發" },
   { href: "/teacher/essays", label: "高中 DSE 論述題管理與公開試參考" },
   { href: "/teacher/records", label: "查看／下載學生練習記錄" },
   { href: "/teacher/tutor", label: "學伴使用概況（只有統計）" },
   { href: "/", label: "學生端測試（以教師身分練習）" },
+];
+
+const CLASSROOM_QR_PRESETS = [
+  { title: "資料回應題（DBQ）工作坊", subtitle: "高中／初中史料與分題訓練入口", path: "/dbq" },
+  { title: "課題知識梳理與雙語詞彙表", subtitle: "事件脈絡卡 ＋ 中英詞彙表（免扣額度）", path: "/study" },
+  { title: "DSE 論述題自學工作坊", subtitle: "中四至中六論述四階鷹架（中三開放銜接模式）", path: "/essay" },
+  { title: "AI 歷史學伴（問答與自我檢查）", subtitle: "蘇格拉底式歷史追問與課本依據對照", path: "/tutor" },
+  { title: "今日到期錯題重溫", subtitle: "間隔重複重溫佇列入口", path: "/review" },
 ];
 
 /**
@@ -23,6 +33,9 @@ const QUICK_ACTIONS = [
 export function TeacherDashboard({ teacherEmail }: { teacherEmail?: string | null }) {
   const [overview, setOverview] = useState<TeacherQuestionOverview | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [qrPreset, setQrPreset] = useState<{ title: string; subtitle: string; path: string } | null>(
+    null,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -111,6 +124,35 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail?: string | nul
           ))}
         </div>
       </section>
+
+      <section className="card flex flex-col gap-3">
+        <div>
+          <h2 className="font-semibold">📱 課堂一鍵派發（QR Code 投影）</h2>
+          <p className="text-sm text-gray-600">
+            點擊以下任一模組即可產生全屏 QR Code，方便學生於課堂上以學校 iPad 掃碼直達指定活動。
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {CLASSROOM_QR_PRESETS.map((preset) => (
+            <button
+              key={preset.path}
+              type="button"
+              className="btn"
+              onClick={() => setQrPreset(preset)}
+            >
+              📱 {preset.title}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <ShareQrModal
+        open={qrPreset !== null}
+        title={qrPreset?.title ?? ""}
+        subtitle={qrPreset?.subtitle}
+        relativePath={qrPreset?.path ?? "/"}
+        onClose={() => setQrPreset(null)}
+      />
     </div>
   );
 }

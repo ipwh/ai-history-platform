@@ -337,3 +337,88 @@ export async function buildRecordsExport(
 
   return { body, contentType: CONTENT_TYPES[options.format], filename, format: options.format };
 }
+
+/**
+ * 考前錯題溫習單（A4 PDF 精簡列印版）。
+ *
+ * 彙整錯題／不確定／未作答題目、弱項知識點及溫習處方，方便中學生考前紙本溫習。
+ */
+export async function buildExamPrepPdfExport(
+  records: PracticeRecordSession[],
+  options: { filterSummary?: string; generatedAt?: Date } = {},
+): Promise<RecordsExportResult> {
+  const generatedAt = options.generatedAt ?? new Date();
+  const dateStamp = hongKongDateTime(generatedAt.toISOString()).slice(0, 10);
+
+  const wrongRows: {
+    topicTitle: string;
+    knowledgePoint: string;
+    question: string;
+    studentAnswer: string;
+    correctAnswer: string;
+    explanation: string;
+  }[] = [];
+
+  for (const record of records) {
+    for (const q of record.questions) {
+      if (q.isCorrect === false || q.uncertain || !q.answered) {
+        wrongRows.push({
+          topicTitle: record.topicTitle,
+          knowledgePoint: q.knowledgePoint || q.sectionTitle || "核心概念",
+          question: q.question,
+          studentAnswer: q.studentAnswer || "（未作答）",
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation || "請對照課題筆記重溫。",
+        });
+      }
+    }
+  }
+
+  const weakPoints = Array.from(new Set(wrongRows.map((r) => r.knowledgePoint))).slice(0, 8);
+  const blocks: PdfBlock[] = [
+    { kind: "title", text: "歷史科考前錯題溫習單（A4 列印版）" },
+    {
+      kind: "note",
+      text: `匯出範圍：${options.filterSummary ?? "我的全部練習錯題"}　｜　產生時間：${hongKongDateTime(generatedAt.toISOString())}`,
+    },
+    { kind: "heading", text: "一、個人化溫習處方" },
+    {
+      kind: "note",
+      text:
+        wrongRows.length === 0
+          ? "太好了！目前篩選範圍內沒有未解決的錯題，建議保持每週一次間隔重溫，並前往 DBQ／論述工作坊練習高階寫作。"
+          : `共整理 ${wrongRows.length} 條需重點重溫的題目，主要集中於：${weakPoints.join("、")}。建議溫習次序：先讀下方「核心解說」釐清因果與年份，再以時間軸或雙欄比較表複習上述知識點。`,
+    },
+  ];
+
+  if (wrongRows.length > 0) {
+    blocks.push({ kind: "heading", text: `二、重點錯題與核心解說（共 ${Math.min(wrongRows.length, 60)} 題）` });
+    blocks.push({
+      kind: "table",
+      columns: [
+        { header: "課題與知識點", width: 115 },
+        { header: "題目", width: 165 },
+        { header: "你的答案／參考答案", width: 115 },
+        { header: "核心解說", width: 128 },
+      ],
+      rows: wrongRows.slice(0, 60).map((row) => [
+        { text: `${row.topicTitle}\n【${row.knowledgePoint}】` },
+        { text: row.question },
+        { text: `你：${row.studentAnswer}\n正：${row.correctAnswer}` },
+        { text: row.explanation },
+      ]),
+    });
+  }
+
+  const body = await buildPdf(blocks, {
+    title: "歷史科考前錯題溫習單",
+    footer: `${SITE_NAME} · 考前溫習單　${hongKongDateTime(generatedAt.toISOString())}`,
+  });
+
+  return {
+    body,
+    contentType: CONTENT_TYPES.pdf,
+    filename: `exam-prep-review-${dateStamp}.pdf`,
+    format: "pdf",
+  };
+}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { ReviewStartButton } from "@/components/ReviewStartButton";
 import { EmptyState, Notice } from "@/components/ui";
 import { getRequestUser, guardStudentPage, isAuthEnabled } from "@/server/auth/guards";
 import { getReviewQueue, listProgressTopics, sectionTitles } from "@/server/services/learning-loop";
@@ -77,18 +78,26 @@ export default async function ReviewPage() {
         </EmptyState>
       ) : (
         <>
-          <section className="card card--accent flex flex-col gap-2">
+          <section className="card card--accent flex flex-col gap-3">
             <div className="card__heading">
               <h2 className="card__title">共 {queue.dueCount} 條題目到期</h2>
+              <ReviewStartButton topicId="mixed" count={queue.dueCount} primary />
             </div>
             <ul className="flex flex-col gap-2 text-sm">
               {[...grouped.entries()].map(([topicId, count]) => (
                 <li key={topicId} className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{topics.get(topicId) ?? topicId}</span>
                   <span className="badge badge-warning">{count} 條</span>
-                  <Link href={`/practice/new?topic=${topicId}`} className="btn ml-auto">
-                    練習這個課題
-                  </Link>
+                  <div className="ml-auto flex flex-wrap items-center gap-2">
+                    <ReviewStartButton
+                      topicId={topicId}
+                      count={count}
+                      label={`一鍵重溫（${Math.min(10, count)} 題）`}
+                    />
+                    <Link href={`/practice/new?topic=${topicId}`} className="btn btn-sm">
+                      自訂練習
+                    </Link>
+                  </div>
                 </li>
               ))}
             </ul>

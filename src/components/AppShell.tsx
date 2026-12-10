@@ -13,6 +13,7 @@ import { SIGN_IN_ROLE_LABELS, type AuthStatus, type Health } from "@/lib/types";
 const TEACHER_NAV_ITEMS = [
   { href: "/teacher", label: "教師端", exact: true },
   { href: "/teacher/questions", label: "題目管理", exact: false },
+  { href: "/teacher/dbq", label: "資料題管理", exact: false },
   { href: "/teacher/essays", label: "論述管理", exact: false },
   { href: "/teacher/review", label: "教師審核", exact: false },
   { href: "/teacher/records", label: "學習記錄", exact: false },
@@ -100,6 +101,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     optional?: boolean;
   };
 
+  const showEssayNav =
+    auth?.essayAllowed === true || auth?.essayMode === "s3-bridge" || demoMode;
+  const essayLabel = auth?.essayMode === "s3-bridge" ? "論述銜接 (Beta)" : "論述自學 (Beta)";
+
   const studentNavItems: NavItem[] = [
     {
       href: "/",
@@ -108,10 +113,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: "🏠",
       short: "首頁",
     },
+    { href: "/dbq", label: "資料題", exact: false, icon: "📜", short: "資料題" },
     { href: "/review", label: "重溫", exact: false, icon: "🔁", short: "重溫" },
-    // 高中 DSE 論述題自學：只向中四至中六中文組學生及教職員顯示
-    ...(auth?.essayAllowed === true || demoMode
-      ? [{ href: "/essay", label: "論述自學", exact: false, icon: "✍️", short: "論述" }]
+    // 高中 DSE 論述題自學：向中四至中六中文組、中三論述銜接學生及教職員顯示
+    ...(showEssayNav
+      ? [{ href: "/essay", label: essayLabel, exact: false, icon: "✍️", short: "論述" }]
       : []),
     // 學伴：學生及教職員都可進入（教師供科組測試，2026-10-27 起）。
     ...(role === "student" || role === "teacher" || role === "admin"

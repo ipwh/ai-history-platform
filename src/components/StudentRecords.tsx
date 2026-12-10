@@ -7,13 +7,16 @@ import { api, getLearnerId } from "@/lib/api-client";
 import { practiceTopicLabel } from "@/lib/practice-summary";
 import type {
   AuthStatus,
+  LearningProgressPayload,
   PracticeRecordSession,
   PracticeRecordSummary,
   PracticeRecordTopicOption,
+  SkillProgressSummary,
   StudentRecordsPayload,
 } from "@/lib/types";
 import { EmptyState, ErrorNotice, Loading, Notice, StatBox } from "@/components/ui";
 import { PracticeRecordCard } from "@/components/PracticeRecordCard";
+import { SkillProgressCard } from "@/components/SkillProgressCard";
 import { StudentEssayRecords } from "@/components/StudentEssayRecords";
 
 interface Filters {
@@ -72,6 +75,7 @@ export function StudentRecords() {
   /** 篩選表單預設收起：大部分學生只想看記錄，不需要每次都見到七個輸入框 */
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [essayAllowed, setEssayAllowed] = useState(false);
+  const [skills, setSkills] = useState<SkillProgressSummary[]>([]);
   const [activeTab, setActiveTab] = useState<"practice" | "essay">(() => {
     if (typeof window !== "undefined") {
       return new URLSearchParams(window.location.search).get("tab") === "essay"
@@ -87,11 +91,25 @@ export function StudentRecords() {
       .get<AuthStatus>("/api/auth/session")
       .then((status) => {
         if (!cancelled) {
-          setEssayAllowed(status.essayAllowed === true || status.enabled === false);
+          setEssayAllowed(
+            status.essayAllowed === true ||
+              status.essayMode === "s3-bridge" ||
+              status.enabled === false,
+          );
         }
       })
       .catch(() => {
         if (!cancelled) setEssayAllowed(false);
+      });
+    api
+      .get<LearningProgressPayload>(`/api/progress?learnerId=${encodeURIComponent(getLearnerId())}`)
+      .then((progress) => {
+        if (!cancelled && Array.isArray(progress.skills)) {
+          setSkills(progress.skills);
+        }
+      })
+      .catch(() => {
+        // Non-fatal
       });
     return () => {
       cancelled = true;
@@ -171,9 +189,18 @@ export function StudentRecords() {
           這裡顯示你自己的練習記錄（開始及結束作答時間、課題、答對及答錯的題目），可隨時重看並下載。
           歷史科教師亦可在教師端查閱同一批記錄。
         </p>
-        <p className="text-meta">
-          {summary.sessions > 0 ? `共 ${summary.sessions} 次客觀題練習` : "尚未有客觀題練習記錄"}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-meta">
+            {summary.sessions > 0 ? `共 ${summary.sessions} 次客觀題練習` : "尚未有客觀題練習記錄"}
+          </p>
+          <a
+            className="btn btn-sm"
+            href={`${exportHref("pdf")}&preset=exam-prep`}
+            download
+          >
+            🖨️ 下載考前錯題溫習單（A4 PDF）
+          </a>
+        </div>
         {essayAllowed ? (
           <div className="flex flex-wrap gap-2 pt-2" role="tablist" aria-label="切換記錄類別">
             <button
@@ -192,7 +219,7 @@ export function StudentRecords() {
               className={`btn text-xs ${activeTab === "essay" ? "btn-primary" : ""}`}
               onClick={() => setActiveTab("essay")}
             >
-              ✍️ DSE 論述題自學記錄（獨立統計）
+              ✍️ 論述自學記錄 (Beta)（獨立統計）
             </button>
           </div>
         ) : null}
@@ -333,6 +360,14 @@ export function StudentRecords() {
           <a className="btn" href={exportHref("pdf")} download onClick={() => { if (filtersPending) void handleQuery(draft); }}>
             PDF
           </a>
+          <a
+            className="btn btn-primary"
+            href={`${exportHref("pdf")}&preset=exam-prep`}
+            download
+            onClick={() => { if (filtersPending) void handleQuery(draft); }}
+          >
+            🖨️ 考前錯題溫習單（A4 PDF）
+          </a>
           <a className="btn" href={exportHref("csv")} download onClick={() => { if (filtersPending) void handleQuery(draft); }}>
             CSV
           </a>
@@ -365,6 +400,8 @@ export function StudentRecords() {
           </Notice>
         ) : null}
       </section>
+
+      <SkillProgressCard skills={skills} />
 
       <section className="card flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

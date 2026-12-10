@@ -52,6 +52,7 @@ export async function GET(request: Request) {
 
     return jsonOk({
       staffPreview: actor.staffPreview,
+      essayMode: actor.essayMode,
       prompts: prompts.map((prompt) => ({
         ...prompt,
         progress: progressByPrompt.get(prompt.id) ?? {

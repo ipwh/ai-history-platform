@@ -16,6 +16,44 @@
 
 ---
 
+## [未發布] — 2026-12-10（三十五）：教學自學流程全面升級（DBQ、溫習中心與中三論述銜接）、模擬缺口修復、擴充 HKDSE 論述題庫至 30 題與批改準則、及全站 Beta 標示
+
+**狀態**：待部署（連同本次提交推送 `main` 觸發建置）。
+
+### 新增
+
+- **DBQ 資料回應題工作坊與管理（`/dbq`、`/dbq/[promptId]`、`/teacher/dbq`）**：
+  - 新增 [dbq-types.ts](src/lib/dbq-types.ts)、[dbq-starter-prompts.ts](src/server/seed/dbq-starter-prompts.ts)、[dbq.ts](src/server/repositories/dbq.ts)、[dbq-feedback.ts](src/server/services/dbq-feedback.ts) 及 [DbqHubView.tsx](src/components/DbqHubView.tsx)、[DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx)、[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx)，支援初中精簡版及高中 DSE 卷一訓練，提供史料與小題並列檢視、AI 形成性評分回饋及一鍵向學伴發問（`?from=dbq`）。
+- **溫習中心、5 題自適應快測與跨頁學習支援**：
+  - 新增溫習中心（`/study`、[StudyHubView.tsx](src/components/StudyHubView.tsx)、[study-guides.ts](src/server/seed/study-guides.ts)、`GET /api/study/overview`），整合錯題弱項處方、中英對照歷史名詞表及列印備忘。
+  - [PracticeSetupForm.tsx](src/components/PracticeSetupForm.tsx)、[PracticeRunner.tsx](src/components/PracticeRunner.tsx) 與 [practice-service.ts](src/server/services/practice-service.ts) 新增可選「5 題自適應快測」模式，依據作答準確率即時調整難度星級。
+  - 首頁新增技能進度卡（[SkillProgressCard.tsx](src/components/SkillProgressCard.tsx)）、`/review` 一鍵開始（[ReviewStartButton.tsx](src/components/ReviewStartButton.tsx)）及課堂 QR 碼分享彈窗（[ShareQrModal.tsx](src/components/ShareQrModal.tsx)、[qr-svg.ts](src/lib/qr-svg.ts)）。
+- **中三論述銜接模式（`s3-bridge`）與論述自學全站 `(Beta)` 標示**：
+  - [essay-access.ts](src/lib/essay-access.ts) 與 [src/server/services/essay-access.ts](src/server/services/essay-access.ts) 新增 `essayModeForUser` 及 `isStageAllowedInMode`：中三已核對學生進入「論述銜接 (Beta)」，僅開放階段一審題（`unpack`）與階段三單段 PEEL（`paragraph`）；高階階段於前後端一致受限並於 `POST / PATCH` 回傳 403。
+  - 全站一致於 [AppShell.tsx](src/components/AppShell.tsx)、`/essay` 頁面、工作台、學習記錄、首頁、學伴返回連結及教師端管理介面標示 **`(Beta)`**。
+- **大幅擴充 HKDSE 歷史科卷二論述題庫至 30 題與完整批改準則**：
+  - [essay-starter-prompts.ts](src/server/seed/essay-starter-prompts.ts) 由原本 6 題擴充至 **30 題**原創校本示範題，全面涵蓋高中全部 5 個課題（全部 23 個分節）、跨課題及跨主題比較及六大 DSE 卷二題型（嚴守排除 `0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`）。
+  - [essay-types.ts](src/lib/essay-types.ts) 與 [EssayRubricPanel.tsx](src/components/EssayRubricPanel.tsx) 擴充 25 分制五級評核細則（含各級「升階突破關鍵」）、六大題型各自高分準則與封頂警號（`HKDSE_QUESTION_TYPE_RUBRIC_GUIDES`）及六條自動封頂規則（`HKDSE_BAND_CAP_RULES`），並由 [essay-feedback.ts](src/server/services/essay-feedback.ts) 同步注入 AI 批改系統提示。
+
+### 修正（學生實境模擬檢出之缺口）
+
+- **AI 歷史學伴（`/tutor`）**：
+  - [micro-facts.ts](src/lib/micro-facts.ts)：`DEFAULT_SOCRATIC_STARTERS` 改為 3 條可獨立閱讀、不依賴前文的歷史探索問題。
+  - [tutor.ts](src/server/services/tutor.ts) & [tutor-answerability.ts](src/server/services/tutor-answerability.ts)：補入粵語口語短追問（「仲有冇」「講多啲」等）保留進階／挑戰深度，以及 DBQ／PEEL／`reliability`／`usefulness`／「比較準則」「駁論」詞彙避免誤判離題。
+  - [src/app/api/tutor/chat/route.ts](src/app/api/tutor/chat/route.ts) & [TutorView.tsx](src/components/TutorView.tsx)：修正自我檢查答案被當成依據查詢攔截、支援明確傳送 `goalTopicId: null` 清除目標課題、帶 URL 上下文跳轉時不混入舊對話或覆寫目標課題、支援 `from=dbq` 返回工作台、提交自我檢查後清空輸入欄及安全解析錯誤回應。
+- **論述自學 (Beta)（`/essay`）**：
+  - [essays.ts](src/server/repositories/essays.ts)：移除 `ensureStarterEssayPrompts()` 的提前返回判斷，改以 `INSERT OR IGNORE` 冪等補齊新題庫至既有資料庫。
+  - [essay-feedback.ts](src/server/services/essay-feedback.ts) & [feedback/route.ts](src/app/api/essay/attempts/[attemptId]/feedback/route.ts)：修正階段一至三空白草稿受範本標籤影響的字數膨脹（只計學生實際輸入）、擴展超時限年份正則至 `20[0-2]\d` 並於 LLM 路徑合併年份提醒及 V2+ 修訂比較後備摘要，並修正確定性批改器對「唯一核心主因」／「其他對照因素」抽象維度與「相比之下／其餘／輔助因素」比較詞的誤判。
+
+### 資料庫
+
+- 新增 Migration `0037-dbq-and-study-enhancements`（[migrations.ts](src/server/db/migrations.ts)）：建立 `dbq_prompts`、`dbq_attempts`、`dbq_submissions` 資料表及為 `practice_sessions` 加入自適應快測欄位（`adaptive`、`current_star`、`star_history_json`、`adaptive_pool_json`）。
+
+### 安全與驗證
+
+- [tests/authz-negative.test.ts](tests/authz-negative.test.ts) 登錄並驗證全部新增 `/api/dbq/*`、`/api/study/overview` 與 `/api/teacher/dbq/*` 路由權限邊界。
+- 新增回歸與模擬測試：[tests/dbq-workshop.test.ts](tests/dbq-workshop.test.ts)、[tests/adaptive-and-study.test.ts](tests/adaptive-and-study.test.ts)、[tests/essay-s3-bridge.test.ts](tests/essay-s3-bridge.test.ts) 及 [tests/student-tutor-essay-simulation.test.ts](tests/student-tutor-essay-simulation.test.ts)。
+
 ## [未發布] — 2026-12-03（三十四）：練習記錄明確標註開始及結束作答時間，並修補全級別學伴模擬檢出的 5 項缺口
 
 **狀態**：待部署（已推送 `main`，由 GitHub Actions CI 與 Cloud Build 自動建置）。

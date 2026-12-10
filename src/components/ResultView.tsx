@@ -179,6 +179,41 @@ export function ResultView({ sessionId }: { sessionId: string }) {
         )}
       </section>
 
+      {result.studyPrescription ? (
+        <section className="card card--accent flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="eyebrow">個人化溫習處方</p>
+              <h2 className="card__title">🧭 {result.studyPrescription.headline}</h2>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {result.studyPrescription.suggestedStudyTopicId ? (
+                <Link
+                  href={`/study?topic=${encodeURIComponent(result.studyPrescription.suggestedStudyTopicId)}`}
+                  className="btn btn-sm"
+                >
+                  📚 重溫事件脈絡與詞彙
+                </Link>
+              ) : null}
+              <Link
+                href={`/tutor?topicId=${encodeURIComponent(result.session.topicId)}&prefill=${encodeURIComponent(result.studyPrescription.summary)}`}
+                className="btn btn-sm"
+              >
+                🏛️ 問學伴補強弱項
+              </Link>
+            </div>
+          </div>
+          <p className="text-body">{result.studyPrescription.summary}</p>
+          {result.studyPrescription.strategies.length > 0 ? (
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {result.studyPrescription.strategies.map((strategy, idx) => (
+                <li key={idx}>{strategy}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
       {/* 一頁只有一個主要行動：針對錯題再練習 */}
       <div className="flex flex-wrap items-center gap-2">
         <button
@@ -189,6 +224,12 @@ export function ResultView({ sessionId }: { sessionId: string }) {
         >
           {retrying ? "正在準備…" : `針對錯題再練習（${needsReview.length} 題）`}
         </button>
+        <a
+          href={`/api/records/export?format=pdf&preset=exam-prep&sessionId=${encodeURIComponent(sessionId)}&learnerId=${encodeURIComponent(getLearnerId())}`}
+          className="btn"
+        >
+          🖨️ 下載考前錯題溫習單（A4 PDF）
+        </a>
         {result.answeredCount < result.totalQuestions ? (
           <Link href={`/practice/${sessionId}`} className="btn">
             返回補答未作答的 {result.totalQuestions - result.answeredCount} 題

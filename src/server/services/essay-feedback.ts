@@ -19,6 +19,7 @@ import {
   ESSAY_PARAGRAPH_KIND_LABELS,
   ESSAY_STAGE_LABELS,
   ESSAY_TYPE_LABELS,
+  HKDSE_QUESTION_TYPE_RUBRIC_GUIDES,
   essayDimensionLevelSchema,
   essayFeedbackSchema,
   essayGradeBandSchema,
@@ -134,25 +135,33 @@ export function serializeEssayDraftForReview(stage: EssayStage, draft: EssayDraf
   }
   if (stage === "outline") {
     const points = (draft.outlinePoints ?? [])
+      .filter(
+        (pt) =>
+          pt.claim.trim().length > 0 ||
+          pt.evidence.trim().length > 0 ||
+          (pt.comparisonNote ?? "").trim().length > 0,
+      )
       .map((pt, idx) => {
         const sideLabel =
           pt.side === "pro" ? "正方／主要論點" : pt.side === "con" ? "反方／其他因素／延續" : "面向論點";
-        return `論點 ${idx + 1}（${sideLabel}）：${pt.claim}\n  史實例證：${pt.evidence}${
-          pt.comparisonNote ? `\n  比較／駁論扣題：${pt.comparisonNote}` : ""
+        return `論點 ${idx + 1}（${sideLabel}）：${pt.claim.trim()}\n  史實例證：${pt.evidence.trim()}${
+          pt.comparisonNote?.trim() ? `\n  比較／駁論扣題：${pt.comparisonNote.trim()}` : ""
         }`;
       })
       .join("\n");
     return [
-      draft.thesis ? `中心立場與量尺：${draft.thesis}` : "",
+      draft.thesis?.trim() ? `中心立場與量尺：${draft.thesis.trim()}` : "",
       points,
-      draft.periodCoverageNote ? `時段覆蓋自檢：${draft.periodCoverageNote}` : "",
+      draft.periodCoverageNote?.trim() ? `時段覆蓋自檢：${draft.periodCoverageNote.trim()}` : "",
     ]
       .filter(Boolean)
       .join("\n");
   }
   if (stage === "paragraph") {
+    const text = (draft.paragraphText ?? "").trim();
+    if (text.length === 0) return "";
     const kindLabel = draft.paragraphKind ? ESSAY_PARAGRAPH_KIND_LABELS[draft.paragraphKind] : "單段精練";
-    return `練習段落類型：${kindLabel}\n\n${draft.paragraphText ?? ""}`.trim();
+    return `練習段落類型：${kindLabel}\n\n${text}`;
   }
   return (draft.fullEssayText ?? "").trim();
 }
@@ -167,7 +176,31 @@ export function countEssayChars(text: string): number {
 export function countDraftChars(stage: EssayStage, draft: EssayDraft): number {
   if (stage === "full") return countEssayChars(draft.fullEssayText ?? "");
   if (stage === "paragraph") return countEssayChars(draft.paragraphText ?? "");
-  return countEssayChars(serializeEssayDraftForReview(stage, draft));
+  if (stage === "unpack") {
+    const userText = [
+      draft.commandWord,
+      draft.timeSpanCheck,
+      draft.keyTermsDefinition,
+      draft.stance,
+      draft.yardstick,
+      draft.otherFactorsPlanned,
+    ]
+      .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+      .join("\n");
+    return countEssayChars(userText);
+  }
+  const outlineUserText = [
+    draft.thesis ?? "",
+    ...(draft.outlinePoints ?? []).flatMap((pt) => [
+      pt.claim,
+      pt.evidence,
+      pt.comparisonNote ?? "",
+    ]),
+    draft.periodCoverageNote ?? "",
+  ]
+    .filter((v) => v.trim().length > 0)
+    .join("\n");
+  return countEssayChars(outlineUserText);
 }
 
 export function looksLikeEssayPromptInjection(text: string): boolean {
@@ -489,17 +522,34 @@ function runDeterministicFallbackFeedback(input: {
       text,
     );
   const hasOtherFactorsCue =
-    /其他因素|反方|另一方面|除了|亦有|亦有論者|有人認為|本地因素|內部因素|內地|延續|然而|不過|相反/.test(
+    /其他因素|反方|另一方面|除此之外|除了|亦有|亦有論者|亦不容忽視|有人認為|本地因素|內部因素|內地|延續|然而|不過|相反|相比之下|相較之下|其餘|次要|輔助因素|催化條件|至於/.test(
       text,
     );
   const hasContinuityCue = /延續|仍然|維持|未有改變|早已存在|早在.*前|並非完全是分水嶺/.test(text);
   const hasDualSuperlativeError =
     bp.requiresSingleSuperlative &&
     /最重要(?:的)?(?:角色|因素)是[^。，；]{1,16}[及與和][^。，；]{1,16}/.test(text);
+  const hasSinglePrimaryThesisCue =
+    !hasDualSuperlativeError &&
+    /最重要|最為重要|最關鍵|最為關鍵|最直接|決定性|核心主因|主要原因|首要原因|最核心/.test(
+      text,
+    );
 
   const missingDimensions: string[] = [];
   if (input.stage === "full" && bp.requiredDimensions.length >= 2) {
     for (const dim of bp.requiredDimensions) {
+      if (dim.includes("唯一核心主因")) {
+        if (!hasSinglePrimaryThesisCue) {
+          missingDimensions.push(dim);
+        }
+        continue;
+      }
+      if (/其他.*因素/.test(dim)) {
+        if (!hasOtherFactorsCue) {
+          missingDimensions.push(dim);
+        }
+        continue;
+      }
       const keywords = dim
         .split(/[與和及／/（）()、]+/)
         .map((k) => k.trim())
@@ -510,7 +560,7 @@ function runDeterministicFallbackFeedback(input: {
     }
   }
 
-  const yearMatches = (text.match(/\b(18\d{2}|19\d{2}|2000)\b/g) ?? []).map(Number);
+  const yearMatches = (text.match(/\b(18\d{2}|19\d{2}|20[0-2]\d)\b/g) ?? []).map(Number);
   const uniqueYears = Array.from(new Set(yearMatches)).sort((a, b) => a - b);
   const spanYears =
     uniqueYears.length >= 2 ? uniqueYears[uniqueYears.length - 1] - uniqueYears[0] : 0;
@@ -744,6 +794,7 @@ function buildFeedbackMessages(input: {
   synonymWarnings: string[];
 }): ChatMessage[] {
   const bp = input.prompt.blueprint;
+  const typeRubric = HKDSE_QUESTION_TYPE_RUBRIC_GUIDES[input.prompt.essayType];
   const allowEstimate = input.stage === "full" && input.wordCount >= ESSAY_FULL_ESTIMATE_MIN_CHARS;
 
   const systemPrompt = [
@@ -780,6 +831,7 @@ function buildFeedbackMessages(input: {
     `練習階段：${ESSAY_STAGE_LABELS[input.stage]}`,
     `題目：${input.prompt.promptText}`,
     `題型：${ESSAY_TYPE_LABELS[input.prompt.essayType]}｜指定時期：${input.prompt.timeSpan}`,
+    `本題型高階批改準則與封頂線：\n- 高分準則：${typeRubric.highBandCriteria}\n- 建議結構：${typeRubric.recommendedStructure}\n- 封頂條件：${typeRubric.capTrigger}`,
     `伺服器端評量藍圖（內部參照，勿直接照抄給學生）：\n${JSON.stringify(bp, null, 2)}`,
     input.modelPassages.length > 0
       ? `校本高中筆記相關段落（用於核對史實準確性與校本譯名）：\n${input.modelPassages.join("\n")}`
@@ -914,9 +966,20 @@ export async function evaluateEssaySubmission(input: {
       predominantlyEnglish,
     });
 
+    const outOfRangeCheck =
+      outOfRangeYears.length > 0
+        ? [
+            `偵測到可能超出題目指定時限的年份（${outOfRangeYears.join("、")}年）：請核對是否僅作極簡短背景／餘波交代，切勿佔用主體篇幅。`,
+          ]
+        : [];
     const mergedFactualChecks = Array.from(
-      new Set([...parsed.data.factualChecks, ...synonymWarnings]),
+      new Set([...parsed.data.factualChecks, ...outOfRangeCheck, ...synonymWarnings]),
     ).slice(0, 6);
+
+    const fallbackComparisonNote =
+      input.previousSubmission
+        ? `較上一版（V${input.previousSubmission.versionNo}，${input.previousSubmission.wordCount} 字），本版（V${input.previousSubmission.versionNo + 1}）字數為 ${wordCount} 字。`
+        : null;
 
     const feedback = essayFeedbackSchema.parse({
       stage: input.stage,
@@ -934,7 +997,7 @@ export async function evaluateEssaySubmission(input: {
       sources,
       simplifiedChineseNotice: simplifiedNotice,
       revisionComparisonNote: input.previousSubmission
-        ? parsed.data.revisionComparisonNote
+        ? parsed.data.revisionComparisonNote?.trim() || fallbackComparisonNote
         : null,
       disclaimer: ESSAY_FEEDBACK_DISCLAIMER,
     });

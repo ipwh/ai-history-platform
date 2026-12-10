@@ -333,7 +333,9 @@ export async function POST(request: Request) {
      * 以往這類追問會被當成新的歷史提問，語意改寫後換成另一個課題，引用與問題
      * 完全無關的教材（實測：問「有冇課本根據？」竟引用日本的現代化段落）。
      */
-    if (sessionId !== null && isTutorEvidenceQuestion(body.message)) {
+    // 若為「自我檢查作答」，不觸發依據查詢攔截（學生寫出「沒有證據」屬自我檢查答案內容）
+    const isSelfCheckAnswer = body.message.startsWith("【自我檢查作答】");
+    if (sessionId !== null && !isSelfCheckAnswer && isTutorEvidenceQuestion(body.message)) {
       const lastAnswer = [...history].reverse().find((message) => message.role === "assistant");
       if (lastAnswer !== undefined) {
         return jsonOk({
@@ -361,6 +363,8 @@ export async function POST(request: Request) {
 
     // ── 學習目標、練習上下文（M4／P0）──────────────────────────────────
     // 學習目標課題只接受**已發布**課題；不存在或未發布一律當作沒有設定。
+    // `body.goalTopicId === null` 代表前端明確選擇「不指定」（清除舊設定）。
+    const goalCleared = body.goalTopicId === null;
     const goalTopic = body.goalTopicId ? getTopic(body.goalTopicId) : null;
     const goalTopicId = goalTopic !== null && goalTopic.published ? goalTopic.id : null;
     // 練習上下文一律由伺服器重新組裝：請求只提供 questionId／sessionId，
@@ -375,14 +379,23 @@ export async function POST(request: Request) {
           });
     const storedSessionContext =
       sessionId !== null ? getTutorSessionContext(sessionId) : { topicId: null, practiceContext: null };
+    const storedTopicId = goalCleared ? null : storedSessionContext.topicId;
     // soft prior 次序：學生本次設定的學習目標 → 練習題所屬課題 → 對話已保存的課題
     const preferredTopicId =
-      goalTopicId ?? practiceContext?.topicId ?? storedSessionContext.topicId ?? null;
+      goalTopicId ?? practiceContext?.topicId ?? storedTopicId ?? null;
+    const effectiveGoalTopic =
+      goalTopic !== null && goalTopic.published
+        ? goalTopic
+        : !goalCleared && storedSessionContext.topicId
+          ? getTopic(storedSessionContext.topicId)
+          : null;
     const effectivePracticeContext = practiceContext ?? storedSessionContext.practiceContext;
 
     const attachSessionContext = (id: string): void => {
       if (practiceContext !== null) setTutorSessionPracticeContext(id, practiceContext);
-      if (goalTopicId !== null) setTutorSessionTopicId(id, goalTopicId);
+      if (goalTopicId !== null || goalCleared) {
+        setTutorSessionTopicId(id, goalTopicId);
+      }
     };
 
     // 正規化有實際改寫 → 記錄匿名事件（供每月補強規則；不含身分、不扣額度）。
@@ -715,8 +728,8 @@ export async function POST(request: Request) {
             effectivePracticeContext === null
               ? null
               : describeTutorPracticeContextForPrompt(effectivePracticeContext),
-          goalTopicTitle: goalTopic?.published === true ? goalTopic.title : null,
-          goalTopicId: goalTopic?.published === true ? goalTopic.id : null,
+          goalTopicTitle: effectiveGoalTopic?.published === true ? effectiveGoalTopic.title : null,
+          goalTopicId: effectiveGoalTopic?.published === true ? effectiveGoalTopic.id : null,
           depth: replyDepth,
           answerability,
         }),

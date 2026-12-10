@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isStageAllowedInMode } from "@/lib/essay-access";
 import { essayDraftSchema } from "@/lib/essay-types";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody, requireParam } from "@/server/http";
 import { getEssayAttemptById, saveEssayAttemptDraft } from "@/server/repositories/essays";
@@ -44,6 +45,12 @@ export async function PATCH(
     const existing = getEssayAttemptById(id, false);
     if (!existing || existing.learnerId !== actor.learnerId) {
       throw new ApiRouteError("找不到指定的論述草稿", 404);
+    }
+    if (!isStageAllowedInMode(existing.stage, actor.essayMode)) {
+      throw new ApiRouteError(
+        "中三論述銜接模式只開放「審題拆解」與「單段 PEEL 精練」兩個階段。",
+        403,
+      );
     }
 
     const wordCount = countDraftChars(existing.stage, body.draft);

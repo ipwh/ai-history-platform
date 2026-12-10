@@ -15,6 +15,7 @@ import { EmptyState, ErrorNotice, Loading, Notice } from "@/components/ui";
 
 interface RecordsPayload {
   staffPreview: boolean;
+  essayMode?: "full" | "s3-bridge" | "denied";
   records: StudentEssayRecordItem[];
 }
 
@@ -42,22 +43,25 @@ export function StudentEssayRecords() {
   }, []);
 
   if (error) return <ErrorNotice error={error} />;
-  if (!data) return <Loading label="正在載入你的 DSE 論述自學記錄…" />;
+  if (!data) return <Loading label="正在載入你的論述自學 (Beta) 記錄…" />;
 
   const exportHref = `/api/essay/records/export?learnerId=${encodeURIComponent(getLearnerId())}`;
+  const isS3Bridge = data.essayMode === "s3-bridge";
 
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-lg font-bold">✍️ 我的 DSE 論述題自學記錄</h2>
+          <h2 className="text-lg font-bold">
+            ✍️ {isS3Bridge ? "我的論述銜接記錄 (Beta)" : "我的 DSE 論述自學記錄 (Beta)"}
+          </h2>
           <p className="text-xs text-gray-500">
             此記錄完全獨立於選擇題／填充題的每日題數與答對率統計，可匯出作個人試前溫習集。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/essay" className="btn text-xs">
-            前往論述工作坊
+            前往論述工作坊 (Beta)
           </Link>
           {data.records.length > 0 ? (
             <a href={exportHref} className="btn btn-primary text-xs">
@@ -67,21 +71,25 @@ export function StudentEssayRecords() {
         </div>
       </div>
 
-      <Notice tone="info">
-        高中完整論述估算等級區間僅供自學參考，並非香港考評局（HKEAA）正式評分。
-      </Notice>
+      {!isS3Bridge ? (
+        <Notice tone="info">
+          高中完整論述估算等級區間僅供自學參考，並非香港考評局（HKEAA）正式評分。
+        </Notice>
+      ) : null}
 
       {data.records.length === 0 ? (
         <EmptyState
           icon="✍️"
-          title="尚未有 DSE 論述題自學記錄"
+          title="尚未有論述自學 (Beta) 記錄"
           action={
             <Link href="/essay" className="btn btn-primary">
               前往論述工作坊開始練習
             </Link>
           }
         >
-          你可以先由「審題拆解」或「論綱與史實配對」起步，每次草稿與修訂版本都會自動留存。
+          {isS3Bridge
+            ? "你可以先由「審題拆解」或「單段 PEEL 精練」起步，每次草稿與修訂版本都會自動留存。"
+            : "你可以先由「審題拆解」或「論綱與史實配對」起步，每次草稿與修訂版本都會自動留存。"}
         </EmptyState>
       ) : (
         <div className="flex flex-col gap-3">

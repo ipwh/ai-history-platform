@@ -4,8 +4,10 @@
  */
 import { getDb, nowIso, newId, toSqlBool, fromSqlBool } from "../db/connection";
 import {
+  adaptiveStarEntrySchema,
   aiGradingSchema,
   questionSchema,
+  type AdaptiveStarEntry,
   type AiGrading,
   type Difficulty,
   type PracticeMode,
@@ -29,6 +31,10 @@ interface SessionRow {
   notice: string | null;
   created_at: string;
   completed_at: string | null;
+  adaptive?: number;
+  current_star?: number;
+  star_history_json?: string;
+  adaptive_pool_json?: string;
 }
 
 interface AttemptRow {
@@ -82,6 +88,22 @@ function parseJsonArray(value: string): string[] {
   }
 }
 
+function parseStarHistory(value: string | undefined): AdaptiveStarEntry[] {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!Array.isArray(parsed)) return [];
+    const results: AdaptiveStarEntry[] = [];
+    for (const item of parsed) {
+      const check = adaptiveStarEntrySchema.safeParse(item);
+      if (check.success) results.push(check.data);
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
 function mapSession(row: SessionRow): PracticeSession {
   return {
     id: row.id,
@@ -96,6 +118,9 @@ function mapSession(row: SessionRow): PracticeSession {
     origin: row.origin as PracticeSession["origin"],
     createdAt: row.created_at,
     completedAt: row.completed_at,
+    adaptive: row.adaptive === 1,
+    currentStar: row.current_star ?? 3,
+    starHistory: parseStarHistory(row.star_history_json),
   };
 }
 
@@ -138,6 +163,10 @@ export interface NewSessionInput {
   origin: PracticeSession["origin"];
   questions: Question[];
   notice: string | null;
+  questionCount?: number;
+  adaptive?: boolean;
+  currentStar?: number;
+  adaptivePool?: Question[];
 }
 
 export function createSession(input: NewSessionInput): PracticeSession {
@@ -146,8 +175,9 @@ export function createSession(input: NewSessionInput): PracticeSession {
     .prepare(
       `INSERT INTO practice_sessions
        (id, learner_id, topic_id, section_ids_json, question_types_json, difficulty, question_count,
-        mode, source_session_id, origin, question_snapshot_json, notice, created_at, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+        mode, source_session_id, origin, question_snapshot_json, notice, created_at, completed_at,
+        adaptive, current_star, star_history_json, adaptive_pool_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, '[]', ?)`,
     )
     .run(
       id,
@@ -156,17 +186,58 @@ export function createSession(input: NewSessionInput): PracticeSession {
       JSON.stringify(input.sectionIds),
       JSON.stringify(input.questionTypes),
       input.difficulty,
-      input.questions.length,
+      input.questionCount ?? input.questions.length,
       input.mode,
       input.sourceSessionId,
       input.origin,
       JSON.stringify(input.questions),
       input.notice,
       nowIso(),
+      input.adaptive ? 1 : 0,
+      input.currentStar ?? 3,
+      JSON.stringify(input.adaptivePool ?? []),
     );
   const session = getSession(id);
   if (!session) throw new Error("練習記錄建立失敗");
   return session;
+}
+
+export function getSessionAdaptivePool(sessionId: string): Question[] {
+  const row = getDb()
+    .prepare("SELECT adaptive_pool_json FROM practice_sessions WHERE id = ?")
+    .get(sessionId) as unknown as { adaptive_pool_json?: string } | undefined;
+  if (!row?.adaptive_pool_json) return [];
+  try {
+    const parsed: unknown = JSON.parse(row.adaptive_pool_json);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map((item) => questionSchema.parse(item));
+  } catch {
+    return [];
+  }
+}
+
+export function updateAdaptiveSessionState(
+  sessionId: string,
+  patch: {
+    questions: Question[];
+    currentStar: number;
+    starHistory: AdaptiveStarEntry[];
+    adaptivePool: Question[];
+  },
+): void {
+  getDb()
+    .prepare(
+      `UPDATE practice_sessions
+       SET question_snapshot_json = ?, current_star = ?, star_history_json = ?, adaptive_pool_json = ?
+       WHERE id = ?`,
+    )
+    .run(
+      JSON.stringify(patch.questions),
+      patch.currentStar,
+      JSON.stringify(patch.starHistory),
+      JSON.stringify(patch.adaptivePool),
+      sessionId,
+    );
 }
 
 export function getSession(sessionId: string): PracticeSession | null {

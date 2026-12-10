@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, getLearnerId } from "@/lib/api-client";
+import { isStageAllowedInMode, type EssayMode } from "@/lib/essay-access";
 import {
   ESSAY_COMPARISON_TOOLKIT,
   ESSAY_DIMENSION_LEVEL_LABELS,
@@ -23,10 +24,12 @@ import {
   type EssayStage,
   type EssaySubmission,
 } from "@/lib/essay-types";
+import { EssayRubricPanel } from "@/components/EssayRubricPanel";
 import { ErrorNotice, Loading, Notice } from "@/components/ui";
 
 interface PromptDetailPayload {
   staffPreview: boolean;
+  essayMode?: EssayMode;
   prompt: EssayPromptPublic;
   attempts: EssayAttempt[];
 }
@@ -85,9 +88,11 @@ function dimensionTone(level: string): string {
 export function EssayWorkbenchView({
   promptId,
   staffPreview = false,
+  essayMode = "full",
 }: {
   promptId: string;
   staffPreview?: boolean;
+  essayMode?: EssayMode;
 }) {
   const [prompt, setPrompt] = useState<EssayPromptPublic | null>(null);
   const [attemptsByStage, setAttemptsByStage] = useState<Partial<Record<EssayStage, EssayAttempt>>>({});
@@ -126,8 +131,8 @@ export function EssayWorkbenchView({
       }
       setAttemptsByStage(map);
 
-      // 預設打開最近編輯或第一個階段
-      const latest = payload.attempts[0];
+      // 預設打開最近編輯且在目前模式容許的階段（中三銜接只開 unpack / paragraph）
+      const latest = payload.attempts.find((att) => isStageAllowedInMode(att.stage, essayMode));
       const initialStage: EssayStage = latest?.stage ?? "unpack";
       setActiveStage(initialStage);
       const initialAttempt = map[initialStage];
@@ -145,7 +150,7 @@ export function EssayWorkbenchView({
     } finally {
       setLoading(false);
     }
-  }, [promptId]);
+  }, [promptId, essayMode]);
 
   useEffect(() => {
     let cancelled = false;
@@ -163,7 +168,7 @@ export function EssayWorkbenchView({
         }
         setAttemptsByStage(map);
 
-        const latest = payload.attempts[0];
+        const latest = payload.attempts.find((att) => isStageAllowedInMode(att.stage, essayMode));
         const initialStage: EssayStage = latest?.stage ?? "unpack";
         setActiveStage(initialStage);
         const initialAttempt = map[initialStage];
@@ -185,7 +190,7 @@ export function EssayWorkbenchView({
     return () => {
       cancelled = true;
     };
-  }, [promptId]);
+  }, [promptId, essayMode]);
 
   // 45 分鐘計時器
   useEffect(() => {
@@ -199,6 +204,7 @@ export function EssayWorkbenchView({
   const activeAttempt = attemptsByStage[activeStage] ?? null;
   const submissions: EssaySubmission[] = activeAttempt?.submissions ?? [];
   const activeSubmission = submissions[selectedSubmissionIdx] ?? submissions[0] ?? null;
+  const previousVersionSubmission = submissions[selectedSubmissionIdx + 1] ?? null;
 
   const ensureAttempt = useCallback(
     async (stage: EssayStage): Promise<EssayAttempt> => {
@@ -268,6 +274,7 @@ export function EssayWorkbenchView({
   };
 
   const handleStageSwitch = (stage: EssayStage) => {
+    if (!isStageAllowedInMode(stage, essayMode)) return;
     if (autosaveTimer.current) {
       clearTimeout(autosaveTimer.current);
       autosaveTimer.current = null;
@@ -381,6 +388,7 @@ export function EssayWorkbenchView({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="badge">論述自學 (Beta)</span>
           <span className="badge badge-accent">{ESSAY_TYPE_LABELS[prompt.essayType]}</span>
           {prompt.timeSpan ? <span className="badge">指定時期：{prompt.timeSpan}</span> : null}
           {staffPreview ? <span className="badge badge-warning">教職員測試模式</span> : null}
@@ -449,7 +457,17 @@ export function EssayWorkbenchView({
             </div>
           ) : null}
         </div>
+
+        {essayMode !== "s3-bridge" ? (
+          <EssayRubricPanel activeEssayType={prompt.essayType} />
+        ) : null}
       </section>
+
+      {essayMode === "s3-bridge" ? (
+        <Notice tone="info">
+          🌱 <strong>中三論述銜接模式 (Beta)</strong>：目前開放「審題拆解」與「單段精練（PEEL／駁論）」，暫不開放「論綱配對」、「限時完整論述」及 DSE 等級評定，讓你先打穩寫作基本功。
+        </Notice>
+      ) : null}
 
       {/* 四階鷹架切換列 */}
       <nav
@@ -460,14 +478,16 @@ export function EssayWorkbenchView({
           const att = attemptsByStage[stage];
           const done = att?.status === "submitted" || att?.status === "revised";
           const active = activeStage === stage;
+          const allowed = isStageAllowedInMode(stage, essayMode);
           return (
             <button
               key={stage}
               type="button"
+              disabled={!allowed}
               onClick={() => handleStageSwitch(stage)}
-              className={`card text-left transition cursor-pointer ${
-                active ? "ring-2 ring-blue-600" : ""
-              }`}
+              className={`card text-left transition ${
+                allowed ? "cursor-pointer" : "opacity-55 cursor-not-allowed"
+              } ${active ? "ring-2 ring-blue-600" : ""}`}
               style={{
                 padding: "0.75rem",
                 borderColor: active ? "var(--accent)" : "var(--border)",
@@ -475,7 +495,9 @@ export function EssayWorkbenchView({
             >
               <div className="flex items-center justify-between text-xs">
                 <span className="font-bold">{ESSAY_STAGE_SHORT_LABELS[stage]}</span>
-                {done ? (
+                {!allowed ? (
+                  <span className="badge">高中階段</span>
+                ) : done ? (
                   <span className="badge badge-success">
                     {att?.status === "revised" ? "已修訂" : "已完成"}
                   </span>
@@ -892,6 +914,63 @@ export function EssayWorkbenchView({
               <strong>修訂前後對比：</strong>
               {activeSubmission.feedback.revisionComparisonNote}
             </Notice>
+          ) : null}
+
+          {previousVersionSubmission ? (
+            <details className="rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 text-sm" open>
+              <summary className="cursor-pointer font-bold text-blue-900">
+                🔍 版本改進對照（V{previousVersionSubmission.versionNo} → V{activeSubmission.versionNo}）
+              </summary>
+              <div className="mt-2.5 space-y-2 text-xs">
+                <div className="flex flex-wrap gap-2">
+                  <span className="badge">
+                    字數變化：{previousVersionSubmission.wordCount} 字 → {activeSubmission.wordCount} 字（
+                    {activeSubmission.wordCount - previousVersionSubmission.wordCount >= 0 ? "+" : ""}
+                    {activeSubmission.wordCount - previousVersionSubmission.wordCount} 字）
+                  </span>
+                  {previousVersionSubmission.feedback.estimatedBand &&
+                  activeSubmission.feedback.estimatedBand ? (
+                    <span className="badge badge-accent">
+                      估算等級：{ESSAY_GRADE_BAND_META[previousVersionSubmission.feedback.estimatedBand].dseRange}{" "}
+                      → {ESSAY_GRADE_BAND_META[activeSubmission.feedback.estimatedBand].dseRange}
+                    </span>
+                  ) : null}
+                </div>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {(
+                    [
+                      ["argument", "切題與論證"],
+                      ["evidence", "史實與時空"],
+                      ["structure", "結構與表達"],
+                    ] as const
+                  ).map(([dimKey, dimLabel]) => {
+                    const prevLv = previousVersionSubmission.feedback.dimensions[dimKey].level;
+                    const currLv = activeSubmission.feedback.dimensions[dimKey].level;
+                    return (
+                      <div key={dimKey} className="rounded-lg bg-white p-2 border border-slate-200">
+                        <p className="font-semibold">{dimLabel}</p>
+                        <p className="mt-0.5 text-slate-700">
+                          {ESSAY_DIMENSION_LEVEL_LABELS[prevLv]} →{" "}
+                          <strong>{ESSAY_DIMENSION_LEVEL_LABELS[currLv]}</strong>
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+                {previousVersionSubmission.feedback.revisionTasks.length > 0 ? (
+                  <div className="rounded-lg bg-white p-2.5 border border-slate-200">
+                    <p className="font-semibold text-slate-700">
+                      對照上一版（V{previousVersionSubmission.versionNo}）修改任務清單：
+                    </p>
+                    <ul className="mt-1 list-disc pl-5 space-y-0.5 text-slate-600">
+                      {previousVersionSubmission.feedback.revisionTasks.map((t, idx) => (
+                        <li key={idx}>{t}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </details>
           ) : null}
 
           {activeSubmission.feedback.simplifiedChineseNotice ? (

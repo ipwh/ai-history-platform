@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isStageAllowedInMode } from "@/lib/essay-access";
 import { essayDraftSchema } from "@/lib/essay-types";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody, requireParam } from "@/server/http";
 import {
@@ -13,7 +14,6 @@ import { requireSeniorEssayAccess } from "@/server/services/essay-access";
 import {
   countDraftChars,
   evaluateEssaySubmission,
-  serializeEssayDraftForReview,
 } from "@/server/services/essay-feedback";
 
 export const runtime = "nodejs";
@@ -39,15 +39,20 @@ export async function POST(
     if (!attempt || attempt.learnerId !== actor.learnerId) {
       throw new ApiRouteError("找不到指定的論述練習工作階段", 404);
     }
+    if (!isStageAllowedInMode(attempt.stage, actor.essayMode)) {
+      throw new ApiRouteError(
+        "中三論述銜接模式只開放「審題拆解」與「單段 PEEL 精練」兩個階段。",
+        403,
+      );
+    }
 
     const prompt = getEssayPromptInternal(attempt.promptId);
     if (!prompt || prompt.status !== "published") {
       throw new ApiRouteError("此論述題目前未對學生開放", 404);
     }
 
-    const serialized = serializeEssayDraftForReview(attempt.stage, body.draft);
     const wordCount = countDraftChars(attempt.stage, body.draft);
-    if (serialized.trim().length < 10) {
+    if (wordCount < 10) {
       throw new ApiRouteError("請先填寫足夠內容（至少 10 字）再提交取得形成性回饋。", 400);
     }
 
@@ -72,11 +77,16 @@ export async function POST(
       previousSubmission,
     });
 
+    const finalFeedback =
+      actor.essayMode === "s3-bridge"
+        ? { ...outcome.feedback, estimatedBand: null, bandRationale: null, bandCapReasons: [] }
+        : outcome.feedback;
+
     const submission = createEssaySubmission({
       attemptId: id,
       content: body.draft,
       wordCount,
-      feedback: outcome.feedback,
+      feedback: finalFeedback,
       promptVersion: outcome.promptVersion,
       provider: outcome.provider,
       model: outcome.model,

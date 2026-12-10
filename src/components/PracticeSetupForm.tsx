@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError, getLearnerId } from "@/lib/api-client";
+import { microFactsForTopic } from "@/lib/micro-facts";
 import {
   DIFFICULTIES,
   DIFFICULTY_LABELS,
@@ -159,6 +160,8 @@ export function PracticeSetupForm() {
   const [questionSource, setQuestionSource] = useState<PracticeQuestionSource>("bank");
   const [demoMode, setDemoMode] = useState<boolean | null>(null);
   const [starting, setStarting] = useState(false);
+  const [startingStar, setStartingStar] = useState<2 | 3 | 4>(3);
+  const [microFactIdx, setMicroFactIdx] = useState(0);
   /** 已等待秒數：AI 出題可能分多輪（不足時自動補題），畫面需要有變化才不會令人以為當掉 */
   const [startElapsed, setStartElapsed] = useState(0);
   const [startError, setStartError] = useState<unknown>(null);
@@ -223,6 +226,9 @@ export function PracticeSetupForm() {
     const timer = window.setInterval(() => {
       setStartElapsed(Math.floor((Date.now() - startedAt) / 1000));
     }, 1_000);
+    const factTimer = window.setInterval(() => {
+      setMicroFactIdx((idx) => idx + 1);
+    }, 4_000);
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       // 舊版瀏覽器（Safari 15）只會顯示自己的固定文字，因此仍需設定 returnValue
@@ -231,6 +237,7 @@ export function PracticeSetupForm() {
     window.addEventListener("beforeunload", warnBeforeUnload);
     return () => {
       window.clearInterval(timer);
+      window.clearInterval(factTimer);
       window.removeEventListener("beforeunload", warnBeforeUnload);
     };
   }, [starting]);
@@ -359,6 +366,42 @@ export function PracticeSetupForm() {
     await startPractice(questionSource, mode);
   }
 
+  async function handleStartAdaptive() {
+    if (!topic) return;
+    if (selectedSections.length === 0) {
+      setStartError(new Error("請至少選擇一個主題。"));
+      return;
+    }
+    setStarting(true);
+    setStartElapsed(0);
+    setStartError(null);
+    setFailedAttempt(null);
+    try {
+      const practice = await api.post<AssembledPractice>("/api/practice", {
+        learnerId: getLearnerId(),
+        topicId: topic.id,
+        sectionIds: selectedSections,
+        questionTypes: ["mc"],
+        difficulty: startingStar <= 2 ? "basic" : startingStar === 3 ? "advanced" : "challenge",
+        questionCount: 5,
+        mode: "standard",
+        questionSource,
+        sourceSessionId: null,
+        adaptive: true,
+        startingStar,
+      });
+      router.push(`/practice/${practice.session.id}`);
+    } catch (caught) {
+      setStartError(caught);
+      setFailedAttempt({ mode: "standard", questionSource });
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  const microFacts = useMemo(() => microFactsForTopic(topic?.id), [topic?.id]);
+  const activeMicroFact = microFacts[microFactIdx % microFacts.length];
+
   const guidance = describeStartFailure(startError, failedAttempt);
 
   if (error) return <ErrorNotice error={error} onRetry={() => setReloadToken((t) => t + 1)} />;
@@ -367,9 +410,17 @@ export function PracticeSetupForm() {
   return (
     <div className="flex flex-col gap-4" data-section="practice">
       <header className="page-head">
-        <Link href="/" className="text-sm" style={{ color: "var(--accent)" }}>
-          ← 返回課題首頁
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Link href="/" className="text-sm" style={{ color: "var(--accent)" }}>
+            ← 返回課題首頁
+          </Link>
+          <Link
+            href={`/study?topic=${encodeURIComponent(topic.id)}`}
+            className="btn btn-sm"
+          >
+            📚 練前先看事件脈絡與雙語詞彙 →
+          </Link>
+        </div>
         <p className="eyebrow">練習 · {topic.title}</p>
         <h1 className="page-title">練習設定</h1>
         <p className="page-sub">先選擇主題，然後按「開始練習」。其餘設定已為你選好，需要時才展開。</p>
@@ -513,6 +564,54 @@ export function PracticeSetupForm() {
                 ? "需時約 10 至 60 秒，請勿關閉頁面。"
                 : "題目不足時會自動補足。"}
           </span>
+        </div>
+        {starting && activeMicroFact ? (
+          <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-sm text-blue-950">
+            <span className="font-bold">💡 候題微知識：</span>
+            {activeMicroFact}
+          </div>
+        ) : null}
+      </section>
+
+      <section className="card space-y-3 border-amber-200 bg-amber-50/40">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="eyebrow text-amber-800">碎片時間溫習推薦</p>
+            <h2 className="card__title">⚡ 5 題自適應快測（答對升星・答錯穩固）</h2>
+            <p className="text-meta">
+              仿照「自適應學習」節奏：固定 5 道選擇題，答對自動提升難度星級（最高 5★），答錯即時調低難度並於完卷後提供個人化溫習處方。
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-slate-600">起始難度：</span>
+            {([
+              { star: 2 as const, label: "學徒 2★（基礎）" },
+              { star: 3 as const, label: "學士 3★（中階）" },
+              { star: 4 as const, label: "博士 4★（進階）" },
+            ]).map((opt) => (
+              <button
+                key={opt.star}
+                type="button"
+                className="chip"
+                data-selected={startingStar === opt.star}
+                aria-pressed={startingStar === opt.star}
+                onClick={() => setStartingStar(opt.star)}
+                disabled={starting}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={starting || totalSelectedThemes === 0}
+            onClick={() => void handleStartAdaptive()}
+          >
+            {starting ? `正在準備題目…（${startElapsed}秒）` : "⚡ 開始 5 題自適應快測"}
+          </button>
         </div>
       </section>
 

@@ -1699,3 +1699,97 @@ table.material-table th {
     max-width: 11rem;
   }
 }
+
+/* ── DBQ 雙欄工作台、QR 派發 Modal 與自適應步進條 ─────────────── */
+
+.dbq-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .dbq-split {
+    grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.15fr);
+  }
+
+  .dbq-sources-pane {
+    position: sticky;
+    top: 4.5rem;
+    max-height: calc(100vh - 5.5rem);
+    overflow-y: auto;
+  }
+}
+
+.qr-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(22, 28, 40, 0.56);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+.qr-modal-card {
+  width: 100%;
+  max-width: 28rem;
+  max-height: 92vh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-raised);
+}
+
+.qr-modal-card--fullscreen {
+  max-width: 38rem;
+}
+
+.adaptive-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.adaptive-step {
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--text-muted);
+}
+
+.adaptive-step--current {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.adaptive-step--ok {
+  border-color: #bfe6d1;
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.adaptive-step--bad {
+  border-color: #f0c6c2;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.level-tab--active {
+  background: #ffffff;
+  color: var(--text-strong);
+  box-shadow: var(--shadow-card);
+}
+
+.chip--selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+}

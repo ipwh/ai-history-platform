@@ -852,12 +852,31 @@ export const AI_VERDICT_LABELS: Record<AiGrading["verdict"], string> = {
 /* 練習設定 / 練習記錄 / 作答                                          */
 /* ------------------------------------------------------------------ */
 
-export const practiceModeSchema = z.enum(["standard", "wrong-only"]);
+export const practiceModeSchema = z.enum(["standard", "wrong-only", "review-due"]);
 export type PracticeMode = z.infer<typeof practiceModeSchema>;
 export const PRACTICE_MODE_LABELS: Record<PracticeMode, string> = {
   standard: "一般練習",
   "wrong-only": "重溫錯題",
+  "review-due": "到期錯題重溫",
 };
+
+export const adaptiveStarEntrySchema = z.object({
+  questionIndex: z.number().int().nonnegative(),
+  questionId: z.string(),
+  star: z.number().int().min(1).max(5),
+  knowledgePoint: z.string().default(""),
+  isCorrect: z.boolean(),
+});
+export type AdaptiveStarEntry = z.infer<typeof adaptiveStarEntrySchema>;
+
+export const studyPrescriptionSchema = z.object({
+  headline: z.string(),
+  summary: z.string(),
+  weakKnowledgePoints: z.array(z.string()).default([]),
+  strategies: z.array(z.string()).default([]),
+  suggestedStudyTopicId: z.string().nullable().default(null),
+});
+export type StudyPrescription = z.infer<typeof studyPrescriptionSchema>;
 
 /**
  * 出題方式：
@@ -885,6 +904,10 @@ export const practiceSetupSchema = z.object({
   questionSource: practiceQuestionSourceSchema.default("bank"),
   /** wrong-only 模式可指定由哪一次練習取錯題 */
   sourceSessionId: z.string().nullable().default(null),
+  /** 是否啟用 5 題自適應快測（答對升星、答錯降星） */
+  adaptive: z.boolean().optional().default(false),
+  /** 自適應快測起始星級（1-5，預設 3） */
+  startingStar: z.number().int().min(1).max(5).optional().default(3),
 });
 export type PracticeSetup = z.infer<typeof practiceSetupSchema>;
 /** 呼叫端可省略有預設值的欄位（例如 questionSource） */
@@ -945,6 +968,9 @@ export const practiceSessionSchema = z.object({
   origin: z.enum(["bank", "generated", "demo"]),
   createdAt: z.string(),
   completedAt: z.string().nullable(),
+  adaptive: z.boolean().optional().default(false),
+  currentStar: z.number().int().min(1).max(5).optional().default(3),
+  starHistory: z.array(adaptiveStarEntrySchema).optional().default([]),
 });
 export type PracticeSession = z.infer<typeof practiceSessionSchema>;
 
@@ -970,6 +996,7 @@ export const practiceResultSchema = z.object({
     }),
   ),
   feedback: z.array(questionFeedbackSchema),
+  studyPrescription: studyPrescriptionSchema.nullable().optional(),
 });
 export type PracticeResult = z.infer<typeof practiceResultSchema>;
 
@@ -1334,6 +1361,8 @@ export const authStatusSchema = z.object({
   user: sessionUserSchema.nullable().default(null),
   /** 目前使用者是否可使用高中 DSE 論述題自學功能（中四至中六中文組及教職員） */
   essayAllowed: z.boolean().default(false),
+  /** 論述自學存取模式：full（中四至中六／教職員）、s3-bridge（中三論述銜接）、denied */
+  essayMode: z.enum(["full", "s3-bridge", "denied"]).optional().default("denied"),
 });
 export type AuthStatus = z.infer<typeof authStatusSchema>;
 

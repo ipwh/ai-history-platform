@@ -234,6 +234,35 @@ const ROUTES: RouteCase[] = [
     load: () => import("@/app/api/teacher/reports/route"),
     body: { reportId: "missing-report", status: "resolved" },
   },
+  // DBQ 資料回應題教師管理（限教師／管理員）
+  {
+    target: "GET /api/teacher/dbq/prompts",
+    method: "GET",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/prompts/route"),
+  },
+  {
+    target: "POST /api/teacher/dbq/prompts",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/prompts/route"),
+    body: {
+      title: "權限測試",
+      stage: "senior",
+      topicId: "hs-topic-4",
+      skillType: "clue-inference",
+      sources: [{ label: "資料 A", title: "標題", provenance: "出處", content: "內容" }],
+      subQuestions: [{ id: "q1", label: "(a)", question: "問題", marks: 4, markingPoints: ["要點"] }],
+    },
+  },
+  {
+    target: "PATCH /api/teacher/dbq/prompts/[promptId]",
+    method: "PATCH",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/prompts/[promptId]/route"),
+    params: { promptId: "missing-dbq" },
+    body: { status: "disabled" },
+  },
   // 高中 DSE 論述自學（2026-12-03）：參考題庫、原創論述題審核、AI 生成與抽樣批註均限教師／管理員
   {
     target: "GET /api/teacher/essays/references",
@@ -612,6 +641,14 @@ const PUBLIC_API_ROUTES = new Set([
   "POST /api/essay/attempts/[attemptId]/feedback",
   "GET /api/essay/records",
   "GET /api/essay/records/export",
+  // DBQ 資料回應題工作坊（學生端僅取得已發布題組，不暴露教師評改要點；見 tests/dbq-workshop.test.ts）
+  "GET /api/dbq/prompts",
+  "GET /api/dbq/prompts/[promptId]",
+  "POST /api/dbq/attempts",
+  "PATCH /api/dbq/attempts/[attemptId]",
+  "POST /api/dbq/attempts/[attemptId]/feedback",
+  // 課題知識梳理與雙語詞彙表（不扣減 AI 學伴配額）
+  "GET /api/study/overview",
 ]);
 
 /** 由檔案系統取得完整的 API 路由清單（route.ts 及其匯出的 HTTP 方法） */

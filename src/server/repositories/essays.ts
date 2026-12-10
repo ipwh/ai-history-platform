@@ -51,16 +51,11 @@ function parseJson<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 /* ------------------------------------------------------------------ */
-/* 初始校本示範題庫補齊（冪等，只在完全無題目時建立一次）               */
+/* 初始校本示範題庫補齊（冪等，依 ID 補入尚未存在的新題目）           */
 /* ------------------------------------------------------------------ */
 
 export function ensureStarterEssayPrompts(): number {
   const db = getDb();
-  const countRow = db
-    .prepare("SELECT COUNT(*) AS total FROM essay_prompts")
-    .get() as unknown as { total: number } | undefined;
-  if ((countRow?.total ?? 0) > 0) return 0;
-
   const now = nowIso();
   const insertPrompt = db.prepare(
     `INSERT OR IGNORE INTO essay_prompts

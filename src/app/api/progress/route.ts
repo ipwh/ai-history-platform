@@ -2,6 +2,7 @@ import { handleRoute, jsonOk } from "@/server/http";
 import { resolveOptionalLearnerId } from "@/server/auth/guards";
 import { getTopic } from "@/server/repositories/topics";
 import {
+  getOverallSkillProgress,
   getReviewQueue,
   getSkillProgress,
   getTopicProgress,
@@ -44,7 +45,10 @@ export async function GET(request: Request) {
 
     const skills =
       publishedTopic === null
-        ? []
+        ? getOverallSkillProgress(learnerId).map((skill) => ({
+            ...skill,
+            topicTitle: "全部課題",
+          }))
         : getSkillProgress(learnerId, publishedTopic.id).map((skill) => ({
             ...skill,
             topicTitle: publishedTopic.title,

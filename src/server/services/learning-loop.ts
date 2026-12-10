@@ -257,6 +257,44 @@ export function getSkillProgress(learnerId: string, topicId: string, now = Date.
   });
 }
 
+/** 跨所有已發布課題的歷史思維技能整體進度 */
+export function getOverallSkillProgress(learnerId: string, now = Date.now()): SkillProgress[] {
+  const publishedTopics = listProgressTopics();
+  const eligibleAll = publishedTopics.flatMap((t) => listPublishedQuestionsForProgress(t.id));
+  const attempts = listPublishedAttemptsForLearner(learnerId);
+  const { outcomes } = latestOutcomeByQuestion(attempts, now);
+
+  const skillOfQuestion = new Map(eligibleAll.map((q) => [q.id, q.skill]));
+  const validSkills = new Set<string>(HISTORY_SKILLS);
+
+  return HISTORY_SKILLS.map((skill) => {
+    const eligibleCount = eligibleAll.filter((q) => q.skill === skill).length;
+    let attempted = 0;
+    let correct = 0;
+    let incorrect = 0;
+    let uncertain = 0;
+
+    for (const outcome of outcomes.values()) {
+      const currentSkill = skillOfQuestion.get(outcome.questionId) ?? null;
+      if (currentSkill !== skill || !validSkills.has(skill)) continue;
+      attempted += 1;
+      if (outcome.uncertain) uncertain += 1;
+      else if (outcome.isCorrect === true) correct += 1;
+      else incorrect += 1;
+    }
+
+    return {
+      skill,
+      eligibleQuestions: eligibleCount,
+      attemptedQuestions: attempted,
+      correctQuestions: correct,
+      incorrectQuestions: incorrect,
+      state: stateFromCounts(attempted, correct, incorrect + uncertain),
+      sufficientEvidence: attempted >= DEMONSTRATED_MIN_QUESTIONS,
+    };
+  });
+}
+
 /** 依「每題最新結果」建立重溫佇列（去重、只含已發布題目） */
 export function getReviewQueue(
   learnerId: string,

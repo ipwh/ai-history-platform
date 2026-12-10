@@ -216,10 +216,15 @@ const HISTORICAL_CONCEPT_TERMS: readonly string[] = [
   "歷史題",
   "歷史科",
   "駁論",
+  "立論",
+  "比較準則",
   "相對重要性",
   "歷史分期",
   "轉變與延續",
   "分水嶺",
+  "資料回應題",
+  "史料有用性",
+  "史料局限性",
 ];
 
 /**
@@ -297,7 +302,7 @@ const HISTORICAL_EVERYDAY_TERMS: readonly string[] = [
  * `\b` 邊界再也分不到詞。
  */
 const HISTORICAL_TERMS_EN =
-  /\b(?:revolution|wars?|treaty|empire|dynasty|reformation|independence|colon(?:y|ies|ial|isation|ization)|civil\s+war|coup|genocide|holocaust|fascis[mt]|nationalis[mt]|imperialis[mt]|communis[mt]|monarch(?:y)?|republic|parliament|constitution|assassination|annexation|armistice|surrender|feudal(?:ism)?|slavery|enslavement|crusades?|imperial|colonial|sovereignty|czar|tsar|emperor|empress|pharaoh|dynastic|decolonisation|decolonization|industrialisation|industrialization|enlightenment|renaissance)\b/i;
+  /\b(?:revolution|wars?|treaty|empire|dynasty|reformation|independence|colon(?:y|ies|ial|isation|ization)|civil\s+war|coup|genocide|holocaust|fascis[mt]|nationalis[mt]|imperialis[mt]|communis[mt]|monarch(?:y)?|republic|parliament|constitution|assassination|annexation|armistice|surrender|feudal(?:ism)?|slavery|enslavement|crusades?|imperial|colonial|sovereignty|czar|tsar|emperor|empress|pharaoh|dynastic|decolonisation|decolonization|industrialisation|industrialization|enlightenment|renaissance|dbq|dse|peel|provenance|reliability|usefulness|cartoon)\b/i;
 
 const HISTORICAL_PERIODS =
   /(?:公元前|公元|西元)\s*\d{1,4}|(?<!\d)\d{1,4}\s*(?:世紀|年代)|古代|中古|中世紀|近代史|現代史|史前|上古/;
@@ -331,7 +336,7 @@ const DANGLING_COUNT_REFERENCE = /[那嗰][一二三四五六七八九十幾]\s*
  * 這不是歷史提問，也不是離題要求，而是缺少指涉對象的追問——只可澄清。
  */
 const BARE_FOLLOW_UP =
-  /^(?:咁|那)?(?:之後|跟住|然後|後來|結果|同埋|仲有|還有)(?:點|呢|呀|啊|如何|點樣)?(?:呀|啊|呢)?$/;
+  /^(?:咁|那)?(?:之後|跟住|然後|後來|結果|同埋|仲有|還有|仲是否|講多|說多|再講)(?:點|呢|呀|啊|如何|點樣|有|無|冇|啲|d|一點)?(?:呀|啊|呢)?$/;
 
 /**
  * 英文的代詞／指示詞必須有詞界：沒有 `\b` 時，`it` 會命中 `British`，

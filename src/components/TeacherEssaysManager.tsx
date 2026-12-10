@@ -20,6 +20,7 @@ import {
   type TeacherEssayAnalytics,
 } from "@/lib/essay-types";
 import { SENIOR_CURRICULUM_TOPICS } from "@/server/seed/senior-curriculum";
+import { ShareQrModal } from "@/components/ShareQrModal";
 import { EmptyState, ErrorNotice, Loading, Notice, StatBox } from "@/components/ui";
 
 type TabId = "prompts" | "generate" | "references" | "analytics";
@@ -30,6 +31,7 @@ export function TeacherEssaysManager() {
   const [references, setReferences] = useState<EssayReferenceSample[]>([]);
   const [analytics, setAnalytics] = useState<TeacherEssayAnalytics | null>(null);
   const [statusFilter, setStatusFilter] = useState<EssayPromptStatus | "all">("all");
+  const [shareTarget, setShareTarget] = useState<{ title: string; path: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [banner, setBanner] = useState<{ tone: "info" | "success" | "warning"; text: string } | null>(
@@ -295,14 +297,14 @@ export function TeacherEssaysManager() {
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold">✍️ 高中 DSE 論述題管理與公開試參考</h1>
+          <h1 className="text-2xl font-bold">✍️ 高中 DSE 論述自學管理 (Beta) 與公開試參考</h1>
           <p className="text-xs text-gray-600 mt-1">
             管理中四至中六中文組卷二論述題庫、公開試參考樣本（教師專用隔離）與班別進度；所有數據獨立於 MC／填充報表。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/essay" className="btn text-xs">
-            預覽學生端論述工作坊 →
+            預覽學生端論述工作坊 (Beta) →
           </Link>
           <Link href="/teacher" className="btn text-xs">
             返回教師端
@@ -473,6 +475,18 @@ export function TeacherEssaysManager() {
                       退回草稿
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="btn text-xs"
+                    onClick={() =>
+                      setShareTarget({
+                        title: p.title,
+                        path: `/essay/${p.id}`,
+                      })
+                    }
+                  >
+                    📱 課堂 QR
+                  </button>
                   <button
                     type="button"
                     className="btn text-xs"
@@ -845,6 +859,14 @@ export function TeacherEssaysManager() {
           </div>
         </section>
       ) : null}
+
+      <ShareQrModal
+        open={shareTarget !== null}
+        title={shareTarget?.title ?? ""}
+        subtitle="論述題工作台直達連結"
+        relativePath={shareTarget?.path ?? "/essay"}
+        onClose={() => setShareTarget(null)}
+      />
     </div>
   );
 }
