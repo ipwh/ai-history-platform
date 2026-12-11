@@ -106,7 +106,7 @@ export function EssayWorkbenchView({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [pasteNotice, setPasteNotice] = useState(false);
-  const [hintsOpen, setHintsOpen] = useState(true);
+  const [hintsOpen, setHintsOpen] = useState(false);
   const [selectedSubmissionIdx, setSelectedSubmissionIdx] = useState(0);
 
   // 階段四 45 分鐘計時器（可自選啟用）
@@ -465,7 +465,7 @@ export function EssayWorkbenchView({
 
       {essayMode === "s3-bridge" ? (
         <Notice tone="info">
-          🌱 <strong>中三論述銜接模式 (Beta)</strong>：目前開放「審題拆解」與「單段精練（PEEL／駁論）」，暫不開放「論綱配對」、「限時完整論述」及 DSE 等級評定，讓你先打穩寫作基本功。
+          🌱 <strong>中三論述銜接模式 (Beta)</strong>：開放「審題」與「單段 PEEL」兩階練習（不設等級評定）。
         </Notice>
       ) : null}
 
@@ -847,30 +847,47 @@ export function EssayWorkbenchView({
       {/* AI 形成性回饋與版本對比區 */}
       {activeSubmission ? (
         <section className="card flex flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-bold">
-                📊 AI 形成性診斷（第 {activeSubmission.versionNo} 版｜約 {activeSubmission.wordCount} 字）
-              </h2>
-              <p className="text-xs text-gray-500">
-                提交時間：{new Date(activeSubmission.createdAt).toLocaleString("zh-HK")}
-              </p>
-            </div>
-            {submissions.length > 1 ? (
-              <div className="flex flex-wrap gap-1.5 text-xs">
-                {submissions.map((sub, idx) => (
-                  <button
-                    key={sub.id}
-                    type="button"
-                    className={`btn text-xs ${idx === selectedSubmissionIdx ? "btn-primary" : ""}`}
-                    onClick={() => setSelectedSubmissionIdx(idx)}
-                  >
-                    V{sub.versionNo}（{sub.wordCount}字）
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
+          {(() => {
+            const isFallbackProvider =
+              activeSubmission.provider === "fallback" || activeSubmission.provider === "mock";
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-lg font-bold">
+                      📊 {isFallbackProvider ? "校本結構檢核（備援模式）" : "AI 形成性診斷"}（第{" "}
+                      {activeSubmission.versionNo} 版｜約 {activeSubmission.wordCount} 字）
+                    </h2>
+                    <p className="text-xs text-gray-500">
+                      提交時間：{new Date(activeSubmission.createdAt).toLocaleString("zh-HK")}
+                    </p>
+                  </div>
+                  {submissions.length > 1 ? (
+                    <div className="flex flex-wrap gap-1.5 text-xs">
+                      {submissions.map((sub, idx) => (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          className={`btn text-xs ${idx === selectedSubmissionIdx ? "btn-primary" : ""}`}
+                          onClick={() => setSelectedSubmissionIdx(idx)}
+                        >
+                          V{sub.versionNo}（{sub.wordCount}字）
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+
+                {isFallbackProvider ? (
+                  <Notice tone="warning">
+                    {activeSubmission.provider === "fallback"
+                      ? "本次回饋由「校本結構檢核備援引擎」生成（AI 服務暫時未能連線或格式異常），未必能辨識所有同義表述；建議稍後重新提交以取得完整 AI 語意批改。"
+                      : "目前處於示範／離線模式，本次回饋由校本結構檢核規則引擎生成，並非真實 AI 語意批改。"}
+                  </Notice>
+                ) : null}
+              </>
+            );
+          })()}
 
           {/* 高中完整論述：參考估算等級區間 */}
           {activeSubmission.feedback.estimatedBand ? (

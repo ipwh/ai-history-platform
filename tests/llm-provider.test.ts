@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { parseJsonFromLlmText, requestJsonCompletion } from "@/server/llm/chat-client";
 import { createOpenAiCompatibleProvider } from "@/server/llm/openai-provider";
 import type { QuestionGenerationInput } from "@/server/llm/provider";
 
@@ -173,5 +174,33 @@ describe("OpenAI 相容 provider（DeepSeek 參數）", () => {
     });
 
     await expect(provider.generateQuestions(input)).rejects.toThrow(/Authentication Fails/);
+  });
+
+  it("能剝除 Markdown JSON 圍欄，並在 HTTP 503 非 JSON 頁時自動重試一次", async () => {
+    expect(parseJsonFromLlmText('```json\n{"ok":true,"n":1}\n```')).toEqual({ ok: true, n: 1 });
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("<html><body>503 Bad Gateway</body></html>", { status: 503 }))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          choices: [{ message: { content: '```json\n{"status":"ok"}\n```' } }],
+          usage: { prompt_tokens: 10, completion_tokens: 5 },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await requestJsonCompletion(
+      {
+        apiKey: "sk-test",
+        baseUrl: "https://api.deepseek.com",
+        model: "deepseek-flash",
+        timeoutMs: 5_000,
+      },
+      [{ role: "user", content: "請輸出 json" }],
+      "test-503",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(res.data).toEqual({ status: "ok" });
   });
 });

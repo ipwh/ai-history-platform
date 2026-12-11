@@ -299,7 +299,7 @@ export function TeacherEssaysManager() {
         <div>
           <h1 className="text-2xl font-bold">✍️ 高中 DSE 論述自學管理 (Beta) 與公開試參考</h1>
           <p className="text-xs text-gray-600 mt-1">
-            管理中四至中六中文組卷二論述題庫、公開試參考樣本（教師專用隔離）與班別進度；所有數據獨立於 MC／填充報表。
+            管理高中論述題庫、教師專用公開試參考及班別表現分析。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

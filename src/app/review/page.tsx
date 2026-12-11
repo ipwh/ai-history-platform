@@ -55,7 +55,7 @@ export default async function ReviewPage() {
       <header className="page-head">
         <p className="eyebrow">重溫</p>
         <h1 className="page-title">重溫題目</h1>
-        <p className="page-sub">依你的作答記錄，以下題目已到重溫時間。重溫有助把知識留在長期記憶。</p>
+        <p className="page-sub">以下題目已到期，可立即重做鞏固記憶。</p>
       </header>
 
       {queue.dataIssues > 0 ? (
@@ -74,7 +74,7 @@ export default async function ReviewPage() {
             </Link>
           }
         >
-          這代表你最近作答的題目都還未到重溫時間。你可以繼續練習新的課題，之後再回來重溫。
+          最近作答的題目尚未到期，可先練習其他課題。
         </EmptyState>
       ) : (
         <>

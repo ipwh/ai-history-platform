@@ -70,8 +70,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail?: string | nul
       </div>
 
       <Notice tone="info">
-        教師端提供出題相關功能（題目管理、生成題目、回覆學生回報）及查看／下載學生練習記錄。
-        教材管理、OCR、課題發布及系統狀態屬管理員職能，請聯絡管理員處理。
+        教師端提供出題、題目管理與學生記錄查閱功能；教材管理、OCR 及課題發布請由管理員處理。
       </Notice>
 
       <section className="card flex flex-col gap-3">
@@ -87,13 +86,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail?: string | nul
           <StatBox label="題目待覆核回報" value={`${questions.flagged}`} />
         </div>
         <p className="text-sm text-gray-600">
-          校內試題匯入後一律為草稿，需教師核對後才發布給學生；未通過教材依據核對的題目{" "}
-          {questions.unverified} 題（校內試題的來源是試卷本身，不需教材依據核對，因此不計入）。
-        </p>
-        <p className="text-sm text-gray-600">
-          「待教師確認」{questions.awaitingTeacherConfirmation} 題是品質檢查有未確定項目的題目
-          （例如題目要求的思考面向未見於教材）：自動發布已暫緩，學生看不到，
-          須由教師在「題目管理」核對後逐題發布。
+          校內試題及「待教師確認」題目預設不自動發布，請至「題目管理」核對後開放。
         </p>
       </section>
 
@@ -104,8 +97,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail?: string | nul
           <StatBox label="有記錄的學習者" value={`${records.learners}`} />
         </div>
         <p className="text-sm text-gray-600">
-          學生的練習記錄會自動留檔（包含開始及結束作答時間、課題、題型及答對／答錯的題目），
-          教師可在「學習記錄」頁查閱及下載 CSV。
+          可按班別、課題及日期查閱作答紀錄並匯出報表。
         </p>
         <div>
           <Link href="/teacher/records" className="btn btn-primary">
@@ -129,7 +121,7 @@ export function TeacherDashboard({ teacherEmail }: { teacherEmail?: string | nul
         <div>
           <h2 className="font-semibold">📱 課堂一鍵派發（QR Code 投影）</h2>
           <p className="text-sm text-gray-600">
-            點擊以下任一模組即可產生全屏 QR Code，方便學生於課堂上以學校 iPad 掃碼直達指定活動。
+            點選活動即可產生全屏 QR Code，方便學生於課堂掃碼進入。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

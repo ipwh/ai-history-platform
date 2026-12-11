@@ -7,7 +7,9 @@ import { getDbqAttemptById, saveDbqAttemptDraft } from "@/server/repositories/db
 export const runtime = "nodejs";
 
 const patchAttemptSchema = z.object({
-  answers: z.record(z.string(), z.string()),
+  answers: z
+    .record(z.string().max(64), z.string().max(6000, "單一分題作答不可超過 6000 字"))
+    .refine((obj) => Object.keys(obj).length <= 10, "分題數量超出上限"),
   learnerId: z.string().trim().optional(),
 });
 

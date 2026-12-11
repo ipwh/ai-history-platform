@@ -375,6 +375,7 @@ export const essayPromptPublicSchema = z.object({
   studentHints: essayStudentHintsSchema,
   origin: essayPromptOriginSchema,
   status: essayPromptStatusSchema,
+  isPersonalAi: z.boolean().optional(),
   revision: z.number().int(),
   updatedAt: z.string(),
 });

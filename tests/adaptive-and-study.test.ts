@@ -90,9 +90,13 @@ describe("自適應快測、課題知識梳理、技能統計、考前 PDF 與 Q
     const skills = getOverallSkillProgress(learnerId);
     expect(skills.length).toBe(9);
 
-    expect(STUDY_EVENT_CARDS.length).toBeGreaterThanOrEqual(10);
-    expect(BILINGUAL_GLOSSARY.length).toBeGreaterThanOrEqual(25);
+    expect(STUDY_EVENT_CARDS.length).toBeGreaterThanOrEqual(18);
+    expect(BILINGUAL_GLOSSARY.length).toBeGreaterThanOrEqual(40);
     expect(BILINGUAL_GLOSSARY.some((g) => g.enTerm.includes("Cold War"))).toBe(true);
+    for (const hsTopic of ["hs-topic-1", "hs-topic-2", "hs-topic-3", "hs-topic-4", "hs-topic-5"]) {
+      expect(STUDY_EVENT_CARDS.some((c) => c.stage === "senior" && c.topicId === hsTopic)).toBe(true);
+      expect(BILINGUAL_GLOSSARY.some((g) => g.stage === "senior" && g.topicId === hsTopic)).toBe(true);
+    }
 
     const pdf = await buildExamPrepPdfExport([], { filterSummary: "單元測試" });
     expect(pdf.contentType).toBe("application/pdf");

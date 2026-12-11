@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     const body = await parseJsonBody(request, createAttemptSchema);
     const learnerId = await resolveLearnerId(request, body.learnerId);
 
-    const prompt = getPublishedDbqPromptForStudent(body.promptId);
+    const prompt = getPublishedDbqPromptForStudent(body.promptId, learnerId);
     if (!prompt) {
       throw new ApiRouteError("找不到指定的資料回應題", 404);
     }

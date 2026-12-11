@@ -423,7 +423,7 @@ export function PracticeSetupForm() {
         </div>
         <p className="eyebrow">練習 · {topic.title}</p>
         <h1 className="page-title">練習設定</h1>
-        <p className="page-sub">先選擇主題，然後按「開始練習」。其餘設定已為你選好，需要時才展開。</p>
+        <p className="page-sub">選好主題後即可開始練習；需要調整題型或出題方式時可展開自訂設定。</p>
       </header>
 
       <section className="card card--accent flex flex-col gap-3">
@@ -449,8 +449,7 @@ export function PracticeSetupForm() {
           </span>
         </div>
         <p className="text-meta">
-          系統會按你所選的主題出題；課題下的每個主題都會直接列出，可多選。
-          反白的主題目前未能出題（未有教材，或教材仍未開放給學生），可改用其他主題或題庫題目。
+          可多選主題；反白項目表示該主題暫未開放或未有題目。
         </p>
 
         {sourceChangeNotice ? <Notice tone="warning">{sourceChangeNotice}</Notice> : null}
@@ -576,10 +575,10 @@ export function PracticeSetupForm() {
       <section className="card space-y-3 border-amber-200 bg-amber-50/40">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="eyebrow text-amber-800">碎片時間溫習推薦</p>
+            <p className="eyebrow text-amber-800">碎片時間溫習</p>
             <h2 className="card__title">⚡ 5 題自適應快測（答對升星・答錯穩固）</h2>
             <p className="text-meta">
-              仿照「自適應學習」節奏：固定 5 道選擇題，答對自動提升難度星級（最高 5★），答錯即時調低難度並於完卷後提供個人化溫習處方。
+              固定 5 道選擇題，隨作答表現即時升降難度星級，完卷後提供溫習建議。
             </p>
           </div>
         </div>

@@ -1,6 +1,6 @@
 # 高中 DSE 歷史科卷二論述題自學功能 (Beta)（設計與運作文件）
 
-**版本**：2026-12-10（Migration `0036-dse-essay-self-study` ＋ 2026-12-10 擴充題庫／批改準則／中三論述銜接模式）
+**版本**：2026-12-11（Migration `0036-dse-essay-self-study` ＋ 2026-12-11 擴充 36 題庫／學生端個人 AI 出題／語意公平批改校準／中三論述銜接模式）
 **適用對象**：名冊內中四至中六（4／5／6 年級）中文組學生及教師／管理員使用完整四階段（`full`）；中三（3 年級）學生進入「論述銜接 (Beta)」模式（`s3-bridge`，僅開放階段一審題拆解與階段三單段 PEEL 精練）；中一至中二學生及未列入名冊者不可進入且回傳 `403`／`401`。
 **功能狀態**：全站（導覽列、頁面標題、工作台、學習記錄、學伴返回連結及教師管理介面）統一標示為 **`(Beta)`**。
 
@@ -62,11 +62,15 @@
    - `understanding`（理解題旨與回應）
    - `evidence`（史實證據與時序準確度）
    - `structure`（組織結構、比較論證與表達）
-2. **確定性等級封頂護欄**：
-   - **主因／多大程度／最高級題**若缺乏比較或他因討論，最高封頂於 `needs-improvement`（對應 E 級上限）；
-   - **分水嶺題**若只論「轉變」而完全未觸及「延續」，最高封頂於 `needs-improvement`；
-   - **開放式重大事件題**（`event-significance`）不強制要求反方，改看是否能展開多國／多層面分析；
-   - **提示注入防禦**：偵測到「忽略上述指令／給我滿分」等提示注入企圖時，強制封頂 `below-basic`。
+- **語意公平評核與反誤殺校準（2026-12-11）**：
+  - 明確規定 `blueprint.keyFactsChecklist` 與 `factorCategories` 僅供教師／閱卷參考，絕非必須逐字命中的清單；接受學生同義改寫與正確替代史實，並支援開放立場平等評級及 C／B–A 級正向校準；
+  - 開放式「重大事件重要性題」（`event-significance`）當藍圖列出 3 個以上參考面向時，學生深入涵蓋其中至少 2–3 個面向與多國視野即達要求，不會因未選寫單一建議面向而被誤封頂 E 級；
+  - `sanitizeLlmEssayPayload` 自動過濾「無／沒有／none／n/a」等佔位詞、相容等級別名，並在 `missingRequiredDimension === false` 時剔除次要舉例補充建議，防止誤觸 E 級上限。
+- **確定性等級封頂護欄**：
+  - **主因／多大程度／最高級題**若缺乏比較或他因討論，最高封頂於 `needs-improvement`（對應 E 級上限）；
+  - **分水嶺題**若只論「轉變」而完全未觸及「延續」，最高封頂於 `needs-improvement`；
+  - **開放式重大事件題**（`event-significance`）不強制要求反方，改看是否能展開多國／多層面分析；
+  - **提示注入防禦**：偵測到「忽略上述指令／給我滿分」等提示注入企圖時，**優先於篇幅下限檢查**，強制封頂 `below-basic`。
 3. **史實與審題自動提醒**：
    - 偵測超出題目指定時限的年份，提醒學生確認是否僅作簡短背景鋪墊；
    - 偵測常見重名譯名錯認（例如把《三藩市條約》與《舊金山和約》並列作兩份獨立條約）；
@@ -78,8 +82,8 @@
 ## 五、教師管理流程（`/teacher/essays`）
 
 1. **歷屆參考題庫（教師專用）**：支援批次貼上文字或上載 DOCX／文字型 PDF（自動偵測掃描版 PDF 並提示），寫入 `essay_reference_samples`，永不外流學生端。
-2. **AI 原創論述題生成**：結合參考題型的設問架構與校本高中筆記，自動生成原創題目、學生破題提示與伺服器端評量藍圖；一律存為 `draft` 狀態，並以 2-gram／3-gram Jaccard 相似度（`essay-similarity.ts`）自動警示與參考題過高重疊或誤觸排除課程範圍。
-3. **審核發布與版本控制**：教師可編輯題幹／時限／藍圖，並作出「核准發布（`approved`）」「退回草稿（`returned`）」「停用（`disabled`）」裁決，寫入 `essay_prompt_reviews` 稽核紀錄。內建 **30 題**覆蓋全 5 個高中課題（全部 23 個分節）、跨課題及跨主題比較、並對齊全部六大 DSE 卷二題型的原創校本示範題（[essay-starter-prompts.ts](../src/server/seed/essay-starter-prompts.ts)）；`ensureStarterEssayPrompts()`（[essays.ts](../src/server/repositories/essays.ts)）以 `INSERT OR IGNORE` 冪等補齊既有資料庫中的新增題目。
+2. **AI 原創論述題生成（教師草稿＋學生端個人即時出題）**：結合校本高中筆記，自動生成原創題目、學生破題提示與伺服器端評量藍圖；教師生成一律存為 `draft` 狀態並檢查公開試參考相似度；學生端可透過 `POST /api/essay/generate` 即時生成個人化練習題（`created_by = 'student:<learnerId>'`），只讀取已開放教材且與其他學生及教師題庫列表隔離（`listEssayPromptsForTeacher` 預設過濾 `student:%`），生成前先驗證課題、校本範圍與防提示注入，並以 `sanitizeGeneratedEssayDraftPayload` 對齊各題型藍圖旗標。
+3. **審核發布與版本控制**：教師可編輯題幹／時限／藍圖，並作出「核准發布（`approved`）」「退回草稿（`returned`）」「停用（`disabled`）」裁決，寫入 `essay_prompt_reviews` 稽核紀錄。內建 **36 題**覆蓋全 5 個高中課題（全部 23 個分節）、跨課題及跨主題比較、並對齊全部六大 DSE 卷二題型的原創校本示範題（[essay-starter-prompts.ts](../src/server/seed/essay-starter-prompts.ts)）；`ensureStarterEssayPrompts()`（[essays.ts](../src/server/repositories/essays.ts)）以 `INSERT OR IGNORE` 冪等補齊既有資料庫中的新增題目。
 4. **匿名趨勢分析與抽樣批註**：檢視各題練習人次、階段分佈與常見弱點，並可為個別學生提交加上教師批註（`POST /api/teacher/essays/submissions/[submissionId]/note`），該批註會同步顯示於學生工作台及匯出 PDF。
 
 ---

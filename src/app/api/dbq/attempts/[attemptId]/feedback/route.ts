@@ -15,7 +15,9 @@ import { evaluateDbqSubmission } from "@/server/services/dbq-feedback";
 export const runtime = "nodejs";
 
 const feedbackSchema = z.object({
-  answers: z.record(z.string(), z.string()),
+  answers: z
+    .record(z.string().max(64), z.string().max(6000, "單一分題作答不可超過 6000 字"))
+    .refine((obj) => Object.keys(obj).length <= 10, "分題數量超出上限"),
   learnerId: z.string().trim().optional(),
 });
 
@@ -36,7 +38,11 @@ export async function POST(
     }
 
     const prompt = getDbqPromptInternal(attempt.promptId);
-    if (!prompt || prompt.status !== "published") {
+    if (
+      !prompt ||
+      prompt.status !== "published" ||
+      (prompt.createdBy.startsWith("student:") && prompt.createdBy !== `student:${learnerId}`)
+    ) {
       throw new ApiRouteError("此資料回應題目前未對學生開放", 404);
     }
 

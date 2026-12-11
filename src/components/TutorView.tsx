@@ -117,7 +117,7 @@ function depthLabel(depth: TutorReplyDepth | undefined): string | null {
   return DEPTH_OPTIONS.find((option) => option.value === depth)?.label ?? null;
 }
 const DISCLAIMER =
-  "⚠️ 內容由 AI 輔助生成，僅供課後複習參考。標示「已對照教材」的回覆會列出教材節錄及出處可供核對；標示「未找到教材依據」的部分屬補充，不代表教材說法；標示「外部參考」的是白名單網站的短摘錄，並非教材或考試標準。正式史實與作答標準請以教材及科任老師教授為準。";
+  "⚠️ 內容由 AI 輔助生成，僅供課後複習參考。標有「已對照教材」的回覆會列出教材依據；外部參考非考試標準，正式史實請以教材及老師教授為準。";
 
 function readStoredSessionId(): string | null {
   if (typeof window === "undefined") return null;
@@ -955,7 +955,7 @@ export function TutorView({
             ))}
           </select>
           <span className="text-xs text-gray-600">
-            設定後，「之後怎樣？」這類短問題會優先留在這個課題；你明確問另一個課題時仍以你的問題為準。
+            供延續追問作優先參考，明確問其他課題時會自動切換。
           </span>
         </div>
       ) : null}
@@ -1087,12 +1087,9 @@ export function TutorView({
         {!loading && messages.length === 0 && opening === null ? (
           <div className="space-y-3">
             <p className="text-sm text-gray-600">
-              你可以提出歷史課題或事件；學伴會以問題和線索協助你思考，不會代答功課。
+              輸入歷史問題，或點擊以下題目直接開始（學伴會引導思考，不會代答功課）：
             </p>
             <div className="space-y-2" aria-label="歷史事件分析起步問題">
-              <p className="text-sm text-gray-600">
-                或選一個事件／蘇格拉底式思考題開始（點選後會填入下方輸入框，可自行修改）：
-              </p>
               <div className="flex flex-wrap gap-2">
                 {socraticStartersForTopic(goalTopicId || null).map((starter) => (
                   <button

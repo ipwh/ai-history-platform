@@ -110,10 +110,10 @@ export function StudyHubView() {
     <div className="space-y-5">
       <div className="page-head">
         <div>
-          <p className="eyebrow">練前溫習 ・ 不扣 AI 學伴額度</p>
+          <p className="eyebrow">練前溫習 ・ 免扣 AI 額度</p>
           <h1 className="page-title">📚 課題知識梳理中心</h1>
           <p className="page-sub">
-            先用「歷史事件脈絡卡」與「雙語核心詞彙表」打好知識根基，再開始答題或論述練習；查閱本頁內容完全免費且不扣減每日提問次數。
+            透過歷史事件脈絡卡與雙語核心詞彙表預習重點，隨時免費查閱。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

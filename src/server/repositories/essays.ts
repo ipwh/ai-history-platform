@@ -215,6 +215,7 @@ interface LatestReviewRow {
 }
 
 function mapPromptPublic(row: PromptRow): EssayPromptPublic {
+  const isPersonalAi = (row.created_by ?? "").startsWith("student:");
   return essayPromptPublicSchema.parse({
     id: row.id,
     title: row.title,
@@ -228,6 +229,7 @@ function mapPromptPublic(row: PromptRow): EssayPromptPublic {
     studentHints: essayStudentHintsSchema.parse(parseJson(row.student_hints_json, {})),
     origin: row.origin,
     status: row.status,
+    ...(isPersonalAi ? { isPersonalAi: true } : {}),
     revision: row.revision,
     updatedAt: row.updated_at,
   });
@@ -251,23 +253,52 @@ function mapPromptTeacher(
   });
 }
 
-export function listPublishedEssayPromptsForStudent(): EssayPromptPublic[] {
+export function listPublishedEssayPromptsForStudent(learnerId?: string): EssayPromptPublic[] {
   ensureStarterEssayPrompts();
-  const rows = getDb()
-    .prepare(
-      `SELECT * FROM essay_prompts
-       WHERE status = 'published'
-       ORDER BY curriculum_theme ASC, updated_at DESC`,
-    )
-    .all() as unknown as PromptRow[];
+  const rows = (
+    learnerId
+      ? getDb()
+          .prepare(
+            `SELECT * FROM essay_prompts
+             WHERE status = 'published'
+               AND (created_by IS NULL OR created_by NOT LIKE 'student:%' OR created_by = ?)
+             ORDER BY curriculum_theme ASC, updated_at DESC`,
+          )
+          .all(`student:${learnerId}`)
+      : getDb()
+          .prepare(
+            `SELECT * FROM essay_prompts
+             WHERE status = 'published'
+               AND (created_by IS NULL OR created_by NOT LIKE 'student:%')
+             ORDER BY curriculum_theme ASC, updated_at DESC`,
+          )
+          .all()
+  ) as unknown as PromptRow[];
   return rows.map(mapPromptPublic);
 }
 
-export function getPublishedEssayPromptForStudent(promptId: string): EssayPromptPublic | null {
+export function getPublishedEssayPromptForStudent(
+  promptId: string,
+  learnerId?: string,
+): EssayPromptPublic | null {
   ensureStarterEssayPrompts();
-  const row = getDb()
-    .prepare("SELECT * FROM essay_prompts WHERE id = ? AND status = 'published'")
-    .get(promptId) as unknown as PromptRow | undefined;
+  const row = (
+    learnerId
+      ? getDb()
+          .prepare(
+            `SELECT * FROM essay_prompts
+             WHERE id = ? AND status = 'published'
+               AND (created_by IS NULL OR created_by NOT LIKE 'student:%' OR created_by = ?)`,
+          )
+          .get(promptId, `student:${learnerId}`)
+      : getDb()
+          .prepare(
+            `SELECT * FROM essay_prompts
+             WHERE id = ? AND status = 'published'
+               AND (created_by IS NULL OR created_by NOT LIKE 'student:%')`,
+          )
+          .get(promptId)
+  ) as unknown as PromptRow | undefined;
   return row ? mapPromptPublic(row) : null;
 }
 
@@ -289,15 +320,31 @@ export function getEssayPromptInternal(promptId: string): EssayPromptTeacher | n
   return mapPromptTeacher(row, review ?? null);
 }
 
-export function listEssayPromptsForTeacher(status?: EssayPromptStatus | "all"): EssayPromptTeacher[] {
+export function listEssayPromptsForTeacher(
+  status?: EssayPromptStatus | "all",
+  includeStudentPersonal = false,
+): EssayPromptTeacher[] {
   ensureStarterEssayPrompts();
   const db = getDb();
+  const personalClause = includeStudentPersonal
+    ? ""
+    : "COALESCE(created_by, '') NOT LIKE 'student:%'";
   const rows = (
     status && status !== "all"
       ? db
-          .prepare("SELECT * FROM essay_prompts WHERE status = ? ORDER BY updated_at DESC")
+          .prepare(
+            `SELECT * FROM essay_prompts WHERE status = ?${
+              personalClause ? ` AND ${personalClause}` : ""
+            } ORDER BY updated_at DESC`,
+          )
           .all(status)
-      : db.prepare("SELECT * FROM essay_prompts ORDER BY updated_at DESC").all()
+      : db
+          .prepare(
+            `SELECT * FROM essay_prompts${
+              personalClause ? ` WHERE ${personalClause}` : ""
+            } ORDER BY updated_at DESC`,
+          )
+          .all()
   ) as unknown as PromptRow[];
 
   const reviewRows = db

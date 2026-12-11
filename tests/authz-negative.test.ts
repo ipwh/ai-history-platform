@@ -328,6 +328,13 @@ const ROUTES: RouteCase[] = [
     body: { topicId: "hs-topic-1", archetype: "to-what-extent" },
   },
   {
+    target: "POST /api/teacher/dbq/generate",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/generate/route"),
+    body: { stage: "senior", topicId: "hs-topic-4", skillType: "clue-inference" },
+  },
+  {
     target: "GET /api/teacher/essays/analytics",
     method: "GET",
     adminOnly: false,
@@ -635,6 +642,7 @@ const PUBLIC_API_ROUTES = new Set([
   // 負向授權（初中 403／跨學生 404／不洩露 blueprint）見 tests/essay-self-study.test.ts。
   "GET /api/essay/prompts",
   "GET /api/essay/prompts/[promptId]",
+  "POST /api/essay/generate",
   "POST /api/essay/attempts",
   "GET /api/essay/attempts/[attemptId]",
   "PATCH /api/essay/attempts/[attemptId]",
@@ -644,6 +652,7 @@ const PUBLIC_API_ROUTES = new Set([
   // DBQ 資料回應題工作坊（學生端僅取得已發布題組，不暴露教師評改要點；見 tests/dbq-workshop.test.ts）
   "GET /api/dbq/prompts",
   "GET /api/dbq/prompts/[promptId]",
+  "POST /api/dbq/generate",
   "POST /api/dbq/attempts",
   "PATCH /api/dbq/attempts/[attemptId]",
   "POST /api/dbq/attempts/[attemptId]/feedback",

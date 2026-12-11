@@ -28,6 +28,16 @@ export function TeacherDbqManager() {
   const [stageFilter, setStageFilter] = useState<DbqStage | "all">("all");
   const [shareTarget, setShareTarget] = useState<{ title: string; path: string } | null>(null);
 
+  // AI generation form state
+  const [showAiGen, setShowAiGen] = useState(false);
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiStage, setAiStage] = useState<DbqStage>("senior");
+  const [aiTopicId, setAiTopicId] = useState("hs-topic-4");
+  const [aiSkill, setAiSkill] = useState<DbqSkill>("source-and-knowledge");
+  const [aiFocus, setAiFocus] = useState("");
+  const [aiAutoPublish, setAiAutoPublish] = useState(false);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+
   // Create form state
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -135,6 +145,53 @@ export function TeacherDbqManager() {
     }
   }
 
+  async function handleAiGenerate(e: React.FormEvent) {
+    e.preventDefault();
+    setAiGenerating(true);
+    setError(null);
+    setAiNotice(null);
+    try {
+      const res = await api.post<{
+        prompt: DbqPromptTeacher;
+        usedDemoFallback: boolean;
+        warnings: string[];
+      }>("/api/teacher/dbq/generate", {
+        stage: aiStage,
+        topicId: aiTopicId,
+        skillType: aiSkill,
+        customFocus: aiFocus.trim() || undefined,
+        autoPublish: aiAutoPublish,
+      });
+      setPrompts((prev) => [res.prompt, ...prev]);
+      setShowAiGen(false);
+      setAiFocus("");
+      const warnText = res.warnings.length > 0 ? `（${res.warnings.join("；")}）` : "";
+      setAiNotice(
+        `已生成「${res.prompt.title}」（${res.prompt.status === "published" ? "已對學生開放" : "草稿，請檢查評分要點後開放"}）${warnText}`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "AI 生成 DBQ 失敗");
+    } finally {
+      setAiGenerating(false);
+    }
+  }
+
+  function handleAiStageChange(nextStage: DbqStage) {
+    setAiStage(nextStage);
+    const matching = topics.filter((t) =>
+      nextStage === "senior" ? t.id.startsWith("hs-topic-") : !t.id.startsWith("hs-topic-"),
+    );
+    if (matching.length > 0) {
+      setAiTopicId(matching[0].id);
+    } else {
+      setAiTopicId(nextStage === "senior" ? "hs-topic-4" : "topic-5");
+    }
+  }
+
+  const aiTopicOptions = topics.filter((t) =>
+    aiStage === "senior" ? t.id.startsWith("hs-topic-") : !t.id.startsWith("hs-topic-"),
+  );
+
   const visible = prompts.filter((p) => stageFilter === "all" || p.stage === stageFilter);
 
   return (
@@ -144,20 +201,125 @@ export function TeacherDbqManager() {
           <p className="eyebrow">教師端管理</p>
           <h1 className="page-title">📜 資料回應題（DBQ）管理與課堂派發</h1>
           <p className="page-sub">
-            管理初中及高中校本 DBQ 題組、檢視教師評改要點，並一鍵產生課堂 QR Code 派發給學生。
+            管理初中及高中校本 DBQ 題組、使用 AI 出題及產生課堂 QR Code。
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => setShowCreate((prev) => !prev)}
-        >
-          {showCreate ? "收起新增表單" : "＋ 新增校本 DBQ 題組"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setShowAiGen((prev) => !prev);
+              setShowCreate(false);
+            }}
+          >
+            {showAiGen ? "收起 AI 出題" : "✨ AI 生成 DBQ 題組"}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setShowCreate((prev) => !prev);
+              setShowAiGen(false);
+            }}
+          >
+            {showCreate ? "收起手動表單" : "＋ 手動新增題組"}
+          </button>
+        </div>
       </div>
 
       {error && (
         <div className="card border-red-200 bg-red-50 text-sm text-red-800">{error}</div>
+      )}
+
+      {aiNotice && (
+        <div className="card border-emerald-200 bg-emerald-50 text-sm text-emerald-900">
+          {aiNotice}
+        </div>
+      )}
+
+      {showAiGen && (
+        <form onSubmit={handleAiGenerate} className="card card--accent space-y-4">
+          <div>
+            <h2 className="card__title">✨ AI 校本 DBQ 命題精靈</h2>
+            <p className="text-meta">
+              自動擬定史料、分題（初中 6 分／高中 DSE 15 分）及評分要點。
+            </p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">適用階段</span>
+              <select
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                value={aiStage}
+                onChange={(e) => handleAiStageChange(e.target.value as DbqStage)}
+              >
+                <option value="senior">高中 DSE 卷一（雙資料 15 分）</option>
+                <option value="junior">初中資料題（6 分）</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">對應課題</span>
+              <select
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                value={aiTopicId}
+                onChange={(e) => setAiTopicId(e.target.value)}
+              >
+                {(aiTopicOptions.length > 0 ? aiTopicOptions : topics).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-sm">
+              <span className="font-semibold">核心考核技能</span>
+              <select
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                value={aiSkill}
+                onChange={(e) => setAiSkill(e.target.value as DbqSkill)}
+              >
+                {DBQ_SKILLS.map((sk) => (
+                  <option key={sk} value={sk}>
+                    {DBQ_SKILL_META[sk].label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">自訂出題焦點／時期或歷史人物（選填）</span>
+            <input
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+              placeholder={
+                aiStage === "senior"
+                  ? "例如：1930 年代慕尼黑協定與集體安全、1970 年代香港新市鎮發展"
+                  : "例如：文藝復興人文主義、九一八事變"
+              }
+              value={aiFocus}
+              onChange={(e) => setAiFocus(e.target.value)}
+            />
+          </label>
+
+          <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              checked={aiAutoPublish}
+              onChange={(e) => setAiAutoPublish(e.target.checked)}
+            />
+            <span>生成後立即發布給學生（不勾選則先存為「草稿」供核對）</span>
+          </label>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn" onClick={() => setShowAiGen(false)}>
+              取消
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={aiGenerating}>
+              {aiGenerating ? "AI 正在編寫史料與評分要點…" : "✨ 生成 DBQ 題組"}
+            </button>
+          </div>
+        </form>
       )}
 
       {showCreate && (

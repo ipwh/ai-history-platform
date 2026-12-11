@@ -30,7 +30,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const prompt = getPublishedEssayPromptForStudent(body.promptId);
+    const prompt = getPublishedEssayPromptForStudent(body.promptId, actor.learnerId);
     if (!prompt) throw new ApiRouteError("找不到此已發布的論述題", 404);
 
     const attempt = findOrCreateEssayAttempt({

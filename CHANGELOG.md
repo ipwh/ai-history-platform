@@ -16,6 +16,37 @@
 
 ---
 
+## [未發布] — 2026-12-11（三十六）：DBQ 擴充至 36 題並全面統一高中 15 分規格、開放教師與學生端 AI 出題（DBQ 與論述）、語意批改與防注入／防誤封頂修復、全站介面精簡與真實 DeepSeek 壓力驗證
+
+**狀態**：已通過本機 CI 全閘門與真實 DeepSeek 多輪壓力測試，準備推送 `main` 及重新部署 Cloud Run。
+
+### 新增
+
+- **擴充 DBQ 與高中論述題庫，並全面統一高中 DBQ 為 15 分規格**：
+  - [dbq-starter-prompts.ts](src/server/seed/dbq-starter-prompts.ts)：擴充至 **36 題組**（初中 17 題覆蓋課題 1–12；高中 19 題覆蓋課題 1–5 並全部統一為「雙資料＋`3+4+8＝15` 分」HKDSE 卷一規格），將原有 6 條早期高中題升級為 15 分雙資料題組；[dbq.ts](src/server/repositories/dbq.ts) 的 `ensureStarterDbqPrompts()` 自動對舊版非 15 分系統紀錄作冪等升級。
+  - [essay-starter-prompts.ts](src/server/seed/essay-starter-prompts.ts) 擴充至 **36 題**（並修正第 1911 行簡體錯字）；[study-guides.ts](src/server/seed/study-guides.ts) 同步補齊高中事件卡與雙語詞彙（嚴守排除 `0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`）。
+- **開放教師端與學生端 DBQ／論述 AI 即時出題（含個人隔離）**：
+  - 新增 [dbq-generator.ts](src/server/services/dbq-generator.ts)、`POST /api/teacher/dbq/generate`、`POST /api/dbq/generate` 與 `POST /api/essay/generate`，並於 [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx)、[DbqHubView.tsx](src/components/DbqHubView.tsx)、[EssayHubView.tsx](src/components/EssayHubView.tsx) 加入即時出題表單。
+  - 學生個人生成題以 `created_by = 'student:<learnerId>'` 嚴格隔離，教師列表（`listDbqPromptsForTeacher`／`listEssayPromptsForTeacher`）預設過濾 `student:%` 記錄避免洗版；學生生成前前置驗證課題、排除範圍與防提示注入後始扣配額。
+
+### 變更（降低介面資訊負擔）
+
+- **全站介面精簡與首頁重複卡片修正**：
+  - [HomeView.tsx](src/components/HomeView.tsx)：移除誤重複渲染於「我的學習進度」及「學習記錄」區塊的兩張「中三論述銜接工作坊 (Beta)」卡片，並大幅縮減頁首及「題庫進度」長段說明。
+  - 精簡 [DbqHubView.tsx](src/components/DbqHubView.tsx)、[DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx)、[EssayHubView.tsx](src/components/EssayHubView.tsx)、[EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx)（預設收合審題錦囊面板避免推走作答區）、[PracticeSetupForm.tsx](src/components/PracticeSetupForm.tsx)、[StudyHubView.tsx](src/components/StudyHubView.tsx)、[TutorView.tsx](src/components/TutorView.tsx)、[review/page.tsx](src/app/review/page.tsx)、[TeacherDashboard.tsx](src/components/TeacherDashboard.tsx)、[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 與 [TeacherEssaysManager.tsx](src/components/TeacherEssaysManager.tsx) 之冗餘文字。
+
+### 修正（三輪真實 `deepseek-flash` 全功能壓力測試檢出並修復）
+
+- **DBQ 語意批改與拆帳精準化**（[dbq-feedback.ts](src/server/services/dbq-feedback.ts)）：
+  - 強化純資料推論題（含「根據資料…為甚麼…」但不考個人知識者）辨識，不再誤顯 `個人史實：0 分`；強制按語意與替代有效史例評分；為 `fallback` 路徑全面補上 `applyDbqInjectionGuardrail`；強化分題引用存在資料標籤核對與排除 Markdown 表格殘留／題幹尾部配分括號。
+- **論述題語意公平評核、C／B–A 正向校準與防誤封頂**（[essay-feedback.ts](src/server/services/essay-feedback.ts)、[essay-generator.ts](src/server/services/essay-generator.ts)）：
+  - 明定 `keyFactsChecklist` 與 `factorCategories` 僅作參考、非標準答案打勾清單；修正開放式 `event-significance` 題型（3 個以上建議面向）只要涵蓋至少 2–3 個面向即不被誤判「缺必答面向」封頂 E 級。
+  - `sanitizeLlmEssayPayload` 過濾佔位詞（「無／沒有／none」）、支援等級別名及剔除次要舉例建議誤佔 `missingDimensions`；`applyCalibratedBandGuardrails` 將提示注入檢查移至篇幅檢查之前；`sanitizeGeneratedEssayDraftPayload` 自動推算 `timeBounds` 並強制對齊 `event-significance` 等題型藍圖旗標。
+- **LLM 連線容錯與 API 邊界補強**（[chat-client.ts](src/server/llm/chat-client.ts)、`src/app/api/dbq/*`）：
+  - 支援剝除 Markdown JSON 圍欄、安全讀取非 JSON 錯誤頁及對 HTTP `429／502／503／504` 自動重試 1 次；DBQ 提交／草稿端點限制單題長度上限 6,000 字。
+
+---
+
 ## [未發布] — 2026-12-10（三十五）：教學自學流程全面升級（DBQ、溫習中心與中三論述銜接）、模擬缺口修復、擴充 HKDSE 論述題庫至 30 題與批改準則、及全站 Beta 標示
 
 **狀態**：待部署（連同本次提交推送 `main` 觸發建置）。

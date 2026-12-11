@@ -17,7 +17,7 @@ export async function GET(
     const { promptId } = await context.params;
     const id = requireParam(promptId, "promptId");
 
-    const prompt = getPublishedEssayPromptForStudent(id);
+    const prompt = getPublishedEssayPromptForStudent(id, actor.learnerId);
     if (!prompt) throw new ApiRouteError("找不到此已發布的論述題", 404);
 
     const attempts = listEssayAttemptsForLearner(actor.learnerId, id);

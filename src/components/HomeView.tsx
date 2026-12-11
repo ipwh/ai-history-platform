@@ -15,7 +15,6 @@ import {
   CURRICULUM_THEMES,
   CURRICULUM_THEME_TAB_LABELS,
   LEARNING_STATE_LABELS,
-  LEARNER_STORAGE_KEY,
   SENIOR_CURRICULUM_THEMES,
   SENIOR_SECONDARY_LEVEL,
   countPracticeThemes,
@@ -272,9 +271,7 @@ export function HomeView() {
         <div className="home-hero__main">
           <p className="home-hero__eyebrow">{stageLabel} ・ 歷史科自學</p>
           <h1 className="home-hero__title">你好，{greetingName}</h1>
-          <p className="home-hero__subtitle">
-            先選擇你的年級或課程主題，再揀課題就可以開始練習；每個課題都已按課程主題整理。
-          </p>
+          <p className="home-hero__subtitle">選擇年級與課題，立即開始練習。</p>
           <div className="home-hero__stats">
             <div className="home-stat">
               <span className="home-stat__value">{totalPracticeAnswers}</span>
@@ -381,11 +378,11 @@ export function HomeView() {
           >
             <div className="space-y-1">
               <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                中四至中六中文組專區 ・ HKDSE 歷史科試卷二（25 分制校準）
+                中四至中六 · HKDSE 歷史科卷二（25 分制）
               </p>
               <p className="font-bold text-base">✍️ DSE 歷史科論述自學工作坊 (Beta)</p>
               <p className="text-xs text-gray-700">
-                涵蓋全部 5 個高中課題與跨課題比較題：四階鷹架（審題 → 論綱 → PEEL／駁論單段 → 限時完整論述與修訂閉環），並附高中參考估算等級區間（不混入選擇題／填充題統計）。
+                四階鷹架練習全 5 個高中課題，附三維診斷與參考等級區間。
               </p>
             </div>
             <Link href="/essay" className="btn btn-primary text-sm shrink-0">
@@ -408,11 +405,11 @@ export function HomeView() {
           >
             <div className="space-y-1">
               <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                中三升高中銜接專區 ・ 審題拆解 ＋ PEEL 單段精練
+                中三銜接專區 · 審題 ＋ PEEL 單段
               </p>
               <p className="font-bold text-base">🌱 中三論述銜接工作坊 (Beta)</p>
               <p className="text-xs text-gray-700">
-                先練習審題拆解與單段 PEEL 論證，順利過渡中四 DSE 歷史科長篇論述題（不設等級評定）。
+                專練審題拆解與單段 PEEL 論證，順利過渡高中論述。
               </p>
             </div>
             <Link href="/essay" className="btn btn-primary text-sm shrink-0">
@@ -422,9 +419,7 @@ export function HomeView() {
         ) : null}
 
         <p className="text-xs text-gray-500">
-          課題卡的「題庫進度 A／B 題」＝你在這課題做過的題庫題目（A）佔該課題已發布題庫題目總數（B）的比例；
-          同一題只算一次，<strong>不要求全部完成</strong>。只練習 AI 即時生成的題目時，這個數字不會增加
-          （會顯示「練習中」），累計答題及答對比率仍會計入上方統計。
+          題庫進度只計已發布題庫題目，不要求全部完成。
         </p>
 
         {levelTopics.length === 0 ? (
@@ -506,36 +501,8 @@ export function HomeView() {
       {started.length > 0 ? (
         <section className="card flex flex-col gap-2">
           <h2 className="font-bold">我的學習進度</h2>
-          {activeStage === "junior" &&
-        activeLevel === 3 &&
-        (auth?.essayMode === "s3-bridge" ||
-          auth?.essayAllowed === true ||
-          auth?.enabled === false) ? (
-          <div
-            className="card flex flex-wrap items-center justify-between gap-3"
-            style={{
-              borderColor: "var(--accent)",
-              background: "var(--accent-soft)",
-            }}
-          >
-            <div className="space-y-1">
-              <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                中三升高中銜接專區 ・ 審題拆解 ＋ PEEL 單段精練
-              </p>
-              <p className="font-bold text-base">🌱 中三論述銜接工作坊 (Beta)</p>
-              <p className="text-xs text-gray-700">
-                先練習審題拆解與單段 PEEL 論證，順利過渡中四 DSE 歷史科長篇論述題（不設等級評定）。
-              </p>
-            </div>
-            <Link href="/essay" className="btn btn-primary text-sm shrink-0">
-              進入論述銜接 (Beta) →
-            </Link>
-          </div>
-        ) : null}
-
-        <p className="text-xs text-gray-500">
-            只計算題庫內已發布的題目，同一題重複作答不會重複計算；「已多次答對」代表同一課題至少 2
-            條不同題目答對，並非課程意義上的精熟。
+          <p className="text-xs text-gray-500">
+            只計已發布題庫題目，同一題不重複計算。
           </p>
           <ul className="flex flex-col gap-1 text-sm">
             {started.map((item) => (
@@ -566,52 +533,13 @@ export function HomeView() {
       <section className="card flex flex-col gap-2">
         <h2 className="font-bold">學習記錄</h2>
         {signedIn && auth?.user ? (
-          <>
-            <p className="text-sm text-gray-600">
-              你以學校帳戶 <strong>{auth.user.email}</strong> 登入，
-              練習記錄會儲存在這個帳戶之下，並供歷史科教師查閱及下載。
-            </p>
-            {activeStage === "junior" &&
-        activeLevel === 3 &&
-        (auth?.essayMode === "s3-bridge" ||
-          auth?.essayAllowed === true ||
-          auth?.enabled === false) ? (
-          <div
-            className="card flex flex-wrap items-center justify-between gap-3"
-            style={{
-              borderColor: "var(--accent)",
-              background: "var(--accent-soft)",
-            }}
-          >
-            <div className="space-y-1">
-              <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                中三升高中銜接專區 ・ 審題拆解 ＋ PEEL 單段精練
-              </p>
-              <p className="font-bold text-base">🌱 中三論述銜接工作坊 (Beta)</p>
-              <p className="text-xs text-gray-700">
-                先練習審題拆解與單段 PEEL 論證，順利過渡中四 DSE 歷史科長篇論述題（不設等級評定）。
-              </p>
-            </div>
-            <Link href="/essay" className="btn btn-primary text-sm shrink-0">
-              進入論述銜接 (Beta) →
-            </Link>
-          </div>
-        ) : null}
-
-        <p className="text-xs text-gray-500">
-              如需查看帳戶資料或登出，請使用右上角的選單。
-            </p>
-          </>
+          <p className="text-sm text-gray-600">
+            已登入帳戶 <strong>{auth.user.email}</strong>，練習記錄會自動保存。
+          </p>
         ) : (
-          <>
-            <p className="text-sm text-gray-600">
-              系統使用匿名學習 ID 儲存你的練習記錄（儲存於 {LEARNER_STORAGE_KEY}{" "}
-              及本機資料庫），不會要求你輸入姓名或聯絡方法。
-            </p>
-            <p className="text-xs text-gray-500 break-all">
-              你的匿名學習 ID：{learnerId || "（未建立）"}
-            </p>
-          </>
+          <p className="text-sm text-gray-600">
+            目前以本機匿名學習 ID（{learnerId || "未建立"}）保存練習記錄。
+          </p>
         )}
         <p className="text-sm">
           <Link href="/account" className="btn">

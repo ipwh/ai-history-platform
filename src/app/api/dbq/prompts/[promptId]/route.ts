@@ -21,7 +21,7 @@ export async function GET(
     const { promptId } = await context.params;
     const id = requireParam(promptId, "promptId");
 
-    const prompt = getPublishedDbqPromptForStudent(id);
+    const prompt = getPublishedDbqPromptForStudent(id, learnerId);
     if (!prompt) {
       throw new ApiRouteError("找不到指定的資料回應題或該題目尚未開放", 404);
     }

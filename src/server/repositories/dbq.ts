@@ -121,6 +121,7 @@ function mapPromptTeacher(row: DbqPromptRow): DbqPromptTeacher {
 
 function mapPromptPublic(row: DbqPromptRow): DbqPromptPublic {
   const teacher = mapPromptTeacher(row);
+  const isPersonalAi = (row.created_by ?? "").startsWith("student:");
   return {
     id: teacher.id,
     title: teacher.title,
@@ -132,6 +133,7 @@ function mapPromptPublic(row: DbqPromptRow): DbqPromptPublic {
     subQuestions: toPublicSubQuestions(teacher.subQuestions),
     maxMarks: teacher.maxMarks,
     status: teacher.status,
+    ...(isPersonalAi ? { isPersonalAi: true } : {}),
     createdAt: teacher.createdAt,
     updatedAt: teacher.updatedAt,
   };
@@ -206,6 +208,59 @@ export function ensureStarterDbqPrompts(): void {
       now,
     );
   }
+
+  // 修正早期種子題的舊版 sectionIds 拼寫（僅更新仍為預設舊字串的系統種子）
+  const repairSectionIds: readonly [string, string, string[]][] = [
+    ["dbq-senior-wwi-origins", '["hs-topic-4-1"]', ["hs-topic-4-international-relations"]],
+    ["dbq-senior-cold-war-iron-curtain", '["hs-topic-4-3-1"]', ["hs-topic-4-cold-war"]],
+    ["dbq-senior-china-modernisation", '["hs-topic-2-post-mao"]', ["hs-topic-2-reform"]],
+    ["dbq-junior-wwii-appeasement", '["topic-9-wwii"]', ["topic-9-interwar", "topic-9-ww2"]],
+  ];
+  const repairStmt = db.prepare(
+    `UPDATE dbq_prompts SET section_ids_json = ? WHERE id = ? AND created_by = 'system' AND section_ids_json = ?`,
+  );
+  for (const [id, legacyJson, nextSections] of repairSectionIds) {
+    repairStmt.run(JSON.stringify(nextSections), id, legacyJson);
+  }
+
+  // 冪等升級早期 6 條高中種子題至 HKDSE 卷一雙資料 15 分（3+4+8）規格
+  const legacySeniorIds = new Set([
+    "dbq-senior-hk-reform",
+    "dbq-senior-china-modernisation",
+    "dbq-senior-japan-militarism",
+    "dbq-senior-wwi-origins",
+    "dbq-senior-cold-war-iron-curtain",
+    "dbq-senior-intl-coop-economy",
+  ]);
+  const upgradeStmt = db.prepare(
+    `UPDATE dbq_prompts
+     SET title = ?, sources_json = ?, sub_questions_json = ?, rubric_notes = ?, updated_at = ?
+     WHERE id = ? AND created_by = 'system'`,
+  );
+  for (const seed of STARTER_DBQ_PROMPTS) {
+    if (!legacySeniorIds.has(seed.id)) continue;
+    const existing = db
+      .prepare("SELECT sub_questions_json FROM dbq_prompts WHERE id = ? AND created_by = 'system'")
+      .get(seed.id) as { sub_questions_json: string } | undefined;
+    if (!existing) continue;
+    const currentSubs = parseSubQuestionsTeacher(existing.sub_questions_json);
+    const currentTotal = currentSubs.reduce((sum, item) => sum + item.marks, 0);
+    if (currentTotal !== 15) {
+      upgradeStmt.run(
+        seed.title,
+        JSON.stringify(seed.sources),
+        JSON.stringify(seed.subQuestions),
+        seed.rubricNotes,
+        now,
+        seed.id,
+      );
+    }
+  }
+}
+
+function parseTopicOrder(topicId: string): number {
+  const match = /(\d+)$/.exec(topicId);
+  return match ? Number(match[1]) : 999;
 }
 
 export function listPublishedDbqPromptsForStudent(
@@ -214,18 +269,26 @@ export function listPublishedDbqPromptsForStudent(
 ): DbqPromptListItem[] {
   ensureStarterDbqPrompts();
   const db = getDb();
+  const personalCreator = `student:${learnerId}`;
   const rows = (
     stage
       ? db
           .prepare(
-            "SELECT * FROM dbq_prompts WHERE status = 'published' AND stage = ? ORDER BY stage DESC, updated_at DESC",
+            `SELECT * FROM dbq_prompts
+             WHERE status = 'published'
+               AND stage = ?
+               AND (COALESCE(created_by, '') NOT LIKE 'student:%' OR created_by = ?)
+             ORDER BY stage DESC, updated_at DESC`,
           )
-          .all(stage)
+          .all(stage, personalCreator)
       : db
           .prepare(
-            "SELECT * FROM dbq_prompts WHERE status = 'published' ORDER BY stage DESC, updated_at DESC",
+            `SELECT * FROM dbq_prompts
+             WHERE status = 'published'
+               AND (COALESCE(created_by, '') NOT LIKE 'student:%' OR created_by = ?)
+             ORDER BY stage DESC, updated_at DESC`,
           )
-          .all()
+          .all(personalCreator)
   ) as unknown as DbqPromptRow[];
 
   const subRows = db
@@ -251,32 +314,56 @@ export function listPublishedDbqPromptsForStudent(
   const statsMap = new Map(subRows.map((item) => [item.prompt_id, item]));
   const attemptMap = new Map(attemptRows.map((item) => [item.prompt_id, item.status]));
 
-  return rows.map((row) => {
-    const base = mapPromptPublic(row);
-    const stat = statsMap.get(base.id);
-    const attemptStatus = attemptMap.get(base.id);
-    const statusLabel =
-      attemptStatus === "revised"
-        ? "已修訂"
-        : attemptStatus === "submitted"
-          ? "已提交批改"
-          : attemptStatus === "draft"
-            ? "草稿中"
-            : "尚未作答";
-    return {
-      ...base,
-      latestScore: stat?.latest_score ?? null,
-      versionCount: stat?.version_count ?? 0,
-      statusLabel,
-    };
-  });
+  return rows
+    .map((row) => {
+      const base = mapPromptPublic(row);
+      const stat = statsMap.get(base.id);
+      const attemptStatus = attemptMap.get(base.id);
+      const statusLabel =
+        attemptStatus === "revised"
+          ? "已修訂"
+          : attemptStatus === "submitted"
+            ? "已提交批改"
+            : attemptStatus === "draft"
+              ? "草稿中"
+              : "尚未作答";
+      return {
+        ...base,
+        latestScore: stat?.latest_score ?? null,
+        versionCount: stat?.version_count ?? 0,
+        statusLabel,
+      };
+    })
+    .sort((a, b) => {
+      if (a.stage !== b.stage) return a.stage === "senior" ? -1 : 1;
+      const diff = parseTopicOrder(a.topicId) - parseTopicOrder(b.topicId);
+      if (diff !== 0) return diff;
+      return a.id.localeCompare(b.id);
+    });
 }
 
-export function getPublishedDbqPromptForStudent(promptId: string): DbqPromptPublic | null {
+export function getPublishedDbqPromptForStudent(
+  promptId: string,
+  learnerId?: string,
+): DbqPromptPublic | null {
   ensureStarterDbqPrompts();
-  const row = getDb()
-    .prepare("SELECT * FROM dbq_prompts WHERE id = ? AND status = 'published'")
-    .get(promptId) as unknown as DbqPromptRow | undefined;
+  const row = (
+    learnerId
+      ? getDb()
+          .prepare(
+            `SELECT * FROM dbq_prompts
+             WHERE id = ? AND status = 'published'
+               AND (COALESCE(created_by, '') NOT LIKE 'student:%' OR created_by = ?)`,
+          )
+          .get(promptId, `student:${learnerId}`)
+      : getDb()
+          .prepare(
+            `SELECT * FROM dbq_prompts
+             WHERE id = ? AND status = 'published'
+               AND COALESCE(created_by, '') NOT LIKE 'student:%'`,
+          )
+          .get(promptId)
+  ) as unknown as DbqPromptRow | undefined;
   return row ? mapPromptPublic(row) : null;
 }
 
@@ -288,11 +375,18 @@ export function getDbqPromptInternal(promptId: string): DbqPromptTeacher | null 
   return row ? mapPromptTeacher(row) : null;
 }
 
-export function listDbqPromptsForTeacher(): DbqPromptTeacher[] {
+export function listDbqPromptsForTeacher(includeStudentPersonal = false): DbqPromptTeacher[] {
   ensureStarterDbqPrompts();
-  const rows = getDb()
-    .prepare("SELECT * FROM dbq_prompts ORDER BY updated_at DESC")
-    .all() as unknown as DbqPromptRow[];
+  const db = getDb();
+  const rows = (
+    includeStudentPersonal
+      ? db.prepare("SELECT * FROM dbq_prompts ORDER BY updated_at DESC").all()
+      : db
+          .prepare(
+            "SELECT * FROM dbq_prompts WHERE COALESCE(created_by, '') NOT LIKE 'student:%' ORDER BY updated_at DESC",
+          )
+          .all()
+  ) as unknown as DbqPromptRow[];
   return rows.map(mapPromptTeacher);
 }
 

@@ -22,6 +22,7 @@ interface DbqFeedbackResponse {
   submission: DbqSubmissionRecord;
   attempt: DbqAttemptRecord;
   submissions: DbqSubmissionRecord[];
+  provider?: "mock" | "llm" | "fallback";
 }
 
 export function DbqWorkbenchView({ promptId }: { promptId: string }) {
@@ -234,7 +235,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                   <textarea
                     rows={sub.marks >= 5 ? 5 : 3}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed focus:border-blue-600 focus:outline-none"
-                    placeholder={`請作答 ${sub.label}（記得先引述資料線索，再結合推論或個人史實）…`}
+                    placeholder={`作答 ${sub.label}（引用資料線索並結合史實）…`}
                     value={val}
                     onChange={(e) => handleAnswerChange(sub.id, e.target.value)}
                   />
@@ -272,28 +273,49 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
 
           {activeSubmission && (
             <section className="card card--accent space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="eyebrow">AI 逐點批改與改進回饋</p>
-                  <h2 className="text-lg font-bold">
-                    預估得分：{activeSubmission.totalScore} / {activeSubmission.maxScore} 分
-                  </h2>
-                </div>
-                {submissions.length > 1 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {submissions.map((sub, idx) => (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        className={`chip ${idx === selectedVerIdx ? "chip--selected" : ""}`}
-                        onClick={() => setSelectedVerIdx(idx)}
-                      >
-                        V{sub.versionNo}（{sub.totalScore}分）
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              {(() => {
+                const mode = activeSubmission.feedback.gradingMode;
+                const isFallbackMode = mode === "fallback" || mode === "mock";
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="eyebrow">
+                          {isFallbackMode
+                            ? "系統規則引擎初步預估（非 AI 語意批改）"
+                            : "AI 逐點批改與改進回饋"}
+                        </p>
+                        <h2 className="text-lg font-bold">
+                          預估得分：{activeSubmission.totalScore} / {activeSubmission.maxScore} 分
+                        </h2>
+                      </div>
+                      {submissions.length > 1 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {submissions.map((sub, idx) => (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              className={`chip ${idx === selectedVerIdx ? "chip--selected" : ""}`}
+                              onClick={() => setSelectedVerIdx(idx)}
+                            >
+                              V{sub.versionNo}（{sub.totalScore}分）
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {isFallbackMode && (
+                      <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+                        <strong>提示：</strong>
+                        {mode === "fallback"
+                          ? "AI 服務暫未能連線，本次為規則引擎初步預估，稍後可重新提交。"
+                          : "目前為系統示範模式，僅提供初步參考預估。"}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
 
               <p className="rounded-lg bg-white/80 p-3 text-sm font-medium">
                 {activeSubmission.feedback.summary}
@@ -309,7 +331,11 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                       <span className="font-bold">分題 {fb.label}</span>
                       <div className="flex flex-wrap gap-1.5 text-xs">
                         {fb.clueScore !== undefined && (
-                          <span className="badge">線索推論：{fb.clueScore} 分</span>
+                          <span className="badge">
+                            {fb.knowledgeScore === undefined
+                              ? `資料提取／線索推論：${fb.clueScore} 分`
+                              : `線索推論：${fb.clueScore} 分`}
+                          </span>
                         )}
                         {fb.knowledgeScore !== undefined && (
                           <span className="badge">個人史實：{fb.knowledgeScore} 分</span>

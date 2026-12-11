@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   return handleRoute(async () => {
     const url = new URL(request.url);
     const actor = await requireSeniorEssayAccess(request, url.searchParams.get("learnerId"));
-    const prompts = listPublishedEssayPromptsForStudent();
+    const prompts = listPublishedEssayPromptsForStudent(actor.learnerId);
     const attempts = listEssayAttemptsForLearner(actor.learnerId);
 
     const progressByPrompt = new Map<

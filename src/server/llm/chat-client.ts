@@ -70,6 +70,40 @@ function toProviderError(error: unknown, label: string): LlmProviderError {
   );
 }
 
+function isTransientHttpStatus(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
+
+function tryParseJson<T>(rawText: string): T | null {
+  try {
+    return JSON.parse(rawText) as T;
+  } catch {
+    return null;
+  }
+}
+
+export function parseJsonFromLlmText(text: string): unknown {
+  const trimmed = text.trim();
+  const fenceMatch = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n?```\s*$/i.exec(trimmed);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : trimmed;
+  return JSON.parse(candidate);
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /**
  * 呼叫 OpenAI 相容的 chat/completions，並把回應內容解析成 JSON。
  * 適用於 OpenAI、DeepSeek 及其他相容服務。
@@ -80,7 +114,7 @@ export async function requestJsonCompletion(
   label = "LLM API",
 ): Promise<JsonCompletionResult> {
   const url = `${options.baseUrl.replace(/\/$/, "")}/chat/completions`;
-  const maxAttempts = 1 + Math.max(0, options.emptyContentRetries ?? 0);
+  const maxEmptyAttempts = 1 + Math.max(0, options.emptyContentRetries ?? 0);
 
   const body: Record<string, unknown> = {
     model: options.model,
@@ -104,7 +138,9 @@ export async function requestJsonCompletion(
 
   try {
     let emptyResponses = 0;
-    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let transientHttpRetries = 0;
+
+    while (true) {
       const response = await fetch(url, {
         method: "POST",
         headers: {
@@ -115,24 +151,41 @@ export async function requestJsonCompletion(
         signal: controller.signal,
       });
 
-      const payload = (await response.json()) as ChatCompletionResponse;
+      const rawText = await response.text();
+      const payload = tryParseJson<ChatCompletionResponse>(rawText);
 
       if (!response.ok) {
-        const message = payload.error?.message ?? `HTTP ${response.status}`;
+        const message = payload?.error?.message ?? `HTTP ${response.status}`;
+        if (
+          isTransientHttpStatus(response.status) &&
+          transientHttpRetries < 1 &&
+          !controller.signal.aborted
+        ) {
+          transientHttpRetries += 1;
+          await sleep(600, controller.signal);
+          continue;
+        }
         throw new LlmProviderError(`${label} 回應錯誤：${message}`, {
           retryable: response.status === 429 || response.status >= 500,
         });
+      }
+
+      if (!payload) {
+        throw new LlmProviderError(`${label} 回應格式不正確（非 JSON）`, { retryable: true });
       }
 
       const text = payload.choices?.[0]?.message?.content ?? "";
       if (text.trim().length === 0) {
         // JSON 模式偶爾會回傳空白內容，重試通常可以成功
         emptyResponses += 1;
-        continue;
+        if (emptyResponses < maxEmptyAttempts && !controller.signal.aborted) {
+          continue;
+        }
+        break;
       }
 
       return {
-        data: JSON.parse(text),
+        data: parseJsonFromLlmText(text),
         usage: {
           inputTokens: toNumberOrNull(payload.usage?.prompt_tokens),
           outputTokens: toNumberOrNull(payload.usage?.completion_tokens),
@@ -191,13 +244,18 @@ export async function requestGeminiJsonCompletion(
       signal: controller.signal,
     });
 
-    const payload = (await response.json()) as GeminiResponse;
+    const rawText = await response.text();
+    const payload = tryParseJson<GeminiResponse>(rawText);
 
     if (!response.ok) {
-      const message = payload.error?.message ?? `HTTP ${response.status}`;
+      const message = payload?.error?.message ?? `HTTP ${response.status}`;
       throw new LlmProviderError(`${label} 回應錯誤：${message}`, {
         retryable: response.status === 429 || response.status >= 500,
       });
+    }
+
+    if (!payload) {
+      throw new LlmProviderError(`${label} 回應格式不正確（非 JSON）`, { retryable: true });
     }
 
     const text =
@@ -207,7 +265,7 @@ export async function requestGeminiJsonCompletion(
     }
 
     return {
-      data: JSON.parse(text),
+      data: parseJsonFromLlmText(text),
       usage: {
         inputTokens: toNumberOrNull(payload.usageMetadata?.promptTokenCount),
         outputTokens: toNumberOrNull(payload.usageMetadata?.candidatesTokenCount),

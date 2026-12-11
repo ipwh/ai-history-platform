@@ -100,6 +100,7 @@ export interface DbqPromptPublic {
   subQuestions: DbqSubQuestionPublic[];
   maxMarks: number;
   status: DbqPromptStatus;
+  isPersonalAi?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -132,6 +133,7 @@ export const dbqFeedbackSchema = z.object({
   subFeedbacks: z.array(dbqSubFeedbackSchema),
   overallStrengths: z.array(z.string()).default([]),
   revisionTasks: z.array(z.string()).default([]),
+  gradingMode: z.enum(["ai", "fallback", "mock"]).optional(),
   disclaimer: z.string().default(
     "此評分與回饋由 AI 輔助生成，僅供校本自學參考，並非香港考評局正式評分。",
   ),
