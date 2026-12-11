@@ -1752,6 +1752,15 @@ export const MIGRATIONS: Migration[] = [
       `ALTER TABLE practice_sessions ADD COLUMN adaptive_pool_json TEXT NOT NULL DEFAULT '[]'`,
     ],
   },
+  {
+    id: "0038-essay-stage-support",
+    statements: [
+      // ── 中三論述銜接改用初中課題：為 essay_prompts 加入 stage 欄位 ───────
+      `ALTER TABLE essay_prompts ADD COLUMN stage TEXT NOT NULL DEFAULT 'senior' CHECK (stage IN ('junior', 'senior'))`,
+      `CREATE INDEX IF NOT EXISTS idx_essay_prompts_stage_status
+         ON essay_prompts(stage, status, updated_at DESC)`,
+    ],
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

@@ -21,7 +21,7 @@ const QUICK_ACTIONS = [
 const CLASSROOM_QR_PRESETS = [
   { title: "資料回應題（DBQ）工作坊", subtitle: "高中／初中史料與分題訓練入口", path: "/dbq" },
   { title: "課題知識梳理與雙語詞彙表", subtitle: "事件脈絡卡 ＋ 中英詞彙表（免扣額度）", path: "/study" },
-  { title: "DSE 論述題自學工作坊", subtitle: "中四至中六論述四階鷹架（中三開放銜接模式）", path: "/essay" },
+  { title: "DSE 論述題自學工作坊", subtitle: "中四至中六論述四階鷹架（初中中一至中三開放審題與 PEEL 單段）", path: "/essay" },
   { title: "AI 歷史學伴（問答與自我檢查）", subtitle: "蘇格拉底式歷史追問與課本依據對照", path: "/tutor" },
   { title: "今日到期錯題重溫", subtitle: "間隔重複重溫佇列入口", path: "/review" },
 ];

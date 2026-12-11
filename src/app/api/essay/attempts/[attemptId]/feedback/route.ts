@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { isStageAllowedInMode } from "@/lib/essay-access";
 import { essayDraftSchema } from "@/lib/essay-types";
+import { isAuthEnabled } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody, requireParam } from "@/server/http";
 import {
   createEssaySubmission,
@@ -41,7 +42,7 @@ export async function POST(
     }
     if (!isStageAllowedInMode(attempt.stage, actor.essayMode)) {
       throw new ApiRouteError(
-        "中三論述銜接模式只開放「審題拆解」與「單段 PEEL 精練」兩個階段。",
+        "初中論述自學模式（中一至中三）只開放「審題拆解」與「單段 PEEL 精練」兩個階段。",
         403,
       );
     }
@@ -49,6 +50,17 @@ export async function POST(
     const prompt = getEssayPromptInternal(attempt.promptId);
     if (!prompt || prompt.status !== "published") {
       throw new ApiRouteError("此論述題目前未對學生開放", 404);
+    }
+    if (actor.essayMode === "s3-bridge" && prompt.stage !== "junior") {
+      throw new ApiRouteError("初中論述自學模式（中一至中三）只開放初中課題論述題。", 403);
+    }
+    if (
+      actor.essayMode === "full" &&
+      !actor.staffPreview &&
+      isAuthEnabled() &&
+      prompt.stage !== "senior"
+    ) {
+      throw new ApiRouteError("高中 DSE 論述工作坊請選擇高中課題題目。", 403);
     }
 
     const wordCount = countDraftChars(attempt.stage, body.draft);

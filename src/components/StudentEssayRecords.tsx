@@ -53,7 +53,7 @@ export function StudentEssayRecords() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-bold">
-            ✍️ {isS3Bridge ? "我的論述銜接記錄 (Beta)" : "我的 DSE 論述自學記錄 (Beta)"}
+            ✍️ {isS3Bridge ? "我的初中論述自學記錄 (Beta)" : "我的 DSE 論述自學記錄 (Beta)"}
           </h2>
           <p className="text-xs text-gray-500">
             此記錄完全獨立於選擇題／填充題的每日題數與答對率統計，可匯出作個人試前溫習集。

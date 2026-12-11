@@ -8,22 +8,29 @@ import {
   ESSAY_GRADE_BAND_META,
   ESSAY_GRADE_BANDS,
   ESSAY_PROMPT_ORIGIN_LABELS,
+  ESSAY_PROMPT_STAGES,
+  ESSAY_PROMPT_STAGE_LABELS,
   ESSAY_PROMPT_STATUS_LABELS,
   ESSAY_STAGE_SHORT_LABELS,
   ESSAY_STAGES,
   ESSAY_TYPE_LABELS,
   ESSAY_TYPES,
+  type EssayPromptStage,
   type EssayPromptStatus,
   type EssayPromptTeacher,
   type EssayReferenceSample,
   type EssayType,
   type TeacherEssayAnalytics,
 } from "@/lib/essay-types";
+import { ALL_CURRICULUM_TOPICS, CURRICULUM_TOPICS } from "@/server/seed/curriculum";
 import { SENIOR_CURRICULUM_TOPICS } from "@/server/seed/senior-curriculum";
 import { ShareQrModal } from "@/components/ShareQrModal";
 import { EmptyState, ErrorNotice, Loading, Notice, StatBox } from "@/components/ui";
 
 type TabId = "prompts" | "generate" | "references" | "analytics";
+
+const ALL_TOPIC_MAP = new Map(ALL_CURRICULUM_TOPICS.map((t) => [t.id, t.title]));
+const JUNIOR_TOPICS_IN_ORDER = [...CURRICULUM_TOPICS].sort((a, b) => a.level - b.level || a.order - b.order);
 
 export function TeacherEssaysManager() {
   const [tab, setTab] = useState<TabId>("prompts");
@@ -31,6 +38,7 @@ export function TeacherEssaysManager() {
   const [references, setReferences] = useState<EssayReferenceSample[]>([]);
   const [analytics, setAnalytics] = useState<TeacherEssayAnalytics | null>(null);
   const [statusFilter, setStatusFilter] = useState<EssayPromptStatus | "all">("all");
+  const [stageFilter, setStageFilter] = useState<EssayPromptStage | "all">("all");
   const [shareTarget, setShareTarget] = useState<{ title: string; path: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -39,6 +47,7 @@ export function TeacherEssaysManager() {
   );
 
   // 生成器表單狀態
+  const [genStage, setGenStage] = useState<EssayPromptStage>("senior");
   const [genTopicIds, setGenTopicIds] = useState<string[]>(["hs-topic-1"]);
   const [genType, setGenType] = useState<EssayType>("factor-weighing");
   const [genRefIds, setGenRefIds] = useState<string[]>([]);
@@ -166,9 +175,10 @@ export function TeacherEssaysManager() {
         usedDemoFallback: boolean;
         warnings: string[];
       }>("/api/teacher/essays/generate", {
+        stage: genStage,
         topicIds: genTopicIds,
         essayType: genType,
-        referenceSampleIds: genRefIds,
+        referenceSampleIds: genStage === "senior" ? genRefIds : [],
         customFocus: genCustomFocus.trim() || undefined,
       });
       const warningMsg = res.warnings.length > 0 ? ` 提醒：${res.warnings.join(" ")}` : "";
@@ -290,8 +300,18 @@ export function TeacherEssaysManager() {
   if (loading && !analytics) return <Loading label="正在載入教師端論述管理資料…" />;
 
   const visiblePrompts = prompts.filter(
-    (p) => statusFilter === "all" || p.status === statusFilter,
+    (p) =>
+      (statusFilter === "all" || p.status === statusFilter) &&
+      (stageFilter === "all" || (p.stage ?? "senior") === stageFilter),
   );
+
+  function handleGenStageChange(nextStage: EssayPromptStage) {
+    setGenStage(nextStage);
+    setGenTopicIds(nextStage === "junior" ? ["topic-1"] : ["hs-topic-1"]);
+    if (nextStage === "junior") setGenRefIds([]);
+  }
+
+  const genTopicOptions = genStage === "junior" ? JUNIOR_TOPICS_IN_ORDER : SENIOR_CURRICULUM_TOPICS;
 
   return (
     <div className="flex flex-col gap-5">
@@ -339,6 +359,19 @@ export function TeacherEssaysManager() {
       {tab === "prompts" ? (
         <section className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span>階段篩選：</span>
+            {(["all", "senior", "junior"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                className={`btn text-xs ${stageFilter === st ? "btn-primary" : ""}`}
+                onClick={() => setStageFilter(st)}
+              >
+                {st === "all" ? "全部階段" : ESSAY_PROMPT_STAGE_LABELS[st]}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <span>狀態篩選：</span>
             {(["all", "draft", "published", "disabled"] as const).map((st) => (
               <button
@@ -361,6 +394,9 @@ export function TeacherEssaysManager() {
               <article key={p.id} className="card flex flex-col gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="badge">
+                      {ESSAY_PROMPT_STAGE_LABELS[p.stage ?? "senior"]}
+                    </span>
                     <span
                       className={`badge ${
                         p.status === "published"
@@ -423,6 +459,13 @@ export function TeacherEssaysManager() {
                   <>
                     <h2 className="font-bold text-base">{p.title}</h2>
                     <p className="text-sm text-gray-800">{p.promptText}</p>
+                    <div className="flex flex-wrap gap-1 text-xs text-gray-500">
+                      {p.topicIds.map((tid) => (
+                        <span key={tid} className="badge">
+                          {ALL_TOPIC_MAP.get(tid) ?? tid}
+                        </span>
+                      ))}
+                    </div>
                   </>
                 )}
 
@@ -518,15 +561,41 @@ export function TeacherEssaysManager() {
       {/* Tab 2: AI 參照公開試生成草稿 */}
       {tab === "generate" ? (
         <section className="card flex flex-col gap-4">
-          <h2 className="font-bold text-lg">🤖 參照公開試風格 × 校本高中筆記生成草稿</h2>
+          <h2 className="font-bold text-lg">
+            {genStage === "junior"
+              ? "🤖 依校本初中課程筆記生成初中論述題草稿（中一至中三）"
+              : "🤖 參照公開試風格 × 校本高中筆記生成草稿"}
+          </h2>
           <Notice tone="info">
-            系統會結合你勾選的公開試參考樣本（只借鑑提問結構與評量深度，禁止照抄）及校本 10 份高中筆記，自動產出原創論述題與伺服器端藍圖草稿。生成後一律為「草稿」，須教師審批才會發布。
+            {genStage === "junior"
+              ? "系統會結合校本初中課文與課程重點，自動產出適合初中（中一至中三・審題拆解與 PEEL 單段）的原創題目與評量藍圖草稿。生成後一律為「草稿」，須教師審批才會發布。"
+              : "系統會結合你勾選的公開試參考樣本（只借鑑提問結構與評量深度，禁止照抄）及校本 10 份高中筆記，自動產出原創論述題與伺服器端藍圖草稿。生成後一律為「草稿」，須教師審批才會發布。"}
           </Notice>
 
           <div className="flex flex-col gap-2">
-            <span className="text-sm font-semibold">1. 選擇高中課題（可複選 1–3 個作跨課題比較）</span>
+            <span className="text-sm font-semibold">0. 選擇適用階段</span>
+            <div className="flex flex-wrap gap-2">
+              {ESSAY_PROMPT_STAGES.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  className={`btn text-xs ${genStage === st ? "btn-primary" : ""}`}
+                  onClick={() => handleGenStageChange(st)}
+                >
+                  {ESSAY_PROMPT_STAGE_LABELS[st]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-semibold">
+              {genStage === "junior"
+                ? "1. 選擇初中課題（可複選 1–3 個；依中一至中三課題 1–12 排列）"
+                : "1. 選擇高中課題（可複選 1–3 個作跨課題比較）"}
+            </span>
             <div className="grid gap-2 sm:grid-cols-2">
-              {SENIOR_CURRICULUM_TOPICS.map((topic) => {
+              {genTopicOptions.map((topic) => {
                 const checked = genTopicIds.includes(topic.id);
                 return (
                   <label
@@ -570,53 +639,61 @@ export function TeacherEssaysManager() {
             </select>
           </label>
 
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-semibold">
-              3. 勾選公開試參考樣本（選填，最多 4 條；只供結構參考）
-            </span>
-            {references.length === 0 ? (
-              <p className="text-xs text-gray-500">
-                尚未匯入公開試樣本，你仍可直接按 HKDSE 25 分制標準生成，或先到「公開試參考樣本庫」匯入。
-              </p>
-            ) : (
-              <div className="flex flex-col gap-2 max-h-64 overflow-y-auto pr-1">
-                {references.map((ref) => {
-                  const checked = genRefIds.includes(ref.id);
-                  return (
-                    <label
-                      key={ref.id}
-                      className="flex items-start gap-2 p-2 rounded border text-xs cursor-pointer"
-                      style={{ borderColor: checked ? "var(--accent)" : "var(--border)" }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => {
-                          setGenRefIds((prev) =>
-                            prev.includes(ref.id)
-                              ? prev.filter((id) => id !== ref.id)
-                              : [...prev, ref.id].slice(0, 4),
-                          );
-                        }}
-                      />
-                      <span>
-                        <strong>
-                          {ref.examYear} {ref.paperLabel}
-                        </strong>
-                        （{ESSAY_TYPE_LABELS[ref.essayType]}）：{ref.promptText}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          {genStage === "senior" ? (
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-semibold">
+                3. 勾選公開試參考樣本（選填，最多 4 條；只供結構參考）
+              </span>
+              {references.length === 0 ? (
+                <p className="text-xs text-gray-500">
+                  尚未匯入公開試樣本，你仍可直接按 HKDSE 25 分制標準生成，或先到「公開試參考樣本庫」匯入。
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2 max-h-64 overflow-y-auto pr-1">
+                  {references.map((ref) => {
+                    const checked = genRefIds.includes(ref.id);
+                    return (
+                      <label
+                        key={ref.id}
+                        className="flex items-start gap-2 p-2 rounded border text-xs cursor-pointer"
+                        style={{ borderColor: checked ? "var(--accent)" : "var(--border)" }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            setGenRefIds((prev) =>
+                              prev.includes(ref.id)
+                                ? prev.filter((id) => id !== ref.id)
+                                : [...prev, ref.id].slice(0, 4),
+                            );
+                          }}
+                        />
+                        <span>
+                          <strong>
+                            {ref.examYear} {ref.paperLabel}
+                          </strong>
+                          （{ESSAY_TYPE_LABELS[ref.essayType]}）：{ref.promptText}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-semibold">4. 指定切入焦點或時期（選填）</span>
+            <span className="font-semibold">
+              {genStage === "junior" ? "3. 指定切入焦點或時期（選填）" : "4. 指定切入焦點或時期（選填）"}
+            </span>
             <input
               className="input"
-              placeholder="例：1950–1980 年代香港經濟轉型／1919–1939 國際聯盟與集體安全"
+              placeholder={
+                genStage === "junior"
+                  ? "例：第一次世界大戰成因／1945–1997 香港經濟起飛／文藝復興人文主義"
+                  : "例：1950–1980 年代香港經濟轉型／1919–1939 國際聯盟與集體安全"
+              }
               value={genCustomFocus}
               onChange={(e) => setGenCustomFocus(e.target.value)}
             />

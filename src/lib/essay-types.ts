@@ -64,6 +64,15 @@ export const ESSAY_PARAGRAPH_KIND_LABELS: Record<EssayParagraphKind, string> = {
   "rebuttal-comparison": "反方駁論＋相對重要性比較段（直攻 Level 5 得分點）",
 };
 
+export const ESSAY_PROMPT_STAGES = ["junior", "senior"] as const;
+export const essayPromptStageSchema = z.enum(ESSAY_PROMPT_STAGES);
+export type EssayPromptStage = z.infer<typeof essayPromptStageSchema>;
+
+export const ESSAY_PROMPT_STAGE_LABELS: Record<EssayPromptStage, string> = {
+  junior: "初中論述自學（中一至中三）",
+  senior: "高中 DSE 論述（S4–S6）",
+};
+
 export const ESSAY_THEME_SCOPES = ["A", "B", "AB"] as const;
 export const essayThemeScopeSchema = z.enum(ESSAY_THEME_SCOPES);
 export type EssayThemeScope = z.infer<typeof essayThemeScopeSchema>;
@@ -175,6 +184,10 @@ export const ESSAY_FULL_ESTIMATE_MIN_CHARS = 350;
 /** 固定免責聲明（所有論述回饋必附） */
 export const ESSAY_FEEDBACK_DISCLAIMER =
   "本回饋及參考估算等級區間由 AI 依據校本評量藍圖與高中筆記推算，僅供中四至中六中文組自學參考，並非香港考試及評核局（HKEAA）正式評分或成績預測。";
+
+/** 初中論述自學模式（中一至中三）專用免責聲明 */
+export const ESSAY_JUNIOR_FEEDBACK_DISCLAIMER =
+  "本回饋由 AI 依據校本評量藍圖與初中歷史筆記推算，僅供中一至中三初中論述自學參考。";
 
 /** 高分比較準則錦囊（取自 2026-DSE 19–21 分樣卷實戰技巧） */
 export const ESSAY_COMPARISON_TOOLKIT = [
@@ -367,6 +380,7 @@ export const essayPromptPublicSchema = z.object({
   title: z.string(),
   promptText: z.string(),
   language: z.literal("zh").default("zh"),
+  stage: essayPromptStageSchema.default("senior"),
   curriculumTheme: essayThemeScopeSchema,
   topicIds: z.array(z.string()),
   sectionIds: z.array(z.string()),
@@ -538,6 +552,7 @@ export interface StudentEssayRecordItem {
   promptTitle: string;
   promptText: string;
   essayType: EssayType;
+  promptStage?: EssayPromptStage;
   curriculumTheme: EssayThemeScope;
   timeSpan: string;
   stage: EssayStage;

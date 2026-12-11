@@ -70,8 +70,9 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // 學生端 AI 即時出題狀態
-  const [showAiPanel, setShowAiPanel] = useState(false);
+  // 學生端 AI 即時出題狀態（預設展開，方便師生直接進入 AI 出題）
+  const [showAiPanel, setShowAiPanel] = useState(true);
+  const [onlyPersonalAi, setOnlyPersonalAi] = useState(false);
   const [aiTopicId, setAiTopicId] = useState<string>(
     (initialStage ?? "senior") === "senior"
       ? (SENIOR_TOPIC_OPTIONS[0]?.id ?? "hs-topic-1")
@@ -94,7 +95,28 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
       .then((data) => {
         if (!active) return;
         setPrompts(data.prompts);
-        if (!initialStage) {
+        const params = new URLSearchParams(window.location.search);
+        const urlStage = params.get("stage");
+        const urlTopic = params.get("topic");
+        const urlAi = params.get("ai");
+        if (urlAi === "1") {
+          setShowAiPanel(true);
+        }
+        if (urlStage === "junior" || urlStage === "senior") {
+          setStage(urlStage);
+          const opts = urlStage === "senior" ? SENIOR_TOPIC_OPTIONS : JUNIOR_TOPIC_OPTIONS;
+          setAiTopicId(
+            urlTopic && opts.some((t) => t.id === urlTopic)
+              ? urlTopic
+              : (opts[0]?.id ?? (urlStage === "senior" ? "hs-topic-1" : "topic-1")),
+          );
+        } else if (urlTopic && SENIOR_TOPIC_OPTIONS.some((t) => t.id === urlTopic)) {
+          setStage("senior");
+          setAiTopicId(urlTopic);
+        } else if (urlTopic && JUNIOR_TOPIC_OPTIONS.some((t) => t.id === urlTopic)) {
+          setStage("junior");
+          setAiTopicId(urlTopic);
+        } else if (!initialStage) {
           setStage(data.defaultStage);
           setAiTopicId(
             data.defaultStage === "senior"
@@ -117,6 +139,7 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
   const filtered = useMemo(() => {
     return prompts.filter((p) => {
       if (p.stage !== stage) return false;
+      if (onlyPersonalAi && !p.isPersonalAi) return false;
       if (skillFilter !== "all" && p.skillType !== skillFilter) return false;
       if (stage === "junior" && juniorBandFilter !== "all") {
         if (getJuniorBand(p.topicId) !== juniorBandFilter) return false;
@@ -126,7 +149,12 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
       }
       return true;
     });
-  }, [prompts, stage, skillFilter, juniorBandFilter, seniorTopicFilter]);
+  }, [prompts, stage, onlyPersonalAi, skillFilter, juniorBandFilter, seniorTopicFilter]);
+
+  const personalAiCount = useMemo(
+    () => prompts.filter((p) => p.stage === stage && p.isPersonalAi).length,
+    [prompts, stage],
+  );
 
   const practicedCount = useMemo(
     () => prompts.filter((p) => p.stage === stage && p.versionCount > 0).length,
@@ -135,6 +163,7 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
 
   function handleStageChange(nextStage: DbqStage) {
     setStage(nextStage);
+    setOnlyPersonalAi(false);
     setJuniorBandFilter("all");
     setSeniorTopicFilter("all");
     setAiTopicId(
@@ -144,6 +173,20 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
     );
     setGeneratedPrompt(null);
     setGenError(null);
+  }
+
+  function handleJuniorBandChange(bandKey: JuniorBandFilter) {
+    setJuniorBandFilter(bandKey);
+    if (bandKey === "s1") setAiTopicId("topic-1");
+    else if (bandKey === "s2") setAiTopicId("topic-5");
+    else if (bandKey === "s3") setAiTopicId("topic-9");
+  }
+
+  function handleSeniorTopicFilterChange(topicKey: string) {
+    setSeniorTopicFilter(topicKey);
+    if (topicKey !== "all") {
+      setAiTopicId(topicKey);
+    }
   }
 
   async function handleStudentGenerate(e: React.FormEvent) {
@@ -168,6 +211,16 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
         statusLabel: "尚未作答",
       };
       setPrompts((prev) => [listItem, ...prev]);
+      if (skillFilter !== "all" && skillFilter !== res.prompt.skillType) {
+        setSkillFilter("all");
+      }
+      if (stage === "junior" && juniorBandFilter !== "all") {
+        const genBand = getJuniorBand(res.prompt.topicId);
+        if (genBand !== juniorBandFilter) setJuniorBandFilter("all");
+      }
+      if (stage === "senior" && seniorTopicFilter !== "all" && seniorTopicFilter !== res.prompt.topicId) {
+        setSeniorTopicFilter("all");
+      }
       setGeneratedPrompt({ prompt: res.prompt, warnings: res.warnings });
       setAiFocus("");
     } catch (err) {
@@ -333,7 +386,7 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
                   key={bandKey}
                   type="button"
                   className={`chip ${juniorBandFilter === bandKey ? "chip--selected" : ""}`}
-                  onClick={() => setJuniorBandFilter(bandKey)}
+                  onClick={() => handleJuniorBandChange(bandKey)}
                 >
                   {bandLabel}
                 </button>
@@ -355,7 +408,7 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
                   key={topicKey}
                   type="button"
                   className={`chip ${seniorTopicFilter === topicKey ? "chip--selected" : ""}`}
-                  onClick={() => setSeniorTopicFilter(topicKey)}
+                  onClick={() => handleSeniorTopicFilterChange(topicKey)}
                 >
                   {topicLabel}
                 </button>
@@ -369,11 +422,23 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className={`chip ${skillFilter === "all" ? "chip--selected" : ""}`}
-              onClick={() => setSkillFilter("all")}
+              className={`chip ${skillFilter === "all" && !onlyPersonalAi ? "chip--selected" : ""}`}
+              onClick={() => {
+                setSkillFilter("all");
+                setOnlyPersonalAi(false);
+              }}
             >
               全部技能
             </button>
+            {personalAiCount > 0 && (
+              <button
+                type="button"
+                className={`chip ${onlyPersonalAi ? "chip--selected" : ""}`}
+                onClick={() => setOnlyPersonalAi((prev) => !prev)}
+              >
+                ✨ 我的 AI 題目（{personalAiCount}）
+              </button>
+            )}
             {DBQ_SKILLS.map((sk) => (
               <button
                 key={sk}

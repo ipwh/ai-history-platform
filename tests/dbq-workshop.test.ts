@@ -624,4 +624,60 @@ describe("DBQ 資料回應題工作坊", () => {
     expect(fbQ2?.score).toBe(0);
     expect(fbQ2?.gaps.join(" ")).toContain("系統指令");
   });
+
+  it("DBQ 個人 AI 題目優先置頂排序，且容錯正規化非標準資料標籤（Source A／A）", async () => {
+    ensureStarterDbqPrompts();
+    const norm = normalizeGeneratedDbqPayload(
+      {
+        title: "非標準資料標籤測試",
+        sources: [
+          {
+            label: "Source A",
+            title: "資料標題一",
+            provenance: "校本整理",
+            sourceType: "text",
+            content: "第一次世界大戰前歐洲列強擴軍。",
+          },
+          {
+            label: "B",
+            title: "資料標題二",
+            provenance: "校本整理",
+            sourceType: "text",
+            content: "英德展開無畏艦海軍競賽。",
+          },
+        ],
+        subQuestions: [
+          {
+            label: "(a)",
+            question: "根據資料 A 及資料 B，指出當時歐洲局勢特徵。",
+            marks: 2,
+            skillHint: "對照兩則資料",
+            markingPoints: ["擴軍", "海軍競賽"],
+          },
+          {
+            label: "(b)",
+            question: "結合所學說明軍備競賽的影響。",
+            marks: 4,
+            skillHint: "結合史實",
+            markingPoints: ["加劇列強猜忌"],
+          },
+        ],
+      },
+      { stage: "junior", skillType: "compare-sources" },
+    ) as { sources: { label: string }[] };
+    expect(norm.sources.map((s) => s.label)).toEqual(["資料 A", "資料 B"]);
+
+    const generated = await generateDbqPromptDraft({
+      stage: "junior",
+      topicId: "topic-9",
+      skillType: "clue-inference",
+      customFocus: "薩拉熱窩事件",
+      actorEmail: "student:learner-sort-test",
+      status: "published",
+      enforceDistributableMaterialsOnly: true,
+    });
+    const list = listPublishedDbqPromptsForStudent("learner-sort-test", "junior");
+    expect(list[0]?.id).toBe(generated.prompt.id);
+    expect(list[0]?.isPersonalAi).toBe(true);
+  });
 });

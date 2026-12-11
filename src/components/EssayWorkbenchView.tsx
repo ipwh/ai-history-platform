@@ -24,8 +24,11 @@ import {
   type EssayStage,
   type EssaySubmission,
 } from "@/lib/essay-types";
+import { ALL_CURRICULUM_TOPICS } from "@/server/seed/curriculum";
 import { EssayRubricPanel } from "@/components/EssayRubricPanel";
 import { ErrorNotice, Loading, Notice } from "@/components/ui";
+
+const ALL_TOPIC_MAP = new Map(ALL_CURRICULUM_TOPICS.map((t) => [t.id, t.title]));
 
 interface PromptDetailPayload {
   staffPreview: boolean;
@@ -131,7 +134,7 @@ export function EssayWorkbenchView({
       }
       setAttemptsByStage(map);
 
-      // 預設打開最近編輯且在目前模式容許的階段（中三銜接只開 unpack / paragraph）
+      // 預設打開最近編輯且在目前模式容許的階段（初中自學只開 unpack / paragraph）
       const latest = payload.attempts.find((att) => isStageAllowedInMode(att.stage, essayMode));
       const initialStage: EssayStage = latest?.stage ?? "unpack";
       setActiveStage(initialStage);
@@ -388,7 +391,16 @@ export function EssayWorkbenchView({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="badge">論述自學 (Beta)</span>
+          <span className="badge">
+            {prompt.stage === "junior" || essayMode === "s3-bridge"
+              ? "初中論述自學 (Beta)"
+              : "論述自學 (Beta)"}
+          </span>
+          {prompt.topicIds.map((topicId) => (
+            <span key={topicId} className="badge">
+              {ALL_TOPIC_MAP.get(topicId) ?? topicId}
+            </span>
+          ))}
           <span className="badge badge-accent">{ESSAY_TYPE_LABELS[prompt.essayType]}</span>
           {prompt.timeSpan ? <span className="badge">指定時期：{prompt.timeSpan}</span> : null}
           {staffPreview ? <span className="badge badge-warning">教職員測試模式</span> : null}
@@ -444,7 +456,11 @@ export function EssayWorkbenchView({
               </div>
 
               <div className="p-3 rounded-lg border space-y-1.5" style={{ borderColor: "var(--border)" }}>
-                <p className="font-semibold">⚖️ DSE Level 5 比較準則錦囊</p>
+                <p className="font-semibold">
+                  {prompt.stage === "junior" || essayMode === "s3-bridge"
+                    ? "⚖️ 論述比較準則錦囊"
+                    : "⚖️ DSE Level 5 比較準則錦囊"}
+                </p>
                 <ul className="space-y-1.5">
                   {ESSAY_COMPARISON_TOOLKIT.map((item) => (
                     <li key={item.id}>
@@ -465,7 +481,7 @@ export function EssayWorkbenchView({
 
       {essayMode === "s3-bridge" ? (
         <Notice tone="info">
-          🌱 <strong>中三論述銜接模式 (Beta)</strong>：開放「審題」與「單段 PEEL」兩階練習（不設等級評定）。
+          🌱 <strong>初中論述自學模式（中一至中三・Beta）</strong>：開放「審題」與「單段 PEEL」兩階練習（不設等級評定）。
         </Notice>
       ) : null}
 

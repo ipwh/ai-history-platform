@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import {
   essayBlueprintSchema,
+  essayPromptStageSchema,
   essayPromptStatusSchema,
   essayStudentHintsSchema,
   essayThemeScopeSchema,
@@ -21,6 +22,7 @@ export const runtime = "nodejs";
 const createPromptSchema = z.object({
   title: z.string().trim().min(4, "標題至少 4 字").max(100),
   promptText: z.string().trim().min(12, "題幹至少 12 字").max(800),
+  stage: essayPromptStageSchema.default("senior"),
   curriculumTheme: essayThemeScopeSchema,
   topicIds: z.array(z.string().trim().min(1)).min(1),
   sectionIds: z.array(z.string().trim().min(1)).default([]),
@@ -62,8 +64,13 @@ export async function GET(request: Request) {
     const rawStatus = url.searchParams.get("status");
     const parsedStatus =
       rawStatus && rawStatus !== "all" ? essayPromptStatusSchema.safeParse(rawStatus) : null;
+    const rawStage = url.searchParams.get("stage");
+    const parsedStage =
+      rawStage && rawStage !== "all" ? essayPromptStageSchema.safeParse(rawStage) : null;
     const prompts = listEssayPromptsForTeacher(
       parsedStatus?.success ? parsedStatus.data : "all",
+      false,
+      parsedStage?.success ? parsedStage.data : "all",
     );
     return jsonOk({ prompts });
   });

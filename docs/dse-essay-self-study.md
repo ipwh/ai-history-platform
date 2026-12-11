@@ -1,7 +1,7 @@
-# 高中 DSE 歷史科卷二論述題自學功能 (Beta)（設計與運作文件）
+# 歷史科論述題自學功能 (Beta)（設計與運作文件）
 
-**版本**：2026-12-11（Migration `0036-dse-essay-self-study` ＋ 2026-12-11 擴充 36 題庫／學生端個人 AI 出題／語意公平批改校準／中三論述銜接模式）
-**適用對象**：名冊內中四至中六（4／5／6 年級）中文組學生及教師／管理員使用完整四階段（`full`）；中三（3 年級）學生進入「論述銜接 (Beta)」模式（`s3-bridge`，僅開放階段一審題拆解與階段三單段 PEEL 精練）；中一至中二學生及未列入名冊者不可進入且回傳 `403`／`401`。
+**版本**：2026-12-11（Migration `0036-dse-essay-self-study` ＋ Migration `0038-essay-stage-support` ＋ 52 題雙軌示範題庫〔高中 36 題 ＋ 初中 16 題〕／學生端個人 AI 出題／語意公平批改校準／中一至中三初中論述自學開放）
+**適用對象**：名冊內中四至中六（4／5／6 年級）中文組學生及教師／管理員使用完整四階段（`full`，高中課題 `hs-topic-1`–`hs-topic-5`）；所有已完成名冊核對的中一至中三（1／2／3 年級）學生使用「初中論述自學 (Beta)」模式（內部模式代號 `s3-bridge`，開放階段一審題拆解與階段三單段 PEEL 精練，並嚴格限定使用初中課題 `topic-1`–`topic-12`）；未列入名冊或名單以外高中班別者不可進入且回傳 `403`／`401`。
 **功能狀態**：全站（導覽列、頁面標題、工作台、學習記錄、學伴返回連結及教師管理介面）統一標示為 **`(Beta)`**。
 
 ---
@@ -22,13 +22,14 @@
 
 ## 二、課程範圍與開放規則
 
-- **涵蓋課題**：全面涵蓋校本高中 5 個課題（主題甲 `hs-topic-1` 香港、`hs-topic-2` 中國、`hs-topic-3` 日本；主題乙 `hs-topic-4` 主要衝突與和平、`hs-topic-5` 協作與繁榮，另支援跨課題比較題）。
-- **明確排除的校本不設範圍**：`0 引言`、`3.2 東南亞的現代化與蛻變`、`4.3.2 其他主要衝突及爭取和平的努力`（由 [essay-similarity.ts](../src/server/services/essay-similarity.ts) 自動偵測並警示）。
+- **高中課程範圍**：全面涵蓋校本高中 5 個課題（主題甲 `hs-topic-1` 香港、`hs-topic-2` 中國、`hs-topic-3` 日本；主題乙 `hs-topic-4` 主要衝突與和平、`hs-topic-5` 協作與繁榮，另支援跨課題比較題）。
+- **初中課程範圍**：全面涵蓋校本初中中一至中三全部 12 個課題（中一 `topic-1`–`topic-4`、中二 `topic-5`–`topic-8`、中三 `topic-9`–`topic-12`），依 `essay_prompts.stage`（`'junior' | 'senior'`）與高中題庫嚴格隔離。
+- **明確排除的校本不設範圍（高中）**：`0 引言`、`3.2 東南亞的現代化與蛻變`、`4.3.2 其他主要衝突及爭取和平的努力`（由 [essay-similarity.ts](../src/server/services/essay-similarity.ts) 自動偵測並警示）。
 - **權限與分流模式（[essay-access.ts](../src/lib/essay-access.ts)）**：
-  - `full` 模式：預設開放予名冊內全部中四至中六（班別開頭為 `4`、`5`、`6`）學生，以及教師／管理員測試預覽；
-  - `ESSAY_ALLOWED_CLASSES` 環境變數（逗號分隔，如 `4A,5A,6A`）：設定後只開放予指定高中班別；
-  - `s3-bridge` 模式：為中三（班別開頭為 `3`）已核對學生提供論述銜接體驗，[ESSAY_BRIDGE_STAGES](../src/lib/essay-access.ts) 嚴格限制僅可使用 `unpack`（階段一：審題拆問）與 `paragraph`（階段三：單段 PEEL 精練），伺服器端 `POST /api/essay/attempts` 與 `PATCH /api/essay/attempts/[attemptId]` 若收到 `outline` 或 `full` 會回傳 `403`；
-  - 中一至中二或未登入者在 `/essay` 會顯示分級指引並拒絕存取，在 `/api/essay/*` 收到 `403`／`401`。
+  - `full` 模式：預設開放予名冊內全部中四至中六（班別開頭為 `4`、`5`、`6`）學生，以及教師／管理員測試預覽（教職員及未啟用登入之示範模式可切換檢視高中／初中兩階段）；
+  - `ESSAY_ALLOWED_CLASSES` 環境變數（逗號分隔，如 `4A,5A,6A`）：設定後只針對高中學生限制開放予指定班別（不影響中一至中三初中自學開放）；
+  - `s3-bridge` 模式（初中論述自學）：為**所有已完成名冊核對的中一至中三（班別開頭為 `1`、`2`、`3`）學生**開放初中論述自學體驗，[ESSAY_BRIDGE_STAGES](../src/lib/essay-access.ts) 嚴格限制僅可使用 `unpack`（階段一：審題拆問）與 `paragraph`（階段三：單段 PEEL 精練），學生端只讀取／生成 `stage = "junior"` 的初中課題題目（預設依學生年級預選中一／中二／中三篩選，並可跨看全 12 個初中課題），存取高中題或試圖提交 `outline`／`full` 會回傳 `403`，回饋亦明確使用 `ESSAY_JUNIOR_FEEDBACK_DISCLAIMER` 且不估算 DSE 等級；
+  - 未核對名冊、匿名未登入者或名單以外高中班別在 `/essay` 會顯示指引並拒絕存取，在 `/api/essay/*` 收到 `403`／`401`。
 
 ---
 
@@ -82,8 +83,8 @@
 ## 五、教師管理流程（`/teacher/essays`）
 
 1. **歷屆參考題庫（教師專用）**：支援批次貼上文字或上載 DOCX／文字型 PDF（自動偵測掃描版 PDF 並提示），寫入 `essay_reference_samples`，永不外流學生端。
-2. **AI 原創論述題生成（教師草稿＋學生端個人即時出題）**：結合校本高中筆記，自動生成原創題目、學生破題提示與伺服器端評量藍圖；教師生成一律存為 `draft` 狀態並檢查公開試參考相似度；學生端可透過 `POST /api/essay/generate` 即時生成個人化練習題（`created_by = 'student:<learnerId>'`），只讀取已開放教材且與其他學生及教師題庫列表隔離（`listEssayPromptsForTeacher` 預設過濾 `student:%`），生成前先驗證課題、校本範圍與防提示注入，並以 `sanitizeGeneratedEssayDraftPayload` 對齊各題型藍圖旗標。
-3. **審核發布與版本控制**：教師可編輯題幹／時限／藍圖，並作出「核准發布（`approved`）」「退回草稿（`returned`）」「停用（`disabled`）」裁決，寫入 `essay_prompt_reviews` 稽核紀錄。內建 **36 題**覆蓋全 5 個高中課題（全部 23 個分節）、跨課題及跨主題比較、並對齊全部六大 DSE 卷二題型的原創校本示範題（[essay-starter-prompts.ts](../src/server/seed/essay-starter-prompts.ts)）；`ensureStarterEssayPrompts()`（[essays.ts](../src/server/repositories/essays.ts)）以 `INSERT OR IGNORE` 冪等補齊既有資料庫中的新增題目。
+2. **AI 原創論述題生成（教師草稿＋學生端個人即時出題，支援高中／初中雙軌）**：結合校本高中筆記或初中課程筆記（依 `stage: 'junior' | 'senior'` 嚴格驗證課題與 `sectionIds`），自動生成原創題目、學生破題提示與伺服器端評量藍圖；教師生成一律存為 `draft` 狀態並檢查公開試參考相似度；學生端可透過 `POST /api/essay/generate` 即時生成個人化練習題（`created_by = 'student:<learnerId>'`），只讀取已開放教材且與其他學生及教師題庫列表隔離（`listEssayPromptsForTeacher` 預設過濾 `student:%`），生成前先驗證階段／課題、校本範圍與防提示注入後始扣配額，並以 `sanitizeGeneratedEssayDraftPayload` 對齊各題型藍圖旗標。
+3. **審核發布與版本控制**：教師可在 `/teacher/essays` 依課程階段（全部／高中／初中）篩選與管理題目，編輯題幹／時限／藍圖，並作出「核准發布（`approved`）」「退回草稿（`returned`）」「停用（`disabled`）」裁決，寫入 `essay_prompt_reviews` 稽核紀錄。內建 **52 題**原創校本示範題（**高中 36 題**覆蓋全 5 個高中課題 23 個分節、跨課題及六大 DSE 卷二題型 ＋ **初中 16 題**覆蓋全 12 個初中課題：`topic-1`–`topic-4` 各 1 題、`topic-5`–`topic-8` 各 1 題、`topic-9`–`topic-12` 各 2 題）（[essay-starter-prompts.ts](../src/server/seed/essay-starter-prompts.ts)）；`ensureStarterEssayPrompts()`（[essays.ts](../src/server/repositories/essays.ts)）以 `INSERT OR IGNORE` 冪等補齊既有資料庫中的新增題目與 `stage` 欄位（Migration `0038-essay-stage-support`）。
 4. **匿名趨勢分析與抽樣批註**：檢視各題練習人次、階段分佈與常見弱點，並可為個別學生提交加上教師批註（`POST /api/teacher/essays/submissions/[submissionId]/note`），該批註會同步顯示於學生工作台及匯出 PDF。
 
 ---
@@ -91,12 +92,12 @@
 ## 六、相關環境變數與驗證指令
 
 ### 環境變數（見 `.env.example`）
-- `ESSAY_ALLOWED_CLASSES`：限制可使用 DSE 論述自學的班別（逗號分隔，如 `4A,5A,6A`）；留空則預設開放名冊內全部中四至中六學生。
-- `AI_ESSAY_FEEDBACK_PER_LEARNER`：每位高中學習者在時間窗內最多可觸發的論述回饋次數（預設 `12`）。
-- `AI_ESSAY_FEEDBACK_GLOBAL`：全校高中使用者在時間窗內合計上限（預設 `240`）。
+- `ESSAY_ALLOWED_CLASSES`：限制可使用完整高中 DSE 論述自學的班別（逗號分隔，如 `4A,5A,6A`）；留空則預設開放名冊內全部中四至中六學生（中一至中三已核對學生則自動開放初中論述自學模式）。
+- `AI_ESSAY_FEEDBACK_PER_LEARNER`：每位學習者在時間窗內最多可觸發的論述回饋次數（預設 `12`）。
+- `AI_ESSAY_FEEDBACK_GLOBAL`：全校使用者在時間窗內合計上限（預設 `240`）。
 
 ### 測試與校準指令
-- `npx vitest run tests/essay-self-study.test.ts`：驗證端對端流程、初中 403 隔離、不洩露 `blueprint` 與 `essay_reference_samples`、以及零改動客觀題資料表。
-- `npx vitest run tests/essay-s3-bridge.test.ts tests/student-tutor-essay-simulation.test.ts`：驗證中三論述銜接模式權限隔離、30 題題庫冪等補齊、無誤觸排除範圍、批改準則完整性及模擬學生作答缺口回歸。
+- `npx vitest run tests/essay-self-study.test.ts`：驗證端對端流程、權限邊界、不洩露 `blueprint` 與 `essay_reference_samples`、以及零改動客觀題資料表。
+- `npx vitest run tests/essay-s3-bridge.test.ts tests/student-tutor-essay-simulation.test.ts`：驗證中一至中三初中論述自學模式權限與階段隔離、52 題題庫（36 高中 + 16 初中）冪等補齊、無誤觸排除範圍、批改準則完整性及模擬學生作答缺口回歸。
 - `npm run essay:eval`：執行 8 題 2026-DSE 校準評估（[scripts/essay-golden-eval.ts](../scripts/essay-golden-eval.ts)），確認短文不估算、單方無比較封頂、分水嶺無延續封頂、開放式事件題不誤殺、超時限年份與重名譯名偵測、以及提示注入防禦全部通過。
 - `npm run tutor:simulate-dse`：以 16 條模擬高中 DSE 學生提問（含粵語、評價判斷、方法論查詢、查史實與防代寫對照）驗證學伴檢索、深度判定與可答性零缺口（[scripts/simulate-dse-tutor-gaps.ts](../scripts/simulate-dse-tutor-gaps.ts)）。

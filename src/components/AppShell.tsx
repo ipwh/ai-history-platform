@@ -103,7 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const showEssayNav =
     auth?.essayAllowed === true || auth?.essayMode === "s3-bridge" || demoMode;
-  const essayLabel = auth?.essayMode === "s3-bridge" ? "論述銜接 (Beta)" : "論述自學 (Beta)";
+  const essayLabel = auth?.essayMode === "s3-bridge" ? "初中論述 (Beta)" : "論述自學 (Beta)";
 
   const studentNavItems: NavItem[] = [
     {
@@ -115,7 +115,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     },
     { href: "/dbq", label: "資料題", exact: false, icon: "📜", short: "資料題" },
     { href: "/review", label: "重溫", exact: false, icon: "🔁", short: "重溫" },
-    // 高中 DSE 論述題自學：向中四至中六中文組、中三論述銜接學生及教職員顯示
+    // 歷史論述自學：向中一至中三（初中論述自學）、中四至中六中文組及教職員顯示
     ...(showEssayNav
       ? [{ href: "/essay", label: essayLabel, exact: false, icon: "✍️", short: "論述" }]
       : []),

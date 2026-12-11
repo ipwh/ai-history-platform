@@ -392,7 +392,6 @@ export function HomeView() {
         ) : null}
 
         {activeStage === "junior" &&
-        activeLevel === 3 &&
         (auth?.essayMode === "s3-bridge" ||
           auth?.essayAllowed === true ||
           auth?.enabled === false) ? (
@@ -405,15 +404,18 @@ export function HomeView() {
           >
             <div className="space-y-1">
               <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                中三銜接專區 · 審題 ＋ PEEL 單段
+                初中論述自學（中一至中三） · 審題 ＋ PEEL 單段
               </p>
-              <p className="font-bold text-base">🌱 中三論述銜接工作坊 (Beta)</p>
+              <p className="font-bold text-base">🌱 初中論述自學工作坊 (Beta)</p>
               <p className="text-xs text-gray-700">
-                專練審題拆解與單段 PEEL 論證，順利過渡高中論述。
+                以中一至中三初中課題專練審題拆解與單段 PEEL 論證，及早打好歷史論述基礎。
               </p>
             </div>
-            <Link href="/essay" className="btn btn-primary text-sm shrink-0">
-              進入論述銜接 (Beta) →
+            <Link
+              href={`/essay?stage=junior&band=s${activeLevel}`}
+              className="btn btn-primary text-sm shrink-0"
+            >
+              進入初中論述自學 (Beta) →
             </Link>
           </div>
         ) : null}

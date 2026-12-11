@@ -114,9 +114,11 @@ describe("學生實境模擬：AI 歷史學伴與論述自學 (Beta) 缺口驗�
   });
 
   it("論述模擬：36 題 HKDSE 題庫自動補齊至既有資料庫、防空論綱膨脹、跨世紀超時限偵測與批改準則", async () => {
-    // 1. 模擬既有資料庫已存在部分論述題時，仍會補入全部 36 題且涵蓋全 5 高中課題與 6 大題型、零排除範圍誤觸
-    expect(STARTER_ESSAY_PROMPTS).toHaveLength(36);
-    expect(new Set(STARTER_ESSAY_PROMPTS.map((p) => p.id)).size).toBe(36);
+    // 1. 模擬既有資料庫已存在部分論述題時，仍會補入全部 52 題（36 高中 + 16 初中）且涵蓋全 5 高中課題與 6 大題型、零排除範圍誤觸
+    expect(STARTER_ESSAY_PROMPTS).toHaveLength(52);
+    expect(STARTER_ESSAY_PROMPTS.filter((p) => (p.stage ?? "senior") === "senior")).toHaveLength(36);
+    expect(STARTER_ESSAY_PROMPTS.filter((p) => p.stage === "junior")).toHaveLength(16);
+    expect(new Set(STARTER_ESSAY_PROMPTS.map((p) => p.id)).size).toBe(52);
     const coveredTopics = new Set(STARTER_ESSAY_PROMPTS.flatMap((p) => p.topicIds));
     for (const tid of ["hs-topic-1", "hs-topic-2", "hs-topic-3", "hs-topic-4", "hs-topic-5"]) {
       expect(coveredTopics.has(tid)).toBe(true);
@@ -142,9 +144,9 @@ describe("學生實境模擬：AI 歷史學伴與論述自學 (Beta) 缺口驗�
     ).run();
 
     const added = ensureStarterEssayPrompts();
-    expect(added).toBe(36);
+    expect(added).toBe(52);
     const published = listPublishedEssayPromptsForStudent();
-    expect(published.length).toBeGreaterThanOrEqual(37);
+    expect(published.length).toBeGreaterThanOrEqual(53);
     expect(HKDSE_ESSAY_RUBRIC_CRITERIA).toHaveLength(5);
     for (const row of HKDSE_ESSAY_RUBRIC_CRITERIA) {
       expect(row.upgradeTip).toBeTruthy();

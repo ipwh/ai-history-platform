@@ -1361,7 +1361,7 @@ export const authStatusSchema = z.object({
   user: sessionUserSchema.nullable().default(null),
   /** 目前使用者是否可使用高中 DSE 論述題自學功能（中四至中六中文組及教職員） */
   essayAllowed: z.boolean().default(false),
-  /** 論述自學存取模式：full（中四至中六／教職員）、s3-bridge（中三論述銜接）、denied */
+  /** 論述自學存取模式：full（中四至中六／教職員）、s3-bridge（初中中一至中三論述自學模式）、denied */
   essayMode: z.enum(["full", "s3-bridge", "denied"]).optional().default("denied"),
 });
 export type AuthStatus = z.infer<typeof authStatusSchema>;

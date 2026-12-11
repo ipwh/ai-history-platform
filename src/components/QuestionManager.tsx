@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "@/lib/api-client";
@@ -593,7 +594,20 @@ export function QuestionManager({
       ) : null}
 
       <section className="card flex flex-col gap-3" ref={generateSectionRef}>
-        <h2 className="font-semibold">生成題目預覽</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">生成題目預覽</h2>
+          <p className="text-xs text-gray-600">
+            如需使用 AI 生成資料回應題（DBQ）或論述題，請前往{" "}
+            <Link href="/teacher/dbq" className="underline font-semibold">
+              資料題管理
+            </Link>{" "}
+            或{" "}
+            <Link href="/teacher/essays" className="underline font-semibold">
+              論述管理
+            </Link>
+            。
+          </p>
+        </div>
         <div className="grid gap-3 md:grid-cols-2">
           <label className="text-sm">
             課題

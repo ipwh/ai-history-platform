@@ -27,6 +27,7 @@ import {
   type EssayPromptOrigin,
   type EssayPromptPublic,
   type EssayPromptReview,
+  type EssayPromptStage,
   type EssayPromptStatus,
   type EssayPromptTeacher,
   type EssayReferenceSample,
@@ -59,10 +60,10 @@ export function ensureStarterEssayPrompts(): number {
   const now = nowIso();
   const insertPrompt = db.prepare(
     `INSERT OR IGNORE INTO essay_prompts
-      (id, title, prompt_text, language, curriculum_theme, topic_ids_json, section_ids_json,
+      (id, title, prompt_text, language, stage, curriculum_theme, topic_ids_json, section_ids_json,
        essay_type, time_span, student_hints_json, blueprint_json, reference_sample_ids_json,
        similarity_warning, max_similarity_score, origin, status, revision, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, 'zh', ?, ?, ?, ?, ?, ?, ?, '[]', 0, 0, ?, 'published', 1, ?, ?, ?)`,
+     VALUES (?, ?, ?, 'zh', ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, 0, ?, 'published', 1, ?, ?, ?)`,
   );
 
   let inserted = 0;
@@ -71,6 +72,7 @@ export function ensureStarterEssayPrompts(): number {
       seed.id,
       seed.title,
       seed.promptText,
+      seed.stage ?? "senior",
       seed.curriculumTheme,
       JSON.stringify(seed.topicIds),
       JSON.stringify(seed.sectionIds),
@@ -189,6 +191,7 @@ interface PromptRow {
   title: string;
   prompt_text: string;
   language: string;
+  stage?: string;
   curriculum_theme: string;
   topic_ids_json: string;
   section_ids_json: string;
@@ -221,6 +224,7 @@ function mapPromptPublic(row: PromptRow): EssayPromptPublic {
     title: row.title,
     promptText: row.prompt_text,
     language: "zh",
+    stage: row.stage === "junior" ? "junior" : "senior",
     curriculumTheme: row.curriculum_theme,
     topicIds: parseJson<string[]>(row.topic_ids_json, []),
     sectionIds: parseJson<string[]>(row.section_ids_json, []),
@@ -253,51 +257,86 @@ function mapPromptTeacher(
   });
 }
 
-export function listPublishedEssayPromptsForStudent(learnerId?: string): EssayPromptPublic[] {
+function parseTopicOrderNum(topicId: string | undefined): number {
+  if (!topicId) return 999;
+  const match = /(\d+)$/.exec(topicId);
+  return match ? Number(match[1]) : 999;
+}
+
+export function listPublishedEssayPromptsForStudent(
+  learnerId?: string,
+  stage?: EssayPromptStage,
+): EssayPromptPublic[] {
   ensureStarterEssayPrompts();
+  const stageClause = stage ? " AND stage = ?" : "";
+  const params: string[] = [];
+  if (learnerId) params.push(`student:${learnerId}`);
+  if (stage) params.push(stage);
+
   const rows = (
     learnerId
       ? getDb()
           .prepare(
             `SELECT * FROM essay_prompts
              WHERE status = 'published'
-               AND (created_by IS NULL OR created_by NOT LIKE 'student:%' OR created_by = ?)
+               AND (created_by IS NULL OR created_by NOT LIKE 'student:%' OR created_by = ?)${stageClause}
              ORDER BY curriculum_theme ASC, updated_at DESC`,
           )
-          .all(`student:${learnerId}`)
+          .all(...params)
       : getDb()
           .prepare(
             `SELECT * FROM essay_prompts
              WHERE status = 'published'
-               AND (created_by IS NULL OR created_by NOT LIKE 'student:%')
+               AND (created_by IS NULL OR created_by NOT LIKE 'student:%')${stageClause}
              ORDER BY curriculum_theme ASC, updated_at DESC`,
           )
-          .all()
+          .all(...params)
   ) as unknown as PromptRow[];
-  return rows.map(mapPromptPublic);
+
+  return rows.map(mapPromptPublic).sort((a, b) => {
+    const aPersonal = Boolean(a.isPersonalAi);
+    const bPersonal = Boolean(b.isPersonalAi);
+    if (aPersonal !== bPersonal) return aPersonal ? -1 : 1;
+    if (aPersonal && bPersonal) {
+      return b.updatedAt.localeCompare(a.updatedAt);
+    }
+    if (a.stage !== b.stage) return a.stage === "senior" ? -1 : 1;
+    if (a.stage === "junior") {
+      // 依初中課程自然順序排列（課題 1 → 課題 12），再以題目 ID 穩定排序
+      const numDiff = parseTopicOrderNum(a.topicIds[0]) - parseTopicOrderNum(b.topicIds[0]);
+      if (numDiff !== 0) return numDiff;
+      return a.id.localeCompare(b.id);
+    }
+    return 0;
+  });
 }
 
 export function getPublishedEssayPromptForStudent(
   promptId: string,
   learnerId?: string,
+  stage?: EssayPromptStage,
 ): EssayPromptPublic | null {
   ensureStarterEssayPrompts();
+  const stageClause = stage ? " AND stage = ?" : "";
+  const params: string[] = [promptId];
+  if (learnerId) params.push(`student:${learnerId}`);
+  if (stage) params.push(stage);
   const row = (
     learnerId
       ? getDb()
           .prepare(
             `SELECT * FROM essay_prompts
              WHERE id = ? AND status = 'published'
-               AND (created_by IS NULL OR created_by NOT LIKE 'student:%' OR created_by = ?)`,
+               AND (created_by IS NULL OR created_by NOT LIKE 'student:%' OR created_by = ?)${stageClause}`,
           )
-          .get(promptId, `student:${learnerId}`)
+          .get(...params)
       : getDb()
           .prepare(
             `SELECT * FROM essay_prompts
              WHERE id = ? AND status = 'published'
-               AND (created_by IS NULL OR created_by NOT LIKE 'student:%')`,
+               AND (created_by IS NULL OR created_by NOT LIKE 'student:%')${stageClause}`,
           )
-          .get(promptId)
+          .get(...params)
   ) as unknown as PromptRow | undefined;
   return row ? mapPromptPublic(row) : null;
 }
@@ -323,29 +362,27 @@ export function getEssayPromptInternal(promptId: string): EssayPromptTeacher | n
 export function listEssayPromptsForTeacher(
   status?: EssayPromptStatus | "all",
   includeStudentPersonal = false,
+  stage?: EssayPromptStage | "all",
 ): EssayPromptTeacher[] {
   ensureStarterEssayPrompts();
   const db = getDb();
-  const personalClause = includeStudentPersonal
-    ? ""
-    : "COALESCE(created_by, '') NOT LIKE 'student:%'";
-  const rows = (
-    status && status !== "all"
-      ? db
-          .prepare(
-            `SELECT * FROM essay_prompts WHERE status = ?${
-              personalClause ? ` AND ${personalClause}` : ""
-            } ORDER BY updated_at DESC`,
-          )
-          .all(status)
-      : db
-          .prepare(
-            `SELECT * FROM essay_prompts${
-              personalClause ? ` WHERE ${personalClause}` : ""
-            } ORDER BY updated_at DESC`,
-          )
-          .all()
-  ) as unknown as PromptRow[];
+  const conditions: string[] = [];
+  const params: string[] = [];
+  if (!includeStudentPersonal) {
+    conditions.push("COALESCE(created_by, '') NOT LIKE 'student:%'");
+  }
+  if (status && status !== "all") {
+    conditions.push("status = ?");
+    params.push(status);
+  }
+  if (stage && stage !== "all") {
+    conditions.push("stage = ?");
+    params.push(stage);
+  }
+  const whereClause = conditions.length > 0 ? ` WHERE ${conditions.join(" AND ")}` : "";
+  const rows = db
+    .prepare(`SELECT * FROM essay_prompts${whereClause} ORDER BY updated_at DESC`)
+    .all(...params) as unknown as PromptRow[];
 
   const reviewRows = db
     .prepare(
@@ -366,6 +403,7 @@ export function listEssayPromptsForTeacher(
 export interface CreateEssayPromptInput {
   title: string;
   promptText: string;
+  stage?: EssayPromptStage;
   curriculumTheme: EssayThemeScope;
   topicIds: string[];
   sectionIds: string[];
@@ -384,18 +422,20 @@ export interface CreateEssayPromptInput {
 export function createEssayPrompt(input: CreateEssayPromptInput): EssayPromptTeacher {
   const id = newId("essay");
   const now = nowIso();
+  const stage: EssayPromptStage = input.stage ?? "senior";
   getDb()
     .prepare(
       `INSERT INTO essay_prompts
-        (id, title, prompt_text, language, curriculum_theme, topic_ids_json, section_ids_json,
+        (id, title, prompt_text, language, stage, curriculum_theme, topic_ids_json, section_ids_json,
          essay_type, time_span, student_hints_json, blueprint_json, reference_sample_ids_json,
          similarity_warning, max_similarity_score, origin, status, revision, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, 'zh', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+       VALUES (?, ?, ?, 'zh', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
     )
     .run(
       id,
       input.title.trim(),
       input.promptText.trim(),
+      stage,
       input.curriculumTheme,
       JSON.stringify(input.topicIds),
       JSON.stringify(input.sectionIds),
@@ -418,6 +458,7 @@ export function createEssayPrompt(input: CreateEssayPromptInput): EssayPromptTea
 export interface UpdateEssayPromptInput {
   title?: string;
   promptText?: string;
+  stage?: EssayPromptStage;
   curriculumTheme?: EssayThemeScope;
   topicIds?: string[];
   sectionIds?: string[];
@@ -451,7 +492,7 @@ export function updateEssayPrompt(
   getDb()
     .prepare(
       `UPDATE essay_prompts
-       SET title = ?, prompt_text = ?, curriculum_theme = ?, topic_ids_json = ?, section_ids_json = ?,
+       SET title = ?, prompt_text = ?, stage = ?, curriculum_theme = ?, topic_ids_json = ?, section_ids_json = ?,
            essay_type = ?, time_span = ?, student_hints_json = ?, blueprint_json = ?,
            similarity_warning = ?, max_similarity_score = ?, status = ?, revision = ?, updated_at = ?
        WHERE id = ?`,
@@ -459,6 +500,7 @@ export function updateEssayPrompt(
     .run(
       nextTitle,
       nextPromptText,
+      patch.stage ?? current.stage,
       patch.curriculumTheme ?? current.curriculumTheme,
       JSON.stringify(patch.topicIds ?? current.topicIds),
       JSON.stringify(patch.sectionIds ?? current.sectionIds),
@@ -806,7 +848,7 @@ export function listStudentEssayRecords(learnerId: string): StudentEssayRecordIt
   ensureStarterEssayPrompts();
   const rows = getDb()
     .prepare(
-      `SELECT a.*, p.title AS prompt_title, p.prompt_text, p.essay_type, p.curriculum_theme, p.time_span
+      `SELECT a.*, p.title AS prompt_title, p.prompt_text, p.essay_type, p.stage AS prompt_stage, p.curriculum_theme, p.time_span
        FROM essay_attempts a
        INNER JOIN essay_prompts p ON p.id = a.prompt_id
        WHERE a.learner_id = ?
@@ -816,6 +858,7 @@ export function listStudentEssayRecords(learnerId: string): StudentEssayRecordIt
     prompt_title: string;
     prompt_text: string;
     essay_type: EssayType;
+    prompt_stage?: string;
     curriculum_theme: EssayThemeScope;
     time_span: string;
   })[];
@@ -829,6 +872,7 @@ export function listStudentEssayRecords(learnerId: string): StudentEssayRecordIt
       promptTitle: row.prompt_title,
       promptText: row.prompt_text,
       essayType: row.essay_type,
+      promptStage: row.prompt_stage === "junior" ? "junior" : "senior",
       curriculumTheme: row.curriculum_theme,
       timeSpan: row.time_span,
       stage: row.stage as EssayStage,

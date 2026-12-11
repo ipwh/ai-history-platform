@@ -336,6 +336,12 @@ export function listPublishedDbqPromptsForStudent(
     })
     .sort((a, b) => {
       if (a.stage !== b.stage) return a.stage === "senior" ? -1 : 1;
+      const aPersonal = Boolean(a.isPersonalAi);
+      const bPersonal = Boolean(b.isPersonalAi);
+      if (aPersonal !== bPersonal) return aPersonal ? -1 : 1;
+      if (aPersonal && bPersonal) {
+        return b.createdAt.localeCompare(a.createdAt);
+      }
       const diff = parseTopicOrder(a.topicId) - parseTopicOrder(b.topicId);
       if (diff !== 0) return diff;
       return a.id.localeCompare(b.id);

@@ -141,6 +141,18 @@ function cleanSubQuestionText(question: string): string {
     .trim();
 }
 
+function normalizeSourceLabel(rawLabel: unknown, idx: number): string {
+  const canonical = SOURCE_LABELS[idx] ?? `資料 ${idx + 1}`;
+  if (typeof rawLabel !== "string") return canonical;
+  const trimmed = rawLabel.trim();
+  if (!trimmed) return canonical;
+  const upper = trimmed.replace(/\s+/g, "").toUpperCase();
+  if (/^(?:SOURCE)?A$|^資料(?:A|一|1)$/.test(upper)) return "資料 A";
+  if (/^(?:SOURCE)?B$|^資料(?:B|二|2)$/.test(upper)) return "資料 B";
+  if (/^(?:SOURCE)?C$|^資料(?:C|三|3)$/.test(upper)) return "資料 C";
+  return trimmed;
+}
+
 /**
  * 容錯正規化 LLM 回傳的 DBQ 題組 JSON，補齊欄位標籤、整數分數與型別預設值。
  */
@@ -161,10 +173,7 @@ export function normalizeGeneratedDbqPayload(
       const sourceType = VALID_SOURCE_TYPES.has(stRaw)
         ? (stRaw as DbqSource["sourceType"])
         : "text";
-      const label =
-        typeof src.label === "string" && src.label.trim().length > 0
-          ? src.label.trim()
-          : (SOURCE_LABELS[idx] ?? `資料 ${idx + 1}`);
+      const label = normalizeSourceLabel(src.label, idx);
       const title =
         typeof src.title === "string" && src.title.trim().length > 0
           ? src.title.trim()

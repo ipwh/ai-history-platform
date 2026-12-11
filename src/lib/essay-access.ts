@@ -2,13 +2,16 @@ import { levelFromClassName } from "./student-level";
 import { SENIOR_SECONDARY_LEVEL, type SessionUser } from "./types";
 
 /**
- * 香港 DSE 歷史科論述題（卷二）自學功能的存取狀態。
+ * 歷史科論述題自學功能的存取狀態。
  *
- * 校本規則（2026-12-03 擁有者確認）：
- *   - 對象：中四至中六中文組學生（預設開放予名冊內全部 4/5/6 年級學生，
- *     可透過環境變數 `ESSAY_ALLOWED_CLASSES` 作班別微調）。
- *   - 教師／管理員：放行並標示為測試模式（使用 `teacher:`／`admin:` 獨立紀錄）。
- *   - 初中學生（1/2/3 年級）：隱藏入口且伺服器端回傳 403。
+ * 校本規則：
+ *   - 完整高中 DSE 論述（`full`）：中四至中六中文組學生（預設開放予名冊內全部 4/5/6 年級學生，
+ *     可透過環境變數 `ESSAY_ALLOWED_CLASSES` 作班別微調），及教師／管理員（測試模式）。
+ *   - 初中論述自學（`s3-bridge`，內部沿用既有列舉值以保向後相容）：
+ *     所有已完成名冊核對的中一至中三學生（level 1/2/3），只開放審題拆解（unpack）及
+ *     單段 PEEL 精練（paragraph），並嚴格限定使用初中課題（topic-1 至 topic-12）。
+ *   - 注意：`essayAccessState()` 保持回傳完整高中存取狀態（初中學生回 `"junior-restricted"`），
+ *     實際分流由 `essayModeForUser()` 決定。
  */
 export type EssayAccessState =
   | "allowed"
@@ -57,7 +60,7 @@ export function canAccessEssayFeature(
 
 export type EssayMode = "full" | "s3-bridge" | "denied";
 
-/** 中三論述銜接模式只開放審題拆解（unpack）及單段 PEEL 精練（paragraph） */
+/** 初中論述自學模式（中一至中三）只開放審題拆解（unpack）及單段 PEEL 精練（paragraph） */
 export const ESSAY_BRIDGE_STAGES = ["unpack", "paragraph"] as const;
 
 export function isStageAllowedInMode(stage: string, mode: EssayMode): boolean {
@@ -74,11 +77,12 @@ export function essayModeForUser(
 ): EssayMode {
   const state = essayAccessState(user, allowedClasses);
   if (state === "allowed" || state === "staff-preview") return "full";
+  const level = user?.className ? levelFromClassName(user.className) : null;
   if (
     user !== null &&
     user.role === "student" &&
     user.rosterVerified &&
-    levelFromClassName(user.className) === 3
+    (level === 1 || level === 2 || level === 3)
   ) {
     return "s3-bridge";
   }

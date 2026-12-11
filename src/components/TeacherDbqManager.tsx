@@ -28,8 +28,8 @@ export function TeacherDbqManager() {
   const [stageFilter, setStageFilter] = useState<DbqStage | "all">("all");
   const [shareTarget, setShareTarget] = useState<{ title: string; path: string } | null>(null);
 
-  // AI generation form state
-  const [showAiGen, setShowAiGen] = useState(false);
+  // AI generation form state（預設展開方便教師直接使用 AI 生成 DBQ）
+  const [showAiGen, setShowAiGen] = useState(true);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiStage, setAiStage] = useState<DbqStage>("senior");
   const [aiTopicId, setAiTopicId] = useState("hs-topic-4");
@@ -63,6 +63,10 @@ export function TeacherDbqManager() {
         if (!active) return;
         setPrompts(dbqData.prompts);
         setTopics(topicData.topics);
+        const matching = topicData.topics.filter((t) => t.id.startsWith("hs-topic-"));
+        if (matching.length > 0 && !matching.some((t) => t.id === "hs-topic-4")) {
+          setAiTopicId(matching[0].id);
+        }
         setError(null);
       })
       .catch((err) => {

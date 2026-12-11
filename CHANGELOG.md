@@ -16,6 +16,30 @@
 
 ---
 
+## [未發布] — 2026-12-11（三十七）：強化 DBQ AI 出題介面與排序體驗，全面開放中一至中三初中論述自學（初中課題 1–12）並對齊全站文件
+
+### 新增
+
+- **全面開放所有初中學生（中一至中三）使用論述自學，改用初中課題題庫與雙軌嚴格隔離**：
+  - [essay-access.ts](src/lib/essay-access.ts)、[essay-access.ts](src/server/services/essay-access.ts)：在維持既有 `essayAccessState()` 契約與 `s3-bridge` 內部模式代號向後相容下，`essayModeForUser()` 擴大開放予**所有已完成名冊核對的中一、中二、中三學生（level 1/2/3）**，保留 `ESSAY_BRIDGE_STAGES = ["unpack", "paragraph"]`（審題拆解 ＋ PEEL 單段，不估算 DSE 等級）。
+  - [essay-starter-prompts.ts](src/server/seed/essay-starter-prompts.ts)：新增 **16 條原創初中論述示範題**（中一課題 1–4 各 1 題、中二課題 5–8 各 1 題、中三課題 9–12 各 2 題，全面覆蓋全 12 個初中課題），全庫合計 **52 條**校本示範題（高中 36 條 ＋ 初中 16 條）。
+  - [essay-generator.ts](src/server/services/essay-generator.ts)、[essay-feedback.ts](src/server/services/essay-feedback.ts)、[essays.ts](src/server/repositories/essays.ts) 及 `/api/essay/*`：支援 `stage: 'junior' | 'senior'` 嚴格分流；中一至中三已核對學生僅可檢視、作答與以 AI 生成**初中課題（課題 1 至 12）**論述題，存取高中課題或試圖使用論綱／全文階段回傳 `403`／`400`；`GET /api/essay/prompts` 回傳 `studentLevel`，學生個人 AI 生成題優先置頂、示範題依課題 1→12 順序排列；回饋依據對齊各初中年級筆記並附 `ESSAY_JUNIOR_FEEDBACK_DISCLAIMER`。
+  - [EssayHubView.tsx](src/components/EssayHubView.tsx)、[EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx)、[TeacherEssaysManager.tsx](src/components/TeacherEssaysManager.tsx)、[HomeView.tsx](src/components/HomeView.tsx)、[AppShell.tsx](src/components/AppShell.tsx)、[StudentEssayRecords.tsx](src/components/StudentEssayRecords.tsx) 與 [TeacherDashboard.tsx](src/components/TeacherDashboard.tsx)：向中一至中三首頁分頁全面顯示「🌱 初中論述自學工作坊 (Beta)」入口並帶 `?stage=junior&band=s1|s2|s3` 預選對應年級與 AI 出題課題；教職員預覽與示範模式可切換高中 DSE／初中兩階段；教師端支援按階段篩選與生成初中論述題。
+
+### 變更
+
+- **強化 DBQ AI 生成題目體驗**（[DbqHubView.tsx](src/components/DbqHubView.tsx)、[DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx)、[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx)、[QuestionManager.tsx](src/components/QuestionManager.tsx)、[dbq.ts](src/server/repositories/dbq.ts)、[dbq-generator.ts](src/server/services/dbq-generator.ts)）：
+  - `/dbq` 與 `/teacher/dbq` 預設展開 AI 出題面板、同步課題篩選至 AI 出題下拉選單、新增「✨ 我的 AI 題目」篩選與個人 AI 題目優先置頂排序；
+  - DBQ 作答工作台新增「✨ AI 再出一題同課題 DBQ」快捷按鈕（帶 `?ai=1&stage=...&topic=...` 跳轉）；`/teacher/questions/generate` 新增前往 DBQ 與論述管理頁面之導引；
+  - `normalizeGeneratedDbqPayload` 容錯正規化 `"Source A"`／`"A"`／`"資料一"` 等標籤為 `"資料 A"`～`"資料 C"`。
+- **對齊全站系統文件**：同步更新 [docs/dse-essay-self-study.md](docs/dse-essay-self-study.md)、[README.md](README.md)、[.env.example](.env.example) 與本檔案。
+
+### 資料庫
+
+- 新增 Migration `0038-essay-stage-support`（[migrations.ts](src/server/db/migrations.ts)）：為 `essay_prompts` 增量新增 `stage TEXT NOT NULL DEFAULT 'senior' CHECK (stage IN ('junior', 'senior'))` 與 `idx_essay_prompts_stage_status` 索引。
+
+---
+
 ## [未發布] — 2026-12-11（三十六）：DBQ 擴充至 36 題並全面統一高中 15 分規格、開放教師與學生端 AI 出題（DBQ 與論述）、語意批改與防注入／防誤封頂修復、全站介面精簡與真實 DeepSeek 壓力驗證
 
 **狀態**：已通過本機 CI 全閘門與真實 DeepSeek 多輪壓力測試，準備推送 `main` 及重新部署 Cloud Run。

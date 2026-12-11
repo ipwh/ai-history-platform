@@ -48,7 +48,7 @@ export async function PATCH(
     }
     if (!isStageAllowedInMode(existing.stage, actor.essayMode)) {
       throw new ApiRouteError(
-        "中三論述銜接模式只開放「審題拆解」與「單段 PEEL 精練」兩個階段。",
+        "初中論述自學模式（中一至中三）只開放「審題拆解」與「單段 PEEL 精練」兩個階段。",
         403,
       );
     }

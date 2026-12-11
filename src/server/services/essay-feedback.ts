@@ -16,6 +16,7 @@ import {
   ESSAY_FULL_ESTIMATE_MIN_CHARS,
   ESSAY_GRADE_BANDS,
   ESSAY_GRADE_BAND_META,
+  ESSAY_JUNIOR_FEEDBACK_DISCLAIMER,
   ESSAY_PARAGRAPH_KIND_LABELS,
   ESSAY_STAGE_LABELS,
   ESSAY_TYPE_LABELS,
@@ -37,6 +38,7 @@ import { getServerConfig, isDemoLlmMode } from "../config";
 import { getDb } from "../db/connection";
 import { requestGeminiJsonCompletion, requestJsonCompletion, type ChatMessage } from "../llm/chat-client";
 import { listStudentDistributableDocumentIds } from "../repositories/materials";
+import { ALL_CURRICULUM_TOPICS } from "../seed/curriculum";
 import { looksLikeGradingInstruction } from "./ai-grading";
 import { categorizeLlmError, logLlmUsage } from "./llm-usage";
 import { findTutorGrounding } from "./tutor-grounding";
@@ -582,15 +584,17 @@ export function collectEssayGroundingSources(
     }
   }
 
-  // 層二：依題幹與學生作答動態檢索校本高中筆記（複用既有 tutor-grounding）
+  // 層二：依題幹與學生作答動態檢索校本筆記（複用既有 tutor-grounding）
   try {
+    const primaryTopic = ALL_CURRICULUM_TOPICS.find((t) => t.id === prompt.topicIds[0]);
+    const studentLevel = primaryTopic?.level ?? (prompt.stage === "junior" ? 3 : 4);
     const grounding = findTutorGrounding(
       `${prompt.promptText}\n${studentText.slice(0, 800)}`,
       [],
       undefined,
       {
         preferredTopicId: prompt.topicIds[0] ?? null,
-        studentLevel: 4,
+        studentLevel,
         maxSources: 4,
       },
     );
@@ -608,7 +612,10 @@ export function collectEssayGroundingSources(
         topicTitle: passage.topicTitle ?? grounding.topicTitle ?? "",
         sectionId: null,
         sectionTitle: locationLabel,
-        documentTitle: sourceMeta?.documentLabel || passage.documentLabel || "校本高中筆記",
+        documentTitle:
+          sourceMeta?.documentLabel ||
+          passage.documentLabel ||
+          (prompt.stage === "junior" ? "校本初中筆記" : "校本高中筆記"),
         excerpt,
       });
       modelPassages.push(
@@ -1074,7 +1081,10 @@ function runDeterministicFallbackFeedback(input: {
     sources: input.sources,
     simplifiedChineseNotice: input.simplifiedNotice,
     revisionComparisonNote,
-    disclaimer: ESSAY_FEEDBACK_DISCLAIMER,
+    disclaimer:
+      input.prompt.stage === "junior"
+        ? ESSAY_JUNIOR_FEEDBACK_DISCLAIMER
+        : ESSAY_FEEDBACK_DISCLAIMER,
   });
 }
 
@@ -1094,10 +1104,14 @@ function buildFeedbackMessages(input: {
 }): ChatMessage[] {
   const bp = input.prompt.blueprint;
   const typeRubric = HKDSE_QUESTION_TYPE_RUBRIC_GUIDES[input.prompt.essayType];
-  const allowEstimate = input.stage === "full" && input.wordCount >= ESSAY_FULL_ESTIMATE_MIN_CHARS;
+  const isJunior = input.prompt.stage === "junior";
+  const allowEstimate =
+    !isJunior && input.stage === "full" && input.wordCount >= ESSAY_FULL_ESTIMATE_MIN_CHARS;
 
   const systemPrompt = [
-    "你是香港中學文憑試（HKDSE）歷史科資深閱卷員與教學顧問，專責為中四至中六中文組學生提供卷二論述題（25 分制）的形成性自學回饋。",
+    isJunior
+      ? "你是香港中學歷史科資深教師，專責為初中論述自學工作坊（中一至中三・審題拆解與 PEEL 單段精練）提供初中課題論述題的形成性自學回饋。"
+      : "你是香港中學文憑試（HKDSE）歷史科資深閱卷員與教學顧問，專責為中四至中六中文組學生提供卷二論述題（25 分制）的形成性自學回饋。",
     "必須嚴格遵守以下校準規則：",
     "1. 一律使用香港繁體中文書面語，不得出現簡體字或粵語口語；嚴禁代寫完整論述段或完整範文（最多只可提供 1–2 句扣題句式提示）。",
     "2. 語意與史實公平評核原則（絕非對標準答案清單打勾）：",
@@ -1138,7 +1152,7 @@ function buildFeedbackMessages(input: {
     `本題型高階批改準則與封頂線：\n- 高分準則：${typeRubric.highBandCriteria}\n- 建議結構：${typeRubric.recommendedStructure}\n- 封頂條件：${typeRubric.capTrigger}`,
     `伺服器端評量藍圖（內部參照，勿直接照抄給學生）：\n${JSON.stringify(bp, null, 2)}`,
     input.modelPassages.length > 0
-      ? `校本高中筆記相關段落（用於核對史實準確性與校本譯名）：\n${input.modelPassages.join("\n")}`
+      ? `${isJunior ? "校本初中筆記相關段落" : "校本高中筆記相關段落"}（用於核對史實準確性與校本譯名）：\n${input.modelPassages.join("\n")}`
       : "",
     preCheckNotes.length > 0 ? `程式前檢提示：\n- ${preCheckNotes.join("\n- ")}` : "",
     prevBlock,
@@ -1324,7 +1338,10 @@ export async function evaluateEssaySubmission(input: {
       revisionComparisonNote: input.previousSubmission
         ? parsed.data.revisionComparisonNote?.trim() || fallbackComparisonNote
         : null,
-      disclaimer: ESSAY_FEEDBACK_DISCLAIMER,
+      disclaimer:
+        input.prompt.stage === "junior"
+          ? ESSAY_JUNIOR_FEEDBACK_DISCLAIMER
+          : ESSAY_FEEDBACK_DISCLAIMER,
     });
 
     return {

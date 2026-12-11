@@ -1,3 +1,6 @@
+import { essayPromptStageSchema, type EssayPromptStage } from "@/lib/essay-types";
+import { levelFromClassName } from "@/lib/student-level";
+import { isAuthEnabled } from "@/server/auth/guards";
 import { handleRoute, jsonOk } from "@/server/http";
 import {
   listEssayAttemptsForLearner,
@@ -11,7 +14,19 @@ export async function GET(request: Request) {
   return handleRoute(async () => {
     const url = new URL(request.url);
     const actor = await requireSeniorEssayAccess(request, url.searchParams.get("learnerId"));
-    const prompts = listPublishedEssayPromptsForStudent(actor.learnerId);
+    const stageParam = url.searchParams.get("stage");
+    const parsedStage = stageParam ? essayPromptStageSchema.safeParse(stageParam) : null;
+
+    let stageFilter: EssayPromptStage | undefined;
+    if (actor.essayMode === "s3-bridge") {
+      stageFilter = "junior";
+    } else if (!actor.staffPreview && isAuthEnabled()) {
+      stageFilter = "senior";
+    } else if (parsedStage?.success) {
+      stageFilter = parsedStage.data;
+    }
+
+    const prompts = listPublishedEssayPromptsForStudent(actor.learnerId, stageFilter);
     const attempts = listEssayAttemptsForLearner(actor.learnerId);
 
     const progressByPrompt = new Map<
@@ -52,7 +67,9 @@ export async function GET(request: Request) {
 
     return jsonOk({
       staffPreview: actor.staffPreview,
+      canSwitchStage: actor.staffPreview || !isAuthEnabled(),
       essayMode: actor.essayMode,
+      studentLevel: actor.user?.className ? levelFromClassName(actor.user.className) : null,
       prompts: prompts.map((prompt) => ({
         ...prompt,
         progress: progressByPrompt.get(prompt.id) ?? {

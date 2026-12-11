@@ -164,6 +164,12 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
           <p className="page-sub">{skillMeta.scaffoldTip}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={`/dbq?ai=1&stage=${prompt.stage}&topic=${encodeURIComponent(prompt.topicId)}`}
+            className="btn btn-primary"
+          >
+            ✨ AI 再出一題同課題 DBQ
+          </Link>
           <Link href={tutorHref} className="btn">
             🏛️ 問學伴查史實（不代寫）
           </Link>
@@ -398,7 +404,15 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                 </div>
               )}
 
-              <p className="text-meta">{activeSubmission.feedback.disclaimer}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <p className="text-meta">{activeSubmission.feedback.disclaimer}</p>
+                <Link
+                  href={`/dbq?ai=1&stage=${prompt.stage}&topic=${encodeURIComponent(prompt.topicId)}`}
+                  className="btn btn-sm"
+                >
+                  ✨ AI 再出一題同課題 DBQ
+                </Link>
+              </div>
             </section>
           )}
         </div>

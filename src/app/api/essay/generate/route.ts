@@ -1,8 +1,10 @@
 import { z } from "zod";
 
-import { essayTypeSchema } from "@/lib/essay-types";
+import { essayPromptStageSchema, essayTypeSchema, type EssayPromptStage } from "@/lib/essay-types";
+import { isAuthEnabled } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody } from "@/server/http";
 import { getPublishedEssayPromptForStudent } from "@/server/repositories/essays";
+import { CURRICULUM_TOPICS } from "@/server/seed/curriculum";
 import { SENIOR_CURRICULUM_TOPICS } from "@/server/seed/senior-curriculum";
 import { looksLikeGradingInstruction } from "@/server/services/ai-grading";
 import { reserveAiOperation } from "@/server/services/ai-limits";
@@ -13,7 +15,8 @@ import { detectExcludedSeniorScope } from "@/server/services/essay-similarity";
 export const runtime = "nodejs";
 
 const studentGenerateEssaySchema = z.object({
-  topicIds: z.array(z.string().trim().min(1)).min(1, "請至少選擇一個高中課題").max(2),
+  stage: essayPromptStageSchema.optional(),
+  topicIds: z.array(z.string().trim().min(1)).min(1, "請至少選擇一個課題").max(2),
   sectionIds: z.array(z.string().trim().min(1)).optional(),
   essayType: essayTypeSchema,
   customFocus: z.string().trim().max(200).optional(),
@@ -25,18 +28,35 @@ export async function POST(request: Request) {
     const body = await parseJsonBody(request, studentGenerateEssaySchema);
     const actor = await requireSeniorEssayAccess(request, body.learnerId);
 
-    const validTopicIds = body.topicIds.filter((id) =>
-      SENIOR_CURRICULUM_TOPICS.some((topic) => topic.id === id),
-    );
-    if (validTopicIds.length === 0) {
-      throw new ApiRouteError("請至少選擇一個有效的高中課題（hs-topic-1 至 hs-topic-5）", 400);
+    const allJunior = body.topicIds.every((id) => CURRICULUM_TOPICS.some((t) => t.id === id));
+    const allSenior = body.topicIds.every((id) => SENIOR_CURRICULUM_TOPICS.some((t) => t.id === id));
+
+    let effectiveStage: EssayPromptStage;
+    if (actor.essayMode === "s3-bridge") {
+      effectiveStage = "junior";
+      if (!allJunior) {
+        throw new ApiRouteError("初中論述自學模式（中一至中三）只可使用初中課題（課題 1 至 12）。", 400);
+      }
+    } else if (!actor.staffPreview && isAuthEnabled()) {
+      effectiveStage = "senior";
+      if (!allSenior) {
+        throw new ApiRouteError("請至少選擇一個有效的高中課題（hs-topic-1 至 hs-topic-5）", 400);
+      }
+    } else {
+      effectiveStage = body.stage ?? (allJunior ? "junior" : "senior");
+      if (effectiveStage === "junior" && !allJunior) {
+        throw new ApiRouteError("初中論述自學模式（中一至中三）只可使用初中課題（課題 1 至 12）。", 400);
+      }
+      if (effectiveStage === "senior" && !allSenior) {
+        throw new ApiRouteError("請至少選擇一個有效的高中課題（hs-topic-1 至 hs-topic-5）", 400);
+      }
     }
 
     if (body.customFocus && looksLikeGradingInstruction(body.customFocus)) {
       throw new ApiRouteError("自訂焦點不可包含系統指令或評分指示，請改輸入歷史課題關鍵詞。", 400);
     }
 
-    if (body.customFocus) {
+    if (effectiveStage === "senior" && body.customFocus) {
       const excluded = detectExcludedSeniorScope(body.customFocus);
       if (excluded.length > 0) {
         throw new ApiRouteError(
@@ -49,7 +69,8 @@ export async function POST(request: Request) {
     reserveAiOperation(actor.learnerId, "generation");
 
     const outcome = await generateEssayPromptDraft({
-      topicIds: validTopicIds,
+      stage: effectiveStage,
+      topicIds: body.topicIds,
       sectionIds: body.sectionIds,
       essayType: body.essayType,
       customFocus: body.customFocus,
