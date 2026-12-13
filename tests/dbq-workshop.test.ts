@@ -58,20 +58,20 @@ describe("DBQ 資料回應題工作坊", () => {
   it("種子題庫覆蓋全數初中 12 課題及高中 5 課題，並確保學生端資料隔離", () => {
     ensureStarterDbqPrompts();
     const allPrompts = listPublishedDbqPromptsForStudent("learner-dbq-1");
-    expect(allPrompts.length).toBeGreaterThanOrEqual(36);
-    expect(allPrompts.filter((p) => p.stage === "senior").length).toBeGreaterThanOrEqual(19);
-    expect(allPrompts.filter((p) => p.stage === "junior").length).toBeGreaterThanOrEqual(17);
+    expect(allPrompts.length).toBeGreaterThanOrEqual(66);
+    expect(allPrompts.filter((p) => p.stage === "senior").length).toBeGreaterThanOrEqual(30);
+    expect(allPrompts.filter((p) => p.stage === "junior").length).toBeGreaterThanOrEqual(36);
 
     const topicMap = new Map(ALL_CURRICULUM_TOPICS.map((t) => [t.id, t]));
     for (let i = 1; i <= 12; i += 1) {
-      expect(allPrompts.some((p) => p.stage === "junior" && p.topicId === `topic-${i}`)).toBe(
-        true,
-      );
+      expect(
+        allPrompts.filter((p) => p.stage === "junior" && p.topicId === `topic-${i}`).length,
+      ).toBeGreaterThanOrEqual(3);
     }
     for (let i = 1; i <= 5; i += 1) {
-      expect(allPrompts.some((p) => p.stage === "senior" && p.topicId === `hs-topic-${i}`)).toBe(
-        true,
-      );
+      expect(
+        allPrompts.filter((p) => p.stage === "senior" && p.topicId === `hs-topic-${i}`).length,
+      ).toBeGreaterThanOrEqual(6);
     }
 
     const seniorSectionsCovered = new Set(
@@ -679,5 +679,108 @@ describe("DBQ 資料回應題工作坊", () => {
     const list = listPublishedDbqPromptsForStudent("learner-sort-test", "junior");
     expect(list[0]?.id).toBe(generated.prompt.id);
     expect(list[0]?.isPersonalAi).toBe(true);
+  });
+
+  it("初中 compare-sources 回退模板必產出雙資料，且高中 DBQ 規格不足時自動重試一次", async () => {
+    ensureStarterDbqPrompts();
+    // 1. 初中 compare-sources mock 回退必含資料 A 與資料 B
+    const juniorCompare = await generateDbqPromptDraft({
+      stage: "junior",
+      topicId: "topic-5",
+      skillType: "compare-sources",
+      customFocus: "工業革命前後比較",
+      actorEmail: "student:learner-compare-junior",
+      status: "published",
+    });
+    expect(juniorCompare.usedDemoFallback).toBe(true);
+    expect(juniorCompare.prompt.sources.map((s) => s.label)).toEqual(["資料 A", "資料 B"]);
+    expect(juniorCompare.prompt.subQuestions[1]?.question).toContain("資料 B");
+
+    // 2. 真實 LLM 首輪回傳僅 1 則資料（不符高中雙資料 15 分規格），自動重試第二次通過
+    process.env.LLM_PROVIDER = "deepseek";
+    process.env.DEEPSEEK_API_KEY = "test-key";
+    process.env.LLM_MODEL = "deepseek-flash";
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    title: "第一輪單資料失敗測試",
+                    sources: [
+                      {
+                        label: "資料 A",
+                        title: "單一資料",
+                        provenance: "校本整理",
+                        sourceType: "text",
+                        content: "香港戰後工業迅速發展。",
+                      },
+                    ],
+                    subQuestions: [
+                      { label: "(a)", question: "根據資料 A 說明發展。", marks: 3, skillHint: "引證", markingPoints: ["工業"] },
+                      { label: "(b)", question: "延伸說明。", marks: 4, skillHint: "推論", markingPoints: ["外貿"] },
+                    ],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    title: "## 戰後香港工業與金融轉型",
+                    sources: [
+                      {
+                        label: "Source A",
+                        title: "工業發展節錄",
+                        provenance: "校本整理",
+                        sourceType: "text",
+                        content: "1950 年代香港積極發展紡織及塑膠工業。",
+                      },
+                      {
+                        label: "Source B",
+                        title: "金融服務轉型節錄",
+                        provenance: "校本整理",
+                        sourceType: "text",
+                        content: "1970 年代起香港金融業及轉口貿易蓬勃發展。",
+                      },
+                    ],
+                    subQuestions: [
+                      { label: "(a)", question: "根據資料 A，指出五十年代香港工業發展特點。（3分）", marks: 3, skillHint: "引證", markingPoints: ["紡織塑膠"] },
+                      { label: "(b)", question: "比較資料 A 與資料 B 的經濟重點。", marks: 4, skillHint: "比較", markingPoints: ["製造轉金融"] },
+                      { label: "(c)", question: "參考資料 A 及資料 B，並就你所知，評析戰後香港經濟轉型原因。", marks: 8, skillHint: "評析", markingPoints: ["內外因素"] },
+                    ],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    const retried = await generateDbqPromptDraft({
+      stage: "senior",
+      topicId: "hs-topic-1",
+      skillType: "compare-sources",
+      actorEmail: "student:learner-retry-dbq",
+      status: "published",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(retried.usedDemoFallback).toBe(false);
+    expect(retried.prompt.title).toBe("戰後香港工業與金融轉型");
+    expect(retried.prompt.sources.map((s) => s.label)).toEqual(["資料 A", "資料 B"]);
+    expect(retried.prompt.maxMarks).toBe(15);
+    expect(retried.prompt.subQuestions[0]?.question).toBe("根據資料 A，指出五十年代香港工業發展特點。");
   });
 });

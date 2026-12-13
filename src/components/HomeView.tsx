@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import type {
   AuthStatus,
   CurriculumTheme,
+  Health,
   LearningProgressPayload,
   TopicOverview,
   TopicProgressSummary,
@@ -14,15 +15,20 @@ import {
   CURRICULUM_LEVEL_LABELS,
   CURRICULUM_THEMES,
   CURRICULUM_THEME_TAB_LABELS,
-  LEARNING_STATE_LABELS,
   SENIOR_CURRICULUM_THEMES,
   SENIOR_SECONDARY_LEVEL,
   countPracticeThemes,
 } from "@/lib/types";
-import { practiceAccuracy, topicBadge } from "@/lib/practice-summary";
+import { topicBadge } from "@/lib/practice-summary";
+import {
+  DEFAULT_PRACTICE_PREFS,
+  PRACTICE_PREFS_KEY,
+  parsePracticePrefs,
+  type PracticePrefs,
+} from "@/lib/practice-prefs";
 import { levelFromClassName } from "@/lib/student-level";
 import { api, getLearnerId } from "@/lib/api-client";
-import { SkillProgressCard } from "@/components/SkillProgressCard";
+import { TopicPracticePanel } from "@/components/TopicPracticePanel";
 import { ErrorNotice, Loading, Notice, ProgressBar } from "@/components/ui";
 
 /** 學生最後開啟的課題（用於「繼續上次練習」） */
@@ -88,24 +94,23 @@ function stageFromClassName(className: string | null | undefined): Stage | null 
 }
 
 /**
- * 首頁：讓學生一登入就找到自己要練的課題。
+ * 學生端首頁：專注於選擇題與填充題的日常練習。
  *
- * 版面由三部分組成：
- *   1. 個人化摘要（已作答題目、答對比率、待重溫題目）及「繼續上次練習」；
- *   2. 年級切換（中一／中二／中三）— 只顯示該年級的 4 個課題，避免一次過顯示 12 個；
- *   3. 課題卡：顯示課題名稱（已含課題編號）、主題、進度及狀態，整張卡可點擊進入練習設定。
- *
- * 年級會自動判斷：先用學生上次的選擇，再用「練習次數最多的課題」所屬年級（通常就是
- * 本學年），最後才用中一。選擇只儲存在瀏覽器（localStorage），不涉及個人資料。
+ *   1. 輕量頂部歡迎列 ＋「繼續上次練習」（點擊展開該課題卡，避免誤按就等待 AI 出題）；
+ *   2. 條件式「到期重溫提示條」（只有真的有到期錯題時才出現）；
+ *   3. 年級切換 ＋ 課題卡原地展開（Accordion）直接開練。
  */
 export function HomeView() {
   const [topics, setTopics] = useState<TopicOverview[] | null>(null);
   const [progress, setProgress] = useState<LearningProgressPayload | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [learnerId, setLearnerId] = useState("");
   const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [demoMode, setDemoMode] = useState<boolean | null>(null);
+  const [expandedTopicId, setExpandedTopicId] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
-  /** 學生手動選擇的年級／階段／主題（儲存在瀏覽器；未選擇時會自動偵測） */
+  const tileRefs = useRef<Map<string, HTMLElement>>(new Map());
+
+  /** 學生手動選擇的年級／階段／主題／練習偏好（儲存在瀏覽器；未選擇時會自動偵測） */
   const chosenLevel = toLevel(useSyncExternalStore(subscribeStorage, () => readStored(LEVEL_KEY), () => ""));
   const chosenStage = toStage(useSyncExternalStore(subscribeStorage, () => readStored(STAGE_KEY), () => ""));
   const chosenTheme = toTheme(useSyncExternalStore(subscribeStorage, () => readStored(THEME_KEY), () => ""));
@@ -113,6 +118,15 @@ export function HomeView() {
     subscribeStorage,
     () => readStored(LAST_TOPIC_KEY),
     () => "",
+  );
+  const storedPrefsRaw = useSyncExternalStore(
+    subscribeStorage,
+    () => readStored(PRACTICE_PREFS_KEY),
+    () => "",
+  );
+  const practicePrefs = useMemo(
+    () => (storedPrefsRaw ? parsePracticePrefs(storedPrefsRaw) : DEFAULT_PRACTICE_PREFS),
+    [storedPrefsRaw],
   );
   const lastTopicId = storedTopicId === "" ? null : storedTopicId;
 
@@ -123,14 +137,13 @@ export function HomeView() {
       .get<{ topics: TopicOverview[] }>(`/api/topics?learnerId=${id}&publishedOnly=true`)
       .then((data) => {
         if (cancelled) return;
-        setLearnerId(id);
         setTopics(data.topics);
         setError(null);
       })
       .catch((caught: unknown) => {
         if (!cancelled) setError(caught);
       });
-    // 學習進度及到期重溫通知：失敗時不會影響課題列表（首頁仍可正常使用）
+    // 學習進度及到期重溫通知：失敗時不會影響課題列表
     api
       .get<LearningProgressPayload>(`/api/progress?learnerId=${id}`)
       .then((data) => {
@@ -146,6 +159,14 @@ export function HomeView() {
       })
       .catch(() => {
         if (!cancelled) setAuth(null);
+      });
+    api
+      .get<Health>("/api/health")
+      .then((health) => {
+        if (!cancelled) setDemoMode(health.demoMode);
+      })
+      .catch(() => {
+        if (!cancelled) setDemoMode(null);
       });
     return () => {
       cancelled = true;
@@ -172,7 +193,7 @@ export function HomeView() {
     [topics],
   );
 
-  /** 高中學生的預設階段：先看上次練習的課題，再看學校班別 */
+  /** 預設學習階段：先看上次練習的課題，再看學校班別 */
   const defaultStage: Stage = useMemo(() => {
     const lastTopic = topics?.find((topic) => topic.id === lastTopicId);
     if (lastTopic) {
@@ -184,8 +205,20 @@ export function HomeView() {
   const activeStage: Stage =
     seniorTopics.length === 0 ? "junior" : (chosenStage ?? defaultStage);
 
+  /** 初中預設年級：先用上次選擇 → 上次練習的初中課題 → 學生班別（中一至中三）→ 最常練的年級 → 中一 */
   const activeLevel: Level = useMemo(() => {
     if (chosenLevel !== null) return chosenLevel;
+    const lastJunior = juniorTopics.find((topic) => topic.id === lastTopicId);
+    if (
+      lastJunior &&
+      (lastJunior.level === 1 || lastJunior.level === 2 || lastJunior.level === 3)
+    ) {
+      return lastJunior.level;
+    }
+    const studentLevel = levelFromClassName(auth?.user?.className);
+    if (studentLevel === 1 || studentLevel === 2 || studentLevel === 3) {
+      return studentLevel;
+    }
     const busiest = [...juniorTopics]
       .filter((topic) => topic.progress.completedSessions > 0)
       .sort((a, b) => b.progress.completedSessions - a.progress.completedSessions)[0];
@@ -193,7 +226,7 @@ export function HomeView() {
       return busiest.level;
     }
     return 1;
-  }, [chosenLevel, juniorTopics]);
+  }, [auth?.user?.className, chosenLevel, juniorTopics, lastTopicId]);
 
   const activeTheme: CurriculumTheme = chosenTheme
     ?? seniorTopics.find((topic) => topic.id === lastTopicId)?.curriculumTheme
@@ -202,29 +235,38 @@ export function HomeView() {
   function chooseLevel(level: Level): void {
     writeStored(LEVEL_KEY, String(level));
     writeStored(STAGE_KEY, "junior");
+    setExpandedTopicId(null);
   }
 
   function chooseSeniorTheme(theme: CurriculumTheme): void {
     writeStored(THEME_KEY, theme);
     writeStored(STAGE_KEY, "senior");
+    setExpandedTopicId(null);
   }
 
-  function rememberTopic(topicId: string): void {
+  function rememberTopic(topicId: string, prefs?: PracticePrefs): void {
     writeStored(LAST_TOPIC_KEY, topicId);
+    if (prefs) {
+      writeStored(PRACTICE_PREFS_KEY, JSON.stringify(prefs));
+    }
+  }
+
+  function toggleExpandTopic(topicId: string): void {
+    setExpandedTopicId((current) => (current === topicId ? null : topicId));
+  }
+
+  function openContinueTopic(topicId: string): void {
+    setExpandedTopicId(topicId);
+    window.requestAnimationFrame(() => {
+      const node = tileRefs.current.get(topicId);
+      node?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
   }
 
   if (error) return <ErrorNotice error={error} onRetry={reload} />;
   if (!topics) return <Loading label="正在載入課題…" />;
 
-  const started = (progress?.topics ?? []).filter((item) => item.attemptedQuestions > 0);
   const dueCount = progress?.review.dueCount ?? 0;
-  const totalPracticeAnswers = topics.reduce(
-    (sum, topic) => sum + topic.progress.answeredQuestions,
-    0,
-  );
-  // 與旁邊的「練習累計答題」同一口徑：包括 AI 即時生成及重做的題目，
-  // 否則只練習生成題目的學生會看到「—」，與已累計的答題數自相矛盾。
-  const overallAccuracy = practiceAccuracy(topics.map((topic) => topic.progress));
 
   const levelTopics = (activeStage === "senior" ? seniorTopics : juniorTopics)
     .filter((topic) => activeStage === "senior" || topic.level === activeLevel)
@@ -239,11 +281,6 @@ export function HomeView() {
       ? topic.level === SENIOR_SECONDARY_LEVEL && topic.curriculumTheme === activeTheme
       : topic.level === activeLevel;
 
-  /**
-   * 首頁主要行動：優先「繼續上次練習」，但必須屬於目前選取的階段／年級／主題；
-   * 否則建議該組別中第一個「已開始但未完成」的課題，最後才用第一個課題。
-   * 這樣切換階段或主題後，按鈕不會帶學生去另一組的課題。
-   */
   const continueTopic = (() => {
     if (lastTopic !== null && inActiveGroup(lastTopic)) return lastTopic;
     const inProgress = levelTopics.find(
@@ -259,62 +296,43 @@ export function HomeView() {
       ? SENIOR_CURRICULUM_THEMES[activeTheme]
       : CURRICULUM_THEMES[activeLevel];
   const stageLabel =
-    activeStage === "senior" ? CURRICULUM_LEVEL_LABELS[SENIOR_SECONDARY_LEVEL] : CURRICULUM_LEVEL_LABELS[activeLevel];
+    activeStage === "senior"
+      ? CURRICULUM_LEVEL_LABELS[SENIOR_SECONDARY_LEVEL]
+      : CURRICULUM_LEVEL_LABELS[activeLevel];
 
   return (
     <div
-      className="flex flex-col gap-5"
+      className="flex flex-col gap-4"
       data-level={activeStage === "senior" ? SENIOR_SECONDARY_LEVEL : activeLevel}
       data-stage={activeStage}
     >
-      <section className="home-hero">
-        <div className="home-hero__main">
-          <p className="home-hero__eyebrow">{stageLabel} ・ 歷史科自學</p>
-          <h1 className="home-hero__title">你好，{greetingName}</h1>
-          <p className="home-hero__subtitle">選擇年級與課題，立即開始練習。</p>
-          <div className="home-hero__stats">
-            <div className="home-stat">
-              <span className="home-stat__value">{totalPracticeAnswers}</span>
-              <span className="home-stat__label">練習累計答題</span>
-            </div>
-            <div
-              className="home-stat"
-              title="以你所有練習作答計算，包括 AI 即時生成及重做的題目。"
-            >
-              <span className="home-stat__value">
-                {overallAccuracy === null ? "—" : `${overallAccuracy}%`}
-              </span>
-              <span className="home-stat__label">答對比率</span>
-            </div>
-            <div className="home-stat">
-              <span className="home-stat__value">{dueCount}</span>
-              <span className="home-stat__label">待重溫題目</span>
-            </div>
-          </div>
+      <section className="home-welcome">
+        <div className="min-w-0">
+          <p className="home-hero__eyebrow">{stageLabel} ・ 選擇題及填充題練習</p>
+          <h1 className="home-welcome__title">你好，{greetingName}</h1>
+          <p className="text-meta">點選下方任一課題即可原地展開，直接選擇題型開練。</p>
         </div>
-        <div className="home-hero__actions">
-          {continueTopic ? (
-            <Link
-              href={`/practice/new?topic=${continueTopic.id}`}
-              className="home-cta home-cta--primary"
-              onClick={() => rememberTopic(continueTopic.id)}
-            >
-              {isResuming ? "繼續上次練習" : "開始練習"}：{continueTopic.title} →
-            </Link>
-          ) : null}
-          {dueCount > 0 ? (
-            <Link href="/review" className="home-cta home-cta--light">
-              重溫 {dueCount} 條到期題目 →
-            </Link>
-          ) : null}
-          <Link href="/study" className="home-cta home-cta--light">
-            📚 課題脈絡與雙語詞彙
-          </Link>
-          <Link href="/dbq" className="home-cta home-cta--light">
-            📜 資料回應題（DBQ）
-          </Link>
-        </div>
+        {continueTopic ? (
+          <button
+            type="button"
+            className="btn btn-primary shrink-0"
+            onClick={() => openContinueTopic(continueTopic.id)}
+          >
+            {isResuming ? "繼續上次練習" : "快速開始"}：{continueTopic.title} ▾
+          </button>
+        ) : null}
       </section>
+
+      {dueCount > 0 ? (
+        <section className="home-review-bar" aria-label="到期重溫提醒">
+          <span className="home-review-bar__text">
+            🔁 你有 <strong>{dueCount}</strong> 條到期錯題可以重溫
+          </span>
+          <Link href="/review" className="btn btn-sm">
+            前往重溫 →
+          </Link>
+        </section>
+      ) : null}
 
       {topics.length === 0 ? (
         <Notice tone="warning">
@@ -368,62 +386,6 @@ export function HomeView() {
           <p className="level-banner__count">{levelTopics.length} 個課題</p>
         </div>
 
-        {activeStage === "senior" && (auth?.essayAllowed === true || auth?.enabled === false) ? (
-          <div
-            className="card flex flex-wrap items-center justify-between gap-3"
-            style={{
-              borderColor: "var(--accent)",
-              background: "var(--accent-soft)",
-            }}
-          >
-            <div className="space-y-1">
-              <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                中四至中六 · HKDSE 歷史科卷二（25 分制）
-              </p>
-              <p className="font-bold text-base">✍️ DSE 歷史科論述自學工作坊 (Beta)</p>
-              <p className="text-xs text-gray-700">
-                四階鷹架練習全 5 個高中課題，附三維診斷與參考等級區間。
-              </p>
-            </div>
-            <Link href="/essay" className="btn btn-primary text-sm shrink-0">
-              進入論述自學 (Beta) →
-            </Link>
-          </div>
-        ) : null}
-
-        {activeStage === "junior" &&
-        (auth?.essayMode === "s3-bridge" ||
-          auth?.essayAllowed === true ||
-          auth?.enabled === false) ? (
-          <div
-            className="card flex flex-wrap items-center justify-between gap-3"
-            style={{
-              borderColor: "var(--accent)",
-              background: "var(--accent-soft)",
-            }}
-          >
-            <div className="space-y-1">
-              <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-                初中論述自學（中一至中三） · 審題 ＋ PEEL 單段
-              </p>
-              <p className="font-bold text-base">🌱 初中論述自學工作坊 (Beta)</p>
-              <p className="text-xs text-gray-700">
-                以中一至中三初中課題專練審題拆解與單段 PEEL 論證，及早打好歷史論述基礎。
-              </p>
-            </div>
-            <Link
-              href={`/essay?stage=junior&band=s${activeLevel}`}
-              className="btn btn-primary text-sm shrink-0"
-            >
-              進入初中論述自學 (Beta) →
-            </Link>
-          </div>
-        ) : null}
-
-        <p className="text-xs text-gray-500">
-          題庫進度只計已發布題庫題目，不要求全部完成。
-        </p>
-
         {levelTopics.length === 0 ? (
           <p className="text-sm text-gray-500 pl-1">
             {activeStage === "senior"
@@ -450,104 +412,77 @@ export function HomeView() {
                     ? "badge-warning"
                     : "badge-success";
             const isLast = lastTopicId === topic.id;
+            const isExpanded = expandedTopicId === topic.id;
+
             return (
-              <Link
+              <article
                 key={topic.id}
-                href={`/practice/new?topic=${topic.id}`}
+                ref={(node) => {
+                  if (node) tileRefs.current.set(topic.id, node);
+                  else tileRefs.current.delete(topic.id);
+                }}
                 className="topic-tile"
                 data-state={state}
-                onClick={() => rememberTopic(topic.id)}
+                data-expanded={isExpanded ? "true" : "false"}
               >
-                <span className="topic-tile__head">
-                  <span className="topic-tile__title">{topic.title}</span>
-                  <span className={`badge ${stateBadge}`} title={badge.hint}>
-                    {badge.label}
+                <button
+                  type="button"
+                  className="topic-tile__trigger"
+                  aria-expanded={isExpanded}
+                  onClick={() => toggleExpandTopic(topic.id)}
+                >
+                  <span className="topic-tile__head">
+                    <span className="topic-tile__title">{topic.title}</span>
+                    <span className={`badge ${stateBadge}`} title={badge.hint}>
+                      {badge.label}
+                    </span>
                   </span>
-                </span>
-                <span className="topic-tile__themes">
-                  {isLast ? <span className="theme-chip theme-chip--last">上次練習</span> : null}
-                  <span className="topic-tile__themeText">
-                    {shownThemes.join(" ・ ")}
-                    {themeNames.length > shownThemes.length
-                      ? ` ＋${themeNames.length - shownThemes.length}`
-                      : ""}
+                  <span className="topic-tile__themes">
+                    {isLast ? <span className="theme-chip theme-chip--last">上次練習</span> : null}
+                    <span className="topic-tile__themeText">
+                      {shownThemes.join(" ・ ")}
+                      {themeNames.length > shownThemes.length
+                        ? ` ＋${themeNames.length - shownThemes.length}`
+                        : ""}
+                    </span>
                   </span>
-                </span>
-                <span className="topic-tile__progress">
-                  <ProgressBar value={eligible > 0 ? answered / eligible : 0} />
-                  <span
-                    className="topic-tile__progressText"
-                    title={`題庫進度：你在這課題做過 ${answered} 題，該課題題庫共有 ${eligible} 題已發布題目（不要求全部完成）；練習累計答題 ${topic.progress.answeredQuestions} 題`}
-                  >
-                    {eligible > 0
-                      ? `題庫進度 ${answered}／${eligible} 題`
-                      : "暫未有可作答題目"}
+                  <span className="topic-tile__progress">
+                    <ProgressBar value={eligible > 0 ? answered / eligible : 0} />
+                    <span
+                      className="topic-tile__progressText"
+                      title={`題庫進度：你在這課題做過 ${answered} 題，該課題題庫共有 ${eligible} 題已發布題目（不要求全部完成）；練習累計答題 ${topic.progress.answeredQuestions} 題`}
+                    >
+                      {eligible > 0
+                        ? `題庫進度 ${answered}／${eligible} 題`
+                        : "暫未有可作答題目"}
+                    </span>
                   </span>
-                </span>
-                <span className="topic-tile__footer">
-                  <span className="topic-tile__meta">
-                    共 {countPracticeThemes(topic)} 個主題
-                    {topic.materialReady ? "" : " ・ 尚未匯入教材"}
-                    {topic.progress.completedSessions > 0
-                      ? ` ・ 已完成 ${topic.progress.completedSessions} 次`
-                      : ""}
+                  <span className="topic-tile__footer">
+                    <span className="topic-tile__meta">
+                      共 {countPracticeThemes(topic)} 個主題
+                      {topic.materialReady ? "" : " ・ 尚未匯入教材"}
+                      {topic.progress.completedSessions > 0
+                        ? ` ・ 已完成 ${topic.progress.completedSessions} 次`
+                        : ""}
+                    </span>
+                    <span className="topic-tile__cta">
+                      {isExpanded ? "收起 ▴" : "展開練習 ▾"}
+                    </span>
                   </span>
-                  <span className="topic-tile__cta">開始練習 ›</span>
-                </span>
-              </Link>
+                </button>
+
+                {isExpanded ? (
+                  <TopicPracticePanel
+                    topic={topic}
+                    demoMode={demoMode}
+                    initialPrefs={practicePrefs}
+                    onStarted={rememberTopic}
+                  />
+                ) : null}
+              </article>
             );
           })}
         </div>
-      </section>
-
-      {started.length > 0 ? (
-        <section className="card flex flex-col gap-2">
-          <h2 className="font-bold">我的學習進度</h2>
-          <p className="text-xs text-gray-500">
-            只計已發布題庫題目，同一題不重複計算。
-          </p>
-          <ul className="flex flex-col gap-1 text-sm">
-            {started.map((item) => (
-              <li key={item.topicId} className="flex flex-wrap items-center gap-2">
-                <Link href={`/practice/new?topic=${item.topicId}`} className="font-medium">
-                  {item.title}
-                </Link>
-                <span
-                  className={`badge ${
-                    item.state === "needs-review" ? "badge-warning" : "badge-success"
-                  }`}
-                >
-                  {LEARNING_STATE_LABELS[item.state]}
-                </span>
-                <span className="text-gray-600">
-                  已作答 {item.attemptedQuestions}／{item.eligibleQuestions} 題（答對{" "}
-                  {item.correctQuestions} 題
-                  {item.uncertainQuestions > 0 ? `，未能確定 ${item.uncertainQuestions} 題` : ""}）
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      <SkillProgressCard skills={progress?.skills ?? []} />
-
-      <section className="card flex flex-col gap-2">
-        <h2 className="font-bold">學習記錄</h2>
-        {signedIn && auth?.user ? (
-          <p className="text-sm text-gray-600">
-            已登入帳戶 <strong>{auth.user.email}</strong>，練習記錄會自動保存。
-          </p>
-        ) : (
-          <p className="text-sm text-gray-600">
-            目前以本機匿名學習 ID（{learnerId || "未建立"}）保存練習記錄。
-          </p>
-        )}
-        <p className="text-sm">
-          <Link href="/account" className="btn">
-            前往我的帳戶
-          </Link>
-        </p>
       </section>
     </div>
   );

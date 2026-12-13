@@ -98,7 +98,7 @@ describe("DSE 歷史科論述題（卷二）自學模組", () => {
   it("資料隔離：學生端查詢永不暴露評量藍圖與公開試參考樣本", () => {
     ensureStarterEssayPrompts();
     const publicList = listPublishedEssayPromptsForStudent();
-    expect(publicList.length).toBeGreaterThanOrEqual(6);
+    expect(publicList.length).toBeGreaterThanOrEqual(50);
     for (const item of publicList) {
       expect("blueprint" in item).toBe(false);
       expect("referenceSampleIds" in item).toBe(false);
@@ -719,5 +719,75 @@ describe("DSE 歷史科論述題（卷二）自學模組", () => {
         actorEmail: "student:learner-clean-copy",
       }),
     ).rejects.toThrow(/系統指令/);
+
+    // 5. 支援 1400–1799 年份邊界推算，且論述生成首輪格式不足時自動重試一次
+    const earlyModern = sanitizeGeneratedEssayDraftPayload(
+      {
+        title: "工業革命的分水嶺",
+        promptText: "在多大程度上，1760 年開始的工業革命是 1700–1850 年歐洲的分水嶺？",
+        timeSpan: "1700–1850",
+        studentHints: { timeSpanHint: "涵蓋工業革命前後", keyConcepts: ["工廠制度"], thinkingAngles: ["轉變", "延續"], comparisonTip: "比較前後" },
+        blueprint: {
+          requiredPeriods: ["1700–1759", "1760–1850"],
+          requiredDimensions: ["轉變", "延續"],
+        },
+      },
+      "watershed",
+      "junior",
+      ["topic-5"],
+    ) as { blueprint: { timeBounds: { startYear: number | null; endYear: number | null } } };
+    expect(earlyModern.blueprint.timeBounds).toEqual({ startYear: 1700, endYear: 1850 });
+
+    process.env.LLM_PROVIDER = "deepseek";
+    process.env.DEEPSEEK_API_KEY = "test-key";
+    const essayRetryFetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: JSON.stringify({ title: "太短", promptText: "短" }) } }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    title: "## 戰後香港工業與金融轉型之主要因素",
+                    promptText: "「1950 至 1997 年間香港經濟轉型主要由外部環境促成。」你是否同意？",
+                    timeSpan: "1950–1997",
+                    studentHints: {
+                      timeSpanHint: "涵蓋五十至九十年代",
+                      keyConcepts: ["工業化", "國際金融中心"],
+                      thinkingAngles: ["外部條件", "本地制度"],
+                      comparisonTip: "比較主次",
+                    },
+                    blueprint: {
+                      timeBounds: { startYear: 1950, endYear: 1997 },
+                      requiredPeriods: ["1950–1969", "1970–1997"],
+                      requiredDimensions: ["外部環境", "本地條件"],
+                    },
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    const essayRetried = await generateEssayPromptDraft({
+      stage: "senior",
+      topicIds: ["hs-topic-1"],
+      essayType: "factor-weighing",
+      actorEmail: "student:learner-essay-retry",
+      status: "published",
+    });
+    expect(essayRetryFetch).toHaveBeenCalledTimes(2);
+    expect(essayRetried.usedDemoFallback).toBe(false);
+    expect(essayRetried.prompt.title).toBe("戰後香港工業與金融轉型之主要因素");
   });
 });

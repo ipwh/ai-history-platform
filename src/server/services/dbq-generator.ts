@@ -23,6 +23,7 @@ import { SENIOR_SECONDARY_LEVEL } from "@/lib/types";
 import { getServerConfig, isDemoLlmMode } from "../config";
 import { getDb } from "../db/connection";
 import { requestGeminiJsonCompletion, requestJsonCompletion, type ChatMessage } from "../llm/chat-client";
+import { stripMarkdownArtifacts } from "../materials/text-utils";
 import { createDbqPrompt } from "../repositories/dbq";
 import { listStudentDistributableDocumentIds } from "../repositories/materials";
 import { ALL_CURRICULUM_TOPICS, flatSectionSeeds } from "../seed/curriculum";
@@ -130,15 +131,15 @@ function cleanSourceContent(content: string): string {
       if (cells.length > 0) cleaned.push(cells.join("｜"));
       continue;
     }
-    cleaned.push(line);
+    cleaned.push(stripMarkdownArtifacts(line));
   }
-  return cleaned.join("\n");
+  return cleaned.join("\n").trim();
 }
 
 function cleanSubQuestionText(question: string): string {
-  return question
-    .replace(/[（(\[]\s*\d+\s*分\s*[）)\]]\s*$/g, "")
-    .trim();
+  return stripMarkdownArtifacts(
+    question.replace(/[（(\[]\s*\d+\s*分\s*[）)\]]\s*$/g, "").trim(),
+  );
 }
 
 function normalizeSourceLabel(rawLabel: unknown, idx: number): string {
@@ -176,11 +177,11 @@ export function normalizeGeneratedDbqPayload(
       const label = normalizeSourceLabel(src.label, idx);
       const title =
         typeof src.title === "string" && src.title.trim().length > 0
-          ? src.title.trim()
+          ? stripMarkdownArtifacts(src.title.trim())
           : `${label} 歷史節錄`;
       const provenance =
         typeof src.provenance === "string" && src.provenance.trim().length > 0
-          ? src.provenance.trim()
+          ? stripMarkdownArtifacts(src.provenance.trim())
           : "校本改編歷史資料";
       const rawContent =
         typeof src.content === "string" && src.content.trim().length > 0
@@ -219,7 +220,7 @@ export function normalizeGeneratedDbqPayload(
           ? [sub.markingPoints]
           : [];
       const markingPoints = rawPoints
-        .map((p) => (typeof p === "string" ? p.trim() : String(p ?? "").trim()))
+        .map((p) => stripMarkdownArtifacts(typeof p === "string" ? p.trim() : String(p ?? "").trim()))
         .filter((p) => p.length > 0);
 
       return {
@@ -233,7 +234,7 @@ export function normalizeGeneratedDbqPayload(
         marks,
         skillHint:
           typeof sub.skillHint === "string" && sub.skillHint.trim().length > 0
-            ? sub.skillHint.trim()
+            ? stripMarkdownArtifacts(sub.skillHint.trim())
             : skillMeta.scaffoldTip,
         markingPoints:
           markingPoints.length > 0
@@ -243,12 +244,24 @@ export function normalizeGeneratedDbqPayload(
     })
     .filter((q) => q.question.length > 0);
 
+  // 高中 DSE 卷一統一為 3+4+8＝15 分：若分題剛好為 3 道但總分非 15，自動對齊 [3, 4, 8]
+  if (input.stage === "senior" && subQuestions.length === 3) {
+    const sum = subQuestions.reduce((acc, q) => acc + q.marks, 0);
+    if (sum !== 15) {
+      subQuestions[0].marks = 3;
+      subQuestions[1].marks = 4;
+      subQuestions[2].marks = 8;
+    }
+  }
+
   const title =
     typeof obj.title === "string" && obj.title.trim().length > 0
-      ? obj.title.trim().slice(0, 90)
+      ? stripMarkdownArtifacts(obj.title.trim()).slice(0, 90)
       : "校本歷史資料回應題練習";
   const rubricNotes =
-    typeof obj.rubricNotes === "string" ? obj.rubricNotes.trim().slice(0, 400) : "";
+    typeof obj.rubricNotes === "string"
+      ? stripMarkdownArtifacts(obj.rubricNotes.trim()).slice(0, 400)
+      : "";
 
   return {
     title,
@@ -393,17 +406,31 @@ function buildMockGeneratedDbqDraft(input: {
     };
   }
 
+  const isJuniorCompare = input.skillType === "compare-sources";
+  const juniorSources: DbqSource[] = [
+    {
+      label: "資料 A",
+      title: `${focus || cleanTitle}歷史資料節錄`,
+      provenance: "校本整理自課題學習重點",
+      sourceType: "text",
+      content: `「${excerptA}」`,
+    },
+    ...(isJuniorCompare
+      ? [
+          {
+            label: "資料 B",
+            title: `${focus || cleanTitle}對照觀點節錄`,
+            provenance: "校本整理自相關時期補充記述",
+            sourceType: "text" as const,
+            content: `「${excerptB}」`,
+          },
+        ]
+      : []),
+  ];
+
   return {
     title: `初中資料訓練：${focus || cleanTitle}（${skillMeta.shortLabel}）`.slice(0, 80),
-    sources: [
-      {
-        label: "資料 A",
-        title: `${focus || cleanTitle}歷史資料節錄`,
-        provenance: "校本整理自課題學習重點",
-        sourceType: "text",
-        content: `「${excerptA}」`,
-      },
-    ],
+    sources: juniorSources,
     subQuestions: [
       {
         id: "q1",
@@ -419,16 +446,27 @@ function buildMockGeneratedDbqDraft(input: {
       {
         id: "q2",
         label: "(b)",
-        question: `參考資料 A 並結合所學，舉例說明「${focus || cleanTitle}」的背景原因或主要影響。`,
+        question: isJuniorCompare
+          ? `比較資料 A 與資料 B 所反映「${focus || cleanTitle}」的不同角度或變化，並結合所學舉例說明。`
+          : `參考資料 A 並結合所學，舉例說明「${focus || cleanTitle}」的背景原因或主要影響。`,
         marks: 4,
-        skillHint: "先點出資料 A 的線索，再配合課本所學舉出具體人物、事件或轉變作說明。",
-        markingPoints: [
-          "結合資料 A 線索說明問題核心概念",
-          "配合所學舉出具體歷史人物、事件或影響例子印證",
-        ],
+        skillHint: isJuniorCompare
+          ? "先分別指出資料 A 與資料 B 的重點差異或互補之處，再配合課本史實舉例說明。"
+          : "先點出資料 A 的線索，再配合課本所學舉出具體人物、事件或轉變作說明。",
+        markingPoints: isJuniorCompare
+          ? [
+              "對照資料 A 與資料 B 所呈現的立場、焦點或變化差異",
+              "配合所學舉出具體歷史人物、事件或影響例子補充說明",
+            ]
+          : [
+              "結合資料 A 線索說明問題核心概念",
+              "配合所學舉出具體歷史人物、事件或影響例子印證",
+            ],
       },
     ],
-    rubricNotes: "初中精簡版：引導學生先提取資料線索，再配合課本史實舉例說明。",
+    rubricNotes: isJuniorCompare
+      ? "初中比較資料版：先從資料 A 提取線索，再對照資料 A 與資料 B 並結合課本史實舉例。"
+      : "初中精簡版：引導學生先提取資料線索，再配合課本史實舉例說明。",
   };
 }
 
@@ -511,24 +549,8 @@ export async function generateDbqPromptDraft(
       customFocus: input.customFocus,
     });
 
-    try {
-      const llmOptions = {
-        apiKey: config.llm.apiKey,
-        baseUrl: config.llm.baseUrl,
-        model: config.llm.model,
-        timeoutMs: Math.max(config.llm.requestTimeoutMs, 60_000),
-        maxTokens: Math.min(config.llm.maxTokens ?? 4096, 4096),
-        thinking: config.llm.thinking,
-        reasoningEffort: config.llm.reasoningEffort,
-        emptyContentRetries: config.llm.emptyContentRetries,
-        temperature: 0.4,
-      };
-      const result =
-        config.llm.provider === "gemini"
-          ? await requestGeminiJsonCompletion(llmOptions, messages)
-          : await requestJsonCompletion(llmOptions, messages, "dbq-generation");
-
-      const normalized = normalizeGeneratedDbqPayload(result.data, {
+    const validateParsedDbq = (rawData: unknown) => {
+      const normalized = normalizeGeneratedDbqPayload(rawData, {
         stage: input.stage,
         skillType: input.skillType,
       });
@@ -539,6 +561,17 @@ export async function generateDbqPromptDraft(
             .map((i) => `${i.path.join(".")}: ${i.message}`)
             .join("; ")}`,
         );
+      }
+
+      if (input.stage === "senior") {
+        if (parsed.data.sources.length < 2) {
+          throw new Error("高中 DSE DBQ 必須提供至少 2 則互相呼應或對照的歷史資料（資料 A、資料 B）");
+        }
+        if (parsed.data.subQuestions.length !== 3) {
+          throw new Error("高中 DSE DBQ 必須包含剛好 3 道階梯分題（3+4+8＝15 分）");
+        }
+      } else if (input.skillType === "compare-sources" && parsed.data.sources.length < 2) {
+        throw new Error("初中比較資料題必須提供至少 2 則資料（資料 A 與資料 B）");
       }
 
       const availableSourceKeys = new Set(
@@ -559,6 +592,44 @@ export async function generateDbqPromptDraft(
           `AI 回傳的 DBQ 分題引用了不存在的資料標籤（${missingSourceRefs.join("、")}）`,
         );
       }
+      return parsed.data;
+    };
+
+    try {
+      const llmOptions = {
+        apiKey: config.llm.apiKey,
+        baseUrl: config.llm.baseUrl,
+        model: config.llm.model,
+        timeoutMs: Math.max(config.llm.requestTimeoutMs, 60_000),
+        maxTokens: Math.min(config.llm.maxTokens ?? 4096, 4096),
+        thinking: config.llm.thinking,
+        reasoningEffort: config.llm.reasoningEffort,
+        emptyContentRetries: config.llm.emptyContentRetries,
+        temperature: 0.4,
+      };
+      const callLlm = async (msgs: ChatMessage[], temp: number) => {
+        const opts = { ...llmOptions, temperature: temp };
+        return config.llm.provider === "gemini"
+          ? requestGeminiJsonCompletion(opts, msgs)
+          : requestJsonCompletion(opts, msgs, "dbq-generation");
+      };
+
+      let result = await callLlm(messages, 0.4);
+      let validatedData: ReturnType<typeof validateParsedDbq>;
+      try {
+        validatedData = validateParsedDbq(result.data);
+      } catch (validationErr) {
+        const reason = validationErr instanceof Error ? validationErr.message : String(validationErr);
+        const retryMessages: ChatMessage[] = [
+          ...messages,
+          {
+            role: "user",
+            content: `上一次輸出未通過結構檢查（${reason}）。請修正並只輸出完全符合上述 JSON 規格的題組。`,
+          },
+        ];
+        result = await callLlm(retryMessages, 0.3);
+        validatedData = validateParsedDbq(result.data);
+      }
 
       logLlmUsage({
         requestType: "essay-generation",
@@ -571,7 +642,7 @@ export async function generateDbqPromptDraft(
         errorType: null,
       });
 
-      draftData = parsed.data;
+      draftData = validatedData;
     } catch (error) {
       console.warn("[dbq-generator] LLM generation failed, falling back to deterministic:", error);
       logLlmUsage({

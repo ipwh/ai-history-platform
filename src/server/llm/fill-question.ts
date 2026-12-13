@@ -10,15 +10,20 @@
  *      沒有空格、多個空格或空格不對應答案的題目一律丟棄——學生無法知道要填甚麼。
  *   2. 標準答案在題幹中必須**已被挖空**：正規化（忽略空白及標點）後，答案不可
  *      仍然出現在題幹其餘位置（包括同一詞語在後文再次出現）。
- *   3. 題幹長度：正規化後以 120 個中文字為硬上限（`FILL_STEM_HARD_MAX`）。
- *      目標範圍是 20–70 字（`FILL_STEM_TARGET_*`），供提示語及生成模板使用；
+ *   3. 題幹長度：正規化後以 90 個中文字為硬上限（`FILL_STEM_HARD_MAX`）。
+ *      目標範圍是 15–50 字（`FILL_STEM_TARGET_*`），供提示語及生成模板使用；
  *      超過硬上限的題目代表直接把教材整句抄成題目，一律丟棄（不截斷——截斷可能
- *      刪去必要背景而改變題意）。2026-10-18 由 100 放寬至 120：真實模型常產出
- *      103–109 字的題幹，因而整節出不到填充題；120 字仍然遠低於整段教材。
+ *      刪去必要背景而改變題意）。
  *
- * 只影響填充題；選擇題及短答題不受此模組約束。
+ * 只影響填充題；選擇題另有 `checkMcStem`（見 `stem-length.ts`）。
  */
 import { splitSentences } from "../materials/text-utils";
+import {
+  FILL_STEM_HARD_MAX,
+  FILL_STEM_TARGET_MAX,
+  FILL_STEM_TARGET_MIN,
+  normalizeStem,
+} from "./stem-length";
 
 /** 標準的空格標記（學生介面顯示的寫法） */
 export const FILL_BLANK = "＿＿＿";
@@ -26,25 +31,13 @@ export const FILL_BLANK = "＿＿＿";
 /** 空格標記：兩個或以上的全形／半形底線視為一個空格（兼容教材原檔的寫法） */
 const BLANK_RUN = /[＿_]{2,}/g;
 
-/** 題幹長度目標範圍（提示語及生成模板使用） */
-export const FILL_STEM_TARGET_MIN = 20;
-export const FILL_STEM_TARGET_MAX = 70;
-/** 題幹正規化後的硬上限：超過即丟棄 */
-export const FILL_STEM_HARD_MAX = 120;
+export { FILL_STEM_TARGET_MIN, FILL_STEM_TARGET_MAX, FILL_STEM_HARD_MAX, normalizeStem };
 
 export interface FillStemCheck {
   /** 題幹是否合格（false = 必須丟棄） */
   ok: boolean;
   /** 不合格原因（繁體中文，供教師端及伺服器日誌顯示） */
   reason: string | null;
-}
-
-/** 把空白及零寬字元收斂為單一空白並去除首尾空白 */
-export function normalizeStem(stem: string): string {
-  return stem
-    .replace(/[\u200b-\u200d\ufeff]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 /**

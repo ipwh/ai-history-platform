@@ -35,6 +35,7 @@ import {
 import { normalizeForMatch, splitSentences, stripMarkdownArtifacts, truncate } from "../materials/text-utils";
 import { MIN_EXCERPT_LENGTH } from "../materials/block-search";
 import { checkFillStem, normalizeForStemMatch } from "./fill-question";
+import { checkMcStem } from "./stem-length";
 import { checkHistoricalAnswer } from "./historical-answer";
 import { createDuplicateTracker } from "./question-dedupe";
 import { checkQuestionQuality, isMachineRevisable, answerSupportedByMaterial, type QualityOutcome } from "./question-quality";
@@ -810,6 +811,11 @@ export function validateLlmQuestions(raw: unknown, context: ValidationContext): 
         discardedReasons.push(
           `第 ${index + 1} 題的選項提及教材／上文／標題，學生作答時不會看到教材`,
         );
+        return;
+      }
+      const mcStemCheck = checkMcStem(question);
+      if (!mcStemCheck.ok) {
+        discardedReasons.push(`第 ${index + 1} 題：${mcStemCheck.reason}`);
         return;
       }
       // 只有一個正確答案的檢查（以警告交教師核對，不自動丟棄）

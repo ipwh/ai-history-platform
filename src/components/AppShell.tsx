@@ -95,32 +95,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     href: string;
     label: string;
     exact: boolean;
+    /** 額外視為此分頁範圍的路徑前綴（例如 /dbq、/essay 歸入進階訓練） */
+    matchPrefixes?: string[];
     icon?: string;
     short?: string;
     /** 手機上隱藏（例如「我的帳戶」：手機已有登出按鈕及底部導覽） */
     optional?: boolean;
   };
 
-  const showEssayNav =
-    auth?.essayAllowed === true || auth?.essayMode === "s3-bridge" || demoMode;
-  const essayLabel = auth?.essayMode === "s3-bridge" ? "初中論述 (Beta)" : "論述自學 (Beta)";
-
   const studentNavItems: NavItem[] = [
     {
       href: "/",
-      label: isStaff || demoMode ? "學生端測試" : "課題首頁",
+      label: isStaff || demoMode ? "學生端測試" : "練習",
       exact: true,
-      icon: "🏠",
-      short: "首頁",
+      matchPrefixes: ["/practice"],
+      icon: "📝",
+      short: "練習",
     },
-    { href: "/dbq", label: "資料題", exact: false, icon: "📜", short: "資料題" },
-    { href: "/review", label: "重溫", exact: false, icon: "🔁", short: "重溫" },
-    // 歷史論述自學：向中一至中三（初中論述自學）、中四至中六中文組及教職員顯示
-    ...(showEssayNav
-      ? [{ href: "/essay", label: essayLabel, exact: false, icon: "✍️", short: "論述" }]
-      : []),
+    {
+      href: "/advanced",
+      label: "進階訓練",
+      exact: false,
+      matchPrefixes: ["/advanced", "/dbq", "/essay"],
+      icon: "🎯",
+      short: "進階",
+    },
     // 學伴：學生及教職員都可進入（教師供科組測試，2026-10-27 起）。
-    ...(role === "student" || role === "teacher" || role === "admin"
+    ...(role === "student" || role === "teacher" || role === "admin" || demoMode
       ? [{ href: "/tutor", label: TUTOR_NAME, exact: false, icon: "🏛️", short: "學伴" }]
       : []),
     // 我的練習記錄：按教師端「學生練習記錄」的同一份內容，只顯示自己的記錄並可匯出
@@ -137,8 +138,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(showTeacherNav ? TEACHER_NAV_ITEMS : []),
   ];
 
-  const isActive = (item: NavItem): boolean =>
-    item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+  const isActive = (item: NavItem): boolean => {
+    if (item.exact && pathname === item.href) return true;
+    if (!item.exact && (pathname === item.href || pathname.startsWith(`${item.href}/`))) {
+      return true;
+    }
+    return (
+      item.matchPrefixes?.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+      ) ?? false
+    );
+  };
 
   /**
    * 練習進行中不顯示底部導覽：避免與作答頁的底部操作列重疊，

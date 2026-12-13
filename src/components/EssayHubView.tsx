@@ -343,9 +343,6 @@ export function EssayHubView({
             <Link href="/records?tab=essay" className="btn">
               📄 我的論述記錄與 PDF 匯出
             </Link>
-            <Link href="/tutor" className="btn">
-              🏛️ 問學伴查史實
-            </Link>
           </div>
         </div>
 

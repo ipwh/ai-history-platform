@@ -622,10 +622,11 @@ body {
   padding: 0.15rem 0.7rem;
 }
 
-/* 首頁：課題卡（整張卡可點，包含主題、進度及狀態） */
+/* 首頁：課題卡（整張卡原地展開） */
 .topic-grid {
   display: grid;
   gap: 0.85rem;
+  align-items: start;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
 }
 
@@ -634,12 +635,15 @@ body {
   .topic-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .topic-tile[data-expanded="true"] {
+    grid-column: 1 / -1;
+  }
 }
 
 .topic-tile {
   display: flex;
   flex-direction: column;
-  gap: 0.45rem;
   min-width: 0;
   padding: 0.85rem 1rem;
   border-radius: 16px;
@@ -655,9 +659,33 @@ body {
   transform: translateY(-1px);
 }
 
-.topic-tile:focus-visible {
-  outline: 2px solid var(--level-accent);
-  outline-offset: 2px;
+.topic-tile[data-expanded="true"] {
+  border-color: var(--level-accent, var(--accent));
+  box-shadow: 0 6px 18px rgba(47, 91, 215, 0.14);
+}
+
+.topic-tile[data-expanded="true"]:hover {
+  transform: none;
+}
+
+.topic-tile__trigger {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.topic-tile__trigger:focus-visible {
+  outline: 2px solid var(--level-accent, var(--accent));
+  outline-offset: 4px;
+  border-radius: 10px;
 }
 
 .topic-tile__head {
@@ -1792,4 +1820,163 @@ table.material-table th {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 700;
+}
+
+/* ── 精簡首頁歡迎列、重溫提示條、課題卡內展開面板及進階訓練分頁 ── */
+
+.home-welcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  padding: 0.95rem 1.15rem;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: linear-gradient(135deg, var(--level-tint, #eef3ff) 0%, #ffffff 70%);
+}
+
+.home-welcome__title {
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--text-strong);
+}
+
+.home-review-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.65rem 1rem;
+  border-radius: 12px;
+  border: 1px solid #f0d39a;
+  background: var(--review-tint);
+  color: var(--review-accent);
+}
+
+.home-review-bar__text {
+  font-size: 0.9rem;
+}
+
+.topic-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+  margin-top: 0.8rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+.topic-panel__section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.topic-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.topic-panel__label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.type-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.type-toggle__btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  min-height: var(--tap-min);
+  padding: 0.65rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.type-toggle__btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.type-toggle__btn[data-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 1px 3px rgba(47, 91, 215, 0.14);
+}
+
+.type-toggle__btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.type-toggle__title {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-strong);
+}
+
+.type-toggle__btn[data-selected="true"] .type-toggle__title {
+  color: var(--accent);
+}
+
+.type-toggle__desc {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.topic-panel__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1.25rem;
+}
+
+.topic-panel__controlGroup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.topic-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 0.75rem;
+}
+
+.advanced-header {
+  padding: 0.85rem 1rem;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.advanced-tab-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+@media (max-width: 520px) {
+  .type-toggle {
+    grid-template-columns: 1fr;
+  }
 }

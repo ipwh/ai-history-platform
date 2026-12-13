@@ -97,14 +97,16 @@ describe("初中論述自學模式（中一至中三）權限驗證與初中課�
     ensureStarterEssayPrompts();
     const juniorPrompts = listPublishedEssayPromptsForStudent("learner-jr", "junior");
     const seniorPrompts = listPublishedEssayPromptsForStudent("learner-jr", "senior");
-    expect(juniorPrompts.length).toBeGreaterThanOrEqual(16);
-    expect(seniorPrompts.length).toBeGreaterThanOrEqual(36);
+    expect(juniorPrompts.length).toBeGreaterThanOrEqual(34);
+    expect(seniorPrompts.length).toBeGreaterThanOrEqual(50);
     expect(juniorPrompts.every((p) => p.stage === "junior")).toBe(true);
     expect(seniorPrompts.every((p) => p.stage === "senior")).toBe(true);
 
-    // 覆蓋中一至中三全部 12 個課題（topic-1 至 topic-12）
+    // 覆蓋中一至中三全部 12 個課題（topic-1 至 topic-12），每課至少 2 題
     for (let i = 1; i <= 12; i += 1) {
-      expect(juniorPrompts.some((p) => p.topicIds.includes(`topic-${i}`))).toBe(true);
+      expect(
+        juniorPrompts.filter((p) => p.topicIds.includes(`topic-${i}`)).length,
+      ).toBeGreaterThanOrEqual(2);
     }
 
     // 依課程自然順序（topic-1 起）排列
@@ -327,5 +329,29 @@ describe("初中論述自學模式（中一至中三）權限驗證與初中課�
       }),
     );
     expect(allowedAttempt.status).toBe(201);
+  });
+
+  it("初中古代與近代課題生成預設採用對應時代，不誤套 1900–1997", async () => {
+    const ancient = await generateEssayPromptDraft({
+      stage: "junior",
+      topicIds: ["topic-1"],
+      essayType: "watershed",
+      customFocus: "農耕定居生活",
+      actorEmail: "student:learner-jr-ancient",
+      status: "published",
+    });
+    expect(ancient.prompt.timeSpan).not.toContain("1900");
+    expect(ancient.prompt.blueprint.timeBounds.startYear).toBeNull();
+
+    const renaissance = await generateEssayPromptDraft({
+      stage: "junior",
+      topicIds: ["topic-5"],
+      essayType: "comparison",
+      customFocus: "文藝復興與啟蒙運動",
+      actorEmail: "student:learner-jr-t5",
+      status: "published",
+    });
+    expect(renaissance.prompt.timeSpan).toBe("14 至 19 世紀");
+    expect(renaissance.prompt.blueprint.timeBounds).toEqual({ startYear: 1350, endYear: 1850 });
   });
 });

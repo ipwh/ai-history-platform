@@ -70,8 +70,8 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // 學生端 AI 即時出題狀態（預設展開，方便師生直接進入 AI 出題）
-  const [showAiPanel, setShowAiPanel] = useState(true);
+  // 學生端 AI 即時出題狀態（預設收合，先展示題組；點擊按鈕或帶 ?ai=1 時展開）
+  const [showAiPanel, setShowAiPanel] = useState(false);
   const [onlyPersonalAi, setOnlyPersonalAi] = useState(false);
   const [aiTopicId, setAiTopicId] = useState<string>(
     (initialStage ?? "senior") === "senior"
@@ -252,9 +252,6 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
           </button>
           <Link href="/study" className="btn">
             📚 課題脈絡與雙語詞彙
-          </Link>
-          <Link href="/tutor" className="btn">
-            🏛️ 問學伴查史實
           </Link>
         </div>
       </div>

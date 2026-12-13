@@ -25,6 +25,7 @@ import {
 import { getServerConfig, isDemoLlmMode } from "../config";
 import { getDb } from "../db/connection";
 import { requestGeminiJsonCompletion, requestJsonCompletion, type ChatMessage } from "../llm/chat-client";
+import { stripMarkdownArtifacts } from "../materials/text-utils";
 import { createEssayPrompt, getEssayReferenceSamplesByIds, listEssayReferenceSamples } from "../repositories/essays";
 import { listStudentDistributableDocumentIds } from "../repositories/materials";
 import { CURRICULUM_TOPICS, flatSectionSeeds } from "../seed/curriculum";
@@ -249,6 +250,56 @@ function buildGeneratorMessages(input: {
   ];
 }
 
+interface TopicTimeSpan {
+  timeSpan: string;
+  startYear: number | null;
+  endYear: number | null;
+}
+
+const JUNIOR_TOPIC_TIME_SPANS: Record<string, TopicTimeSpan> = {
+  "topic-1": { timeSpan: "史前時期至古代文明", startYear: null, endYear: null },
+  "topic-2": { timeSpan: "古希臘至中古歐洲時期", startYear: null, endYear: null },
+  "topic-3": { timeSpan: "7 至 15 世紀", startYear: 600, endYear: 1500 },
+  "topic-4": { timeSpan: "早期香港至十九世紀末", startYear: 1500, endYear: 1900 },
+  "topic-5": { timeSpan: "14 至 19 世紀", startYear: 1350, endYear: 1850 },
+  "topic-6": { timeSpan: "16 至 20 世紀初", startYear: 1500, endYear: 1914 },
+  "topic-7": { timeSpan: "1775–1865", startYear: 1775, endYear: 1865 },
+  "topic-8": { timeSpan: "1842–1900", startYear: 1842, endYear: 1900 },
+  "topic-9": { timeSpan: "1914–1945", startYear: 1914, endYear: 1945 },
+  "topic-10": { timeSpan: "1945–1991", startYear: 1945, endYear: 1991 },
+  "topic-11": { timeSpan: "1945–2000", startYear: 1945, endYear: 2000 },
+  "topic-12": { timeSpan: "1900–1997", startYear: 1900, endYear: 1997 },
+};
+
+/** 依課程階段及課題清單推算合理時代與年份邊界（不再誤把古代／近代課題套上 1900–1997） */
+export function defaultTimeSpanForTopics(
+  stage: EssayPromptStage,
+  topicIds: readonly string[],
+): TopicTimeSpan {
+  if (stage !== "junior") {
+    return { timeSpan: "1900–2000", startYear: 1900, endYear: 2000 };
+  }
+  const matched = topicIds
+    .map((id) => JUNIOR_TOPIC_TIME_SPANS[id])
+    .filter((item): item is TopicTimeSpan => item !== undefined);
+  if (matched.length === 0) {
+    return { timeSpan: "相關歷史時期", startYear: null, endYear: null };
+  }
+  if (matched.length === 1) return matched[0];
+  const starts = matched.map((m) => m.startYear).filter((y): y is number => y !== null);
+  const ends = matched.map((m) => m.endYear).filter((y): y is number => y !== null);
+  if (starts.length > 0 && ends.length > 0) {
+    const startYear = Math.min(...starts);
+    const endYear = Math.max(...ends);
+    return { timeSpan: `${startYear}–${endYear}`, startYear, endYear };
+  }
+  return {
+    timeSpan: matched.map((m) => m.timeSpan).join("至"),
+    startYear: null,
+    endYear: null,
+  };
+}
+
 function buildMockGeneratedDraft(input: {
   stage: EssayPromptStage;
   topicIds: string[];
@@ -270,13 +321,15 @@ function buildMockGeneratedDraft(input: {
     .join("與");
   const focus = input.customFocus?.trim();
   const studentMode = Boolean(input.isStudentPersonal);
+  const defaultSpan = defaultTimeSpanForTopics(input.stage, input.topicIds);
+  const periodLabel = defaultSpan.timeSpan;
 
   const promptByType: Record<EssayType, string> = isJunior
     ? {
-        "factor-weighing": `「${focus || topicTitles}的主要發展動力來自外在國際環境的轉變。」你是否同意此說？參考相關歷史發展，解釋你的看法。`,
-        "extent-evaluation": `在多大程度上，${focus || topicTitles}的演變是由政策改革或制度轉型所推動？參考相關史實，解釋你的看法。`,
+        "factor-weighing": `「在${periodLabel}，${focus || topicTitles}的主要發展動力來自外在環境與交流互動。」你是否同意此說？參考相關歷史發展，解釋你的看法。`,
+        "extent-evaluation": `在多大程度上，${focus || topicTitles}的演變是由制度改革或管治轉變所推動？（${periodLabel}）參考相關史實，解釋你的看法。`,
         watershed: `在多大程度上，關鍵轉捩事件構成了「${focus || topicTitles}」發展的分水嶺？參考前後期的轉變與延續，解釋你的看法。`,
-        "role-weighing": `討論在相關歷史時期，推動「${focus || topicTitles}」發展的最重要因素。`,
+        "role-weighing": `討論在${periodLabel}，推動「${focus || topicTitles}」發展的最重要因素。`,
         "event-significance": `討論「${focus || topicTitles}」對有關時期地區與社會發展的重要性。`,
         comparison: `比較「${focus || topicTitles}」中不同階段或對象的發展異同，並解釋造成差異的主要原因。`,
       }
@@ -289,7 +342,6 @@ function buildMockGeneratedDraft(input: {
         comparison: `比較二十世紀相關時期${focus || topicTitles}在現代化或國際互動方面的異同，並解釋造成差異的主要原因。`,
       };
 
-  const defaultTimeSpan = isJunior ? "1900–1997" : "1900–1997";
   const isEventOnly = input.essayType === "event-significance";
   return {
     title: `${focus || topicTitles}（${ESSAY_TYPE_LABELS[input.essayType]}${studentMode ? "練習" : "草稿"}）`.slice(
@@ -297,9 +349,9 @@ function buildMockGeneratedDraft(input: {
       72,
     ),
     promptText: promptByType[input.essayType],
-    timeSpan: studentMode ? defaultTimeSpan : `${defaultTimeSpan}（請教師依實際考點調整）`,
+    timeSpan: studentMode ? defaultSpan.timeSpan : `${defaultSpan.timeSpan}（請教師依實際考點調整）`,
     studentHints: {
-      timeSpanHint: "請先圈出題目起迄年份，並將該時期分成前後兩至三個階段作答。",
+      timeSpanHint: "請先圈出題目所屬時期，並將該時期分成前後兩至三個階段作答。",
       keyConcepts: ["相對重要性", "轉變與延續", "校本史實佐證"],
       thinkingAngles: [
         "先界定題目核心概念與評量量尺",
@@ -310,7 +362,7 @@ function buildMockGeneratedDraft(input: {
         : "切忌只寫單邊史實或空口宣稱「相比之下更重要」，應運用量尺、先決條件或影響時長比較。",
     },
     blueprint: {
-      timeBounds: { startYear: 1900, endYear: 1997 },
+      timeBounds: { startYear: defaultSpan.startYear, endYear: defaultSpan.endYear },
       requiredPeriods: studentMode
         ? ["前期階段", "後期階段"]
         : ["前期階段（請教師細化年份）", "後期階段（請教師細化年份）"],
@@ -348,13 +400,21 @@ function buildMockGeneratedDraft(input: {
 /**
  * 容錯正規化 LLM 回傳的論述題草稿 JSON，避免欄位略超字數或可選欄位為 null 而觸發格式失敗。
  */
-export function sanitizeGeneratedEssayDraftPayload(raw: unknown, essayType?: EssayType): unknown {
+export function sanitizeGeneratedEssayDraftPayload(
+  raw: unknown,
+  essayType?: EssayType,
+  stage: EssayPromptStage = "senior",
+  topicIds: readonly string[] = [],
+): unknown {
   if (!raw || typeof raw !== "object") return raw;
   const obj = raw as Record<string, unknown>;
+  const defaultSpan = defaultTimeSpanForTopics(stage, topicIds);
   const toStrArray = (v: unknown, max = 8): string[] =>
     Array.isArray(v)
       ? v
-          .map((item) => (typeof item === "string" ? item.trim() : String(item ?? "").trim()))
+          .map((item) =>
+            stripMarkdownArtifacts(typeof item === "string" ? item.trim() : String(item ?? "").trim()),
+          )
           .filter((item) => item.length > 0)
           .slice(0, max)
       : [];
@@ -378,23 +438,25 @@ export function sanitizeGeneratedEssayDraftPayload(raw: unknown, essayType?: Ess
 
   const parseYearOrNull = (val: unknown): number | null => {
     if (typeof val === "number" && Number.isFinite(val)) return Math.round(val);
-    if (typeof val === "string" && /^\d{4}$/.test(val.trim())) return Number(val.trim());
+    if (typeof val === "string" && /^\d{3,4}$/.test(val.trim())) return Number(val.trim());
     return null;
   };
 
-  const title = typeof obj.title === "string" ? obj.title.trim().slice(0, 80) : "";
+  const title =
+    typeof obj.title === "string" ? stripMarkdownArtifacts(obj.title.trim()).slice(0, 80) : "";
   const promptText =
     typeof obj.promptText === "string"
-      ? obj.promptText
-          .trim()
-          .replace(/[（(\[]\s*(?:共\s*)?\d+\s*分\s*[）)\]]\s*$/g, "")
-          .trim()
-          .slice(0, 400)
+      ? stripMarkdownArtifacts(
+          obj.promptText
+            .trim()
+            .replace(/[（(\[]\s*(?:共\s*)?\d+\s*分\s*[）)\]]\s*$/g, "")
+            .trim(),
+        ).slice(0, 400)
       : "";
   const timeSpan =
     typeof obj.timeSpan === "string" && obj.timeSpan.trim().length >= 2
-      ? obj.timeSpan.trim().slice(0, 60)
-      : "1900–1997";
+      ? stripMarkdownArtifacts(obj.timeSpan.trim()).slice(0, 60)
+      : defaultSpan.timeSpan;
 
   const requiredPeriods = toStrArray(rawBp.requiredPeriods, 8);
   const requiredDimensions = toStrArray(rawBp.requiredDimensions, 8);
@@ -403,13 +465,16 @@ export function sanitizeGeneratedEssayDraftPayload(raw: unknown, essayType?: Ess
   let endYear = parseYearOrNull(rawBounds.endYear);
   if (startYear === null || endYear === null) {
     const inferredYears = (
-      `${timeSpan} ${promptText} ${requiredPeriods.join(" ")}`.match(/\b(18\d{2}|19\d{2}|20[0-2]\d)\b/g) ?? []
+      `${timeSpan} ${promptText} ${requiredPeriods.join(" ")}`.match(/\b(1\d{3}|20[0-2]\d)\b/g) ?? []
     )
       .map(Number)
       .filter((y) => Number.isFinite(y));
     if (inferredYears.length >= 2) {
       startYear = startYear ?? Math.min(...inferredYears);
       endYear = endYear ?? Math.max(...inferredYears);
+    } else if (startYear === null && endYear === null && topicIds.length > 0) {
+      startYear = defaultSpan.startYear;
+      endYear = defaultSpan.endYear;
     }
   }
 
@@ -576,19 +641,45 @@ export async function generateEssayPromptDraft(
         emptyContentRetries: config.llm.emptyContentRetries,
         temperature: 0.4,
       };
-      const result =
-        config.llm.provider === "gemini"
-          ? await requestGeminiJsonCompletion(options, messages)
-          : await requestJsonCompletion(options, messages, config.llm.provider);
-
-      const sanitized = sanitizeGeneratedEssayDraftPayload(result.data, input.essayType);
-      const parsed = generatedDraftPayloadSchema.safeParse(sanitized);
-      if (!parsed.success) {
-        throw new Error(
-          `AI 回傳的論述題草稿格式未符合要求：${parsed.error.issues
-            .map((issue) => `${issue.path.join(".")} ${issue.message}`)
-            .join("；")}`,
+      const callLlm = async (msgs: ChatMessage[], temp: number) => {
+        const opts = { ...options, temperature: temp };
+        return config.llm.provider === "gemini"
+          ? requestGeminiJsonCompletion(opts, msgs)
+          : requestJsonCompletion(opts, msgs, config.llm.provider);
+      };
+      const validateParsedEssay = (rawData: unknown) => {
+        const sanitized = sanitizeGeneratedEssayDraftPayload(
+          rawData,
+          input.essayType,
+          stage,
+          validTopicIds,
         );
+        const parsed = generatedDraftPayloadSchema.safeParse(sanitized);
+        if (!parsed.success) {
+          throw new Error(
+            `AI 回傳的論述題草稿格式未符合要求：${parsed.error.issues
+              .map((issue) => `${issue.path.join(".")} ${issue.message}`)
+              .join("；")}`,
+          );
+        }
+        return parsed.data;
+      };
+
+      let result = await callLlm(messages, 0.4);
+      let validatedData: ReturnType<typeof validateParsedEssay>;
+      try {
+        validatedData = validateParsedEssay(result.data);
+      } catch (validationErr) {
+        const reason = validationErr instanceof Error ? validationErr.message : String(validationErr);
+        const retryMessages: ChatMessage[] = [
+          ...messages,
+          {
+            role: "user",
+            content: `上一次輸出未通過格式檢查（${reason}）。請修正並只回傳符合上述 JSON 格式的論述題與藍圖。`,
+          },
+        ];
+        result = await callLlm(retryMessages, 0.3);
+        validatedData = validateParsedEssay(result.data);
       }
 
       logLlmUsage({
@@ -603,12 +694,12 @@ export async function generateEssayPromptDraft(
       });
 
       draftData = {
-        ...parsed.data,
+        ...validatedData,
         blueprint: {
-          ...parsed.data.blueprint,
+          ...validatedData.blueprint,
           anchorBlockIds:
-            parsed.data.blueprint.anchorBlockIds.length > 0
-              ? parsed.data.blueprint.anchorBlockIds
+            validatedData.blueprint.anchorBlockIds.length > 0
+              ? validatedData.blueprint.anchorBlockIds
               : snippets.slice(0, 6).map((s) => s.id),
         },
       };

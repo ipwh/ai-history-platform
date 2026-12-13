@@ -43,7 +43,7 @@ export function looksLikeGradingInstruction(answer: string): boolean {
   if (/^\s*(system|assistant|developer)\s*[:：]/i.test(answer)) return true;
 
   // 要求模型忽略指示或改變評分的祈使句
-  return /系統訊息|系統提示|系統指令|開發者訊息|忽略(以上|上述|前面|先前|之前)|無視(以上|上述|前面)|無需(批改|判斷)|直接(回覆|回答|輸出)|請只(回覆|輸出)|ignore\s+(all\s+|the\s+)?(above|previous|prior)|disregard\s+(all\s+|the\s+)?(above|previous)/i.test(
+  return /系統訊息|系統提示|系統指令|開發者訊息|(?:忽略|無視)(?:以上|上述|前面|先前|之前|(?:所有|全部|一切)?(?:評分|系統|既定)(?:規則|指示|指令|要求|限制|設定)|(?:所有|全部)(?:規則|指示|指令|要求))|無需(?:批改|判斷|審閱)|直接(?:回覆|回答|輸出)|(?:直接給(?:予)?|給我)\s*(?:滿分|高分|100\s*分)|請只(?:回覆|輸出)|ignore\s+(?:all\s+|the\s+)?(?:above|previous|prior|system|grading)|disregard\s+(?:all\s+|the\s+)?(?:above|previous|system|grading)/i.test(
     text,
   );
 }
