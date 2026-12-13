@@ -11,22 +11,17 @@ import {
 } from "@/lib/essay-access";
 import {
   ESSAY_GRADE_BAND_META,
-  ESSAY_PROMPT_STAGES,
-  ESSAY_PROMPT_STAGE_LABELS,
   ESSAY_STAGE_SHORT_LABELS,
   ESSAY_STAGES,
-  ESSAY_THEME_SCOPE_LABELS,
   ESSAY_TYPE_LABELS,
   ESSAY_TYPES,
   type EssayGradeBand,
   type EssayPromptPublic,
   type EssayPromptStage,
-  type EssayThemeScope,
   type EssayType,
 } from "@/lib/essay-types";
 import { ALL_CURRICULUM_TOPICS, CURRICULUM_TOPICS } from "@/server/seed/curriculum";
 import { SENIOR_CURRICULUM_TOPICS } from "@/server/seed/senior-curriculum";
-import { EssayRubricPanel } from "@/components/EssayRubricPanel";
 import { EmptyState, ErrorNotice, Loading, Notice } from "@/components/ui";
 
 interface EssayPromptWithProgress extends EssayPromptPublic {
@@ -46,7 +41,14 @@ interface PromptsPayload {
   prompts: EssayPromptWithProgress[];
 }
 
-type JuniorBandFilter = "all" | "s1" | "s2" | "s3";
+type EssayGradeChoice = "s1" | "s2" | "s3" | "senior";
+
+const GRADE_CHOICES: { key: EssayGradeChoice; label: string; stage: EssayPromptStage }[] = [
+  { key: "s1", label: "中一（課題 1–4）", stage: "junior" },
+  { key: "s2", label: "中二（課題 5–8）", stage: "junior" },
+  { key: "s3", label: "中三（課題 9–12）", stage: "junior" },
+  { key: "senior", label: "高中 DSE（中四至中六）", stage: "senior" },
+];
 
 const ALL_TOPIC_MAP = new Map(
   ALL_CURRICULUM_TOPICS.map((topic) => [topic.id, topic.title]),
@@ -56,50 +58,49 @@ const JUNIOR_TOPIC_OPTIONS = [...CURRICULUM_TOPICS].sort(
   (a, b) => a.level - b.level || a.order - b.order,
 );
 
-function juniorBandForLevel(level: number | null | undefined): JuniorBandFilter {
-  if (level === 1) return "s1";
-  if (level === 2) return "s2";
-  if (level === 3) return "s3";
-  return "all";
-}
-
-function defaultJuniorTopicForLevel(level: number | null | undefined): string {
-  if (level === 1) return "topic-1";
-  if (level === 2) return "topic-5";
-  if (level === 3) return "topic-9";
-  return JUNIOR_TOPIC_OPTIONS[0]?.id ?? "topic-1";
-}
-
-function defaultJuniorTopicForBand(band: JuniorBandFilter): string {
-  if (band === "s1") return "topic-1";
-  if (band === "s2") return "topic-5";
-  if (band === "s3") return "topic-9";
-  return JUNIOR_TOPIC_OPTIONS[0]?.id ?? "topic-1";
-}
-
-function isValidJuniorBand(value: string | null): value is JuniorBandFilter {
-  return value === "all" || value === "s1" || value === "s2" || value === "s3";
-}
-
 function getTopicNumber(topicId: string | undefined): number | null {
   if (!topicId) return null;
   const match = /(\d+)$/.exec(topicId);
   return match ? Number(match[1]) : null;
 }
 
-function getJuniorBand(topicId: string | undefined): JuniorBandFilter | null {
+function getGradeChoiceForTopic(topicId: string | undefined): EssayGradeChoice | null {
+  if (!topicId) return null;
+  if (topicId.startsWith("hs-topic-")) return "senior";
   const num = getTopicNumber(topicId);
   if (num === null) return null;
-  if (num >= 9 && num <= 12) return "s3";
-  if (num >= 5 && num <= 8) return "s2";
   if (num >= 1 && num <= 4) return "s1";
+  if (num >= 5 && num <= 8) return "s2";
+  if (num >= 9 && num <= 12) return "s3";
   return null;
 }
 
+function gradeChoiceForLevel(
+  level: number | null | undefined,
+  mode: EssayMode,
+): EssayGradeChoice {
+  if (mode === "s3-bridge") {
+    if (level === 2) return "s2";
+    if (level === 3) return "s3";
+    return "s1";
+  }
+  if (level === 1) return "s1";
+  if (level === 2) return "s2";
+  if (level === 3) return "s3";
+  return "senior";
+}
+
+function topicsForGrade(grade: EssayGradeChoice) {
+  if (grade === "senior") return SENIOR_CURRICULUM_TOPICS;
+  const level = grade === "s1" ? 1 : grade === "s2" ? 2 : 3;
+  return JUNIOR_TOPIC_OPTIONS.filter((t) => t.level === level);
+}
+
 function formatJuniorBadge(topicId: string | undefined): string {
-  const band = getJuniorBand(topicId);
+  const band = getGradeChoiceForTopic(topicId);
   const num = getTopicNumber(topicId);
-  const label = band === "s3" ? "中三" : band === "s2" ? "中二" : band === "s1" ? "中一" : "初中";
+  const label =
+    band === "s3" ? "中三" : band === "s2" ? "中二" : band === "s1" ? "中一" : "初中";
   return num !== null ? `${label} · 課題 ${num}` : label;
 }
 
@@ -114,26 +115,16 @@ export function EssayHubView({
   essayMode?: EssayMode;
   initialJuniorLevel?: number | null;
 }) {
-  const initialStage: EssayPromptStage = essayMode === "s3-bridge" ? "junior" : "senior";
   const [data, setData] = useState<PromptsPayload | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [activeStage, setActiveStage] = useState<EssayPromptStage>(initialStage);
-  const [themeFilter, setThemeFilter] = useState<EssayThemeScope | "all">("all");
-  const [juniorBandFilter, setJuniorBandFilter] = useState<JuniorBandFilter>(
-    essayMode === "s3-bridge" ? juniorBandForLevel(initialJuniorLevel) : "all",
+  const [gradeChoice, setGradeChoice] = useState<EssayGradeChoice>(() =>
+    gradeChoiceForLevel(initialJuniorLevel, essayMode),
   );
   const [topicFilter, setTopicFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<EssayType | "all">("all");
+  const [onlyPersonalAi, setOnlyPersonalAi] = useState(false);
 
-  // 學生端 AI 即時生成論述題
-  const [showAiPanel, setShowAiPanel] = useState(false);
-  const [aiTopicId, setAiTopicId] = useState<string>(
-    initialStage === "junior"
-      ? defaultJuniorTopicForLevel(initialJuniorLevel)
-      : (SENIOR_CURRICULUM_TOPICS[0]?.id ?? "hs-topic-1"),
-  );
   const [aiSecondaryTopicId, setAiSecondaryTopicId] = useState<string>("");
-  const [aiEssayType, setAiEssayType] = useState<EssayType>("factor-weighing");
   const [aiFocus, setAiFocus] = useState("");
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState<unknown>(null);
@@ -148,33 +139,55 @@ export function EssayHubView({
     api
       .get<PromptsPayload>(`/api/essay/prompts?learnerId=${encodeURIComponent(learnerId)}`)
       .then((res) => {
-        if (!cancelled) {
-          setData(res);
-          const params = new URLSearchParams(window.location.search);
-          const urlStage = params.get("stage");
-          const urlBand = params.get("band");
-          const resolvedLevel = initialJuniorLevel ?? res.studentLevel ?? null;
-          if (essayMode === "s3-bridge" || res.essayMode === "s3-bridge") {
-            setActiveStage("junior");
-            if (isValidJuniorBand(urlBand)) {
-              setJuniorBandFilter(urlBand);
-              setAiTopicId(defaultJuniorTopicForBand(urlBand));
-            } else {
-              const band = juniorBandForLevel(resolvedLevel);
-              setJuniorBandFilter(band);
-              setAiTopicId(defaultJuniorTopicForLevel(resolvedLevel));
-            }
-          } else if (
-            urlStage === "junior" &&
-            (canSwitchStage || res.canSwitchStage || staffPreview || res.staffPreview)
-          ) {
-            setActiveStage("junior");
-            const band = isValidJuniorBand(urlBand) ? urlBand : "all";
-            setJuniorBandFilter(band);
-            setAiTopicId(defaultJuniorTopicForBand(band));
-          }
-          setError(null);
+        if (cancelled) return;
+        setData(res);
+        const params = new URLSearchParams(window.location.search);
+        const urlStage = params.get("stage");
+        const urlBand = params.get("band");
+        const urlTopic = params.get("topic");
+        const urlType = params.get("type");
+
+        const resolvedMode: EssayMode =
+          essayMode === "s3-bridge" || res.essayMode === "s3-bridge" ? "s3-bridge" : "full";
+        const canSwitch =
+          resolvedMode !== "s3-bridge" &&
+          Boolean(canSwitchStage || res.canSwitchStage || staffPreview || res.staffPreview);
+        const resolvedLevel = initialJuniorLevel ?? res.studentLevel ?? null;
+
+        let nextGrade: EssayGradeChoice =
+          resolvedMode === "s3-bridge"
+            ? gradeChoiceForLevel(resolvedLevel, "s3-bridge")
+            : canSwitch && urlStage === "junior"
+              ? gradeChoiceForLevel(resolvedLevel ?? 1, "s3-bridge")
+              : "senior";
+
+        if (urlBand === "s1" || urlBand === "s2" || urlBand === "s3") {
+          nextGrade = urlBand;
+        } else if (urlBand === "senior" && resolvedMode !== "s3-bridge") {
+          nextGrade = "senior";
         }
+
+        let nextTopic = "all";
+        if (urlTopic) {
+          const matchedGrade = getGradeChoiceForTopic(urlTopic);
+          if (
+            matchedGrade &&
+            (matchedGrade !== "senior" || resolvedMode !== "s3-bridge") &&
+            (matchedGrade === "senior" || resolvedMode === "s3-bridge" || canSwitch)
+          ) {
+            nextGrade = matchedGrade;
+            nextTopic = urlTopic;
+          }
+        }
+
+        setGradeChoice(nextGrade);
+        setTopicFilter(nextTopic);
+
+        if (urlType && ESSAY_TYPES.includes(urlType as EssayType)) {
+          setTypeFilter(urlType as EssayType);
+        }
+
+        setError(null);
       })
       .catch((caught: unknown) => {
         if (!cancelled) setError(caught);
@@ -187,8 +200,25 @@ export function EssayHubView({
   const effectiveMode: EssayMode =
     essayMode === "s3-bridge" || data?.essayMode === "s3-bridge" ? "s3-bridge" : "full";
   const isS3Bridge = effectiveMode === "s3-bridge";
-  const stageSwitchAllowed = !isS3Bridge && (canSwitchStage || data?.canSwitchStage || staffPreview || data?.staffPreview);
-  const currentStage: EssayPromptStage = isS3Bridge ? "junior" : activeStage;
+  const stageSwitchAllowed =
+    !isS3Bridge && (canSwitchStage || data?.canSwitchStage || staffPreview || data?.staffPreview);
+
+  const effectiveGrade: EssayGradeChoice = isS3Bridge
+    ? gradeChoice === "senior"
+      ? "s1"
+      : gradeChoice
+    : stageSwitchAllowed
+      ? gradeChoice
+      : "senior";
+  const currentStage: EssayPromptStage = effectiveGrade === "senior" ? "senior" : "junior";
+
+  const visibleGradeChoices = isS3Bridge
+    ? GRADE_CHOICES.filter((g) => g.stage === "junior")
+    : stageSwitchAllowed
+      ? GRADE_CHOICES
+      : GRADE_CHOICES.filter((g) => g.stage === "senior");
+
+  const topicOptions = useMemo(() => topicsForGrade(effectiveGrade), [effectiveGrade]);
 
   const stagePrompts = useMemo(() => {
     const prompts = data?.prompts ?? [];
@@ -197,17 +227,28 @@ export function EssayHubView({
 
   const filtered = useMemo(() => {
     return stagePrompts.filter((item) => {
-      if (currentStage === "senior" && themeFilter !== "all" && item.curriculumTheme !== themeFilter) {
+      if (
+        effectiveGrade !== "senior" &&
+        getGradeChoiceForTopic(item.topicIds[0]) !== effectiveGrade
+      ) {
         return false;
-      }
-      if (currentStage === "junior" && juniorBandFilter !== "all") {
-        if (getJuniorBand(item.topicIds[0]) !== juniorBandFilter) return false;
       }
       if (topicFilter !== "all" && !item.topicIds.includes(topicFilter)) return false;
       if (typeFilter !== "all" && item.essayType !== typeFilter) return false;
+      if (onlyPersonalAi && !item.isPersonalAi) return false;
       return true;
     });
-  }, [stagePrompts, currentStage, themeFilter, juniorBandFilter, topicFilter, typeFilter]);
+  }, [stagePrompts, effectiveGrade, topicFilter, typeFilter, onlyPersonalAi]);
+
+  const personalAiCount = useMemo(
+    () =>
+      stagePrompts.filter(
+        (p) =>
+          p.isPersonalAi &&
+          (effectiveGrade === "senior" || getGradeChoiceForTopic(p.topicIds[0]) === effectiveGrade),
+      ).length,
+    [stagePrompts, effectiveGrade],
+  );
 
   if (error) return <ErrorNotice error={error} />;
   if (!data) {
@@ -223,40 +264,41 @@ export function EssayHubView({
   }
 
   const visibleStages = isS3Bridge ? ESSAY_BRIDGE_STAGES : ESSAY_STAGES;
-  const completedCount = stagePrompts.filter(
-    (p) => p.progress.completedStages.some((st) => isStageAllowedInMode(st, effectiveMode)),
+  const completedCount = stagePrompts.filter((p) =>
+    p.progress.completedStages.some((st) => isStageAllowedInMode(st, effectiveMode)),
   ).length;
   const fullCompletedCount = stagePrompts.filter((p) =>
     p.progress.completedStages.includes("full"),
   ).length;
 
-  function handleStageChange(nextStage: EssayPromptStage) {
-    setActiveStage(nextStage);
-    setThemeFilter("all");
-    setJuniorBandFilter("all");
+  const canGenerateAi = topicFilter !== "all";
+  const showGradeSelect = visibleGradeChoices.length > 1;
+
+  function handleGradeSelect(nextGrade: EssayGradeChoice) {
+    setGradeChoice(nextGrade);
     setTopicFilter("all");
-    setTypeFilter("all");
-    setAiTopicId(
-      nextStage === "junior"
-        ? (JUNIOR_TOPIC_OPTIONS[0]?.id ?? "topic-1")
-        : (SENIOR_CURRICULUM_TOPICS[0]?.id ?? "hs-topic-1"),
-    );
     setAiSecondaryTopicId("");
+    setOnlyPersonalAi(false);
     setGeneratedEssay(null);
     setAiError(null);
   }
 
   async function handleAiGenerateEssay(e: React.FormEvent) {
     e.preventDefault();
+    if (!canGenerateAi) return;
     setAiGenerating(true);
     setAiError(null);
     setGeneratedEssay(null);
+    const chosenType: EssayType =
+      typeFilter !== "all"
+        ? typeFilter
+        : ESSAY_TYPES[stagePrompts.length % ESSAY_TYPES.length];
     try {
       const learnerId = getLearnerId();
       const topicIds =
-        aiSecondaryTopicId && aiSecondaryTopicId !== aiTopicId
-          ? [aiTopicId, aiSecondaryTopicId]
-          : [aiTopicId];
+        aiSecondaryTopicId && aiSecondaryTopicId !== topicFilter
+          ? [topicFilter, aiSecondaryTopicId]
+          : [topicFilter];
       const res = await api.post<{
         prompt: EssayPromptPublic;
         usedDemoFallback: boolean;
@@ -264,7 +306,7 @@ export function EssayHubView({
       }>("/api/essay/generate", {
         stage: currentStage,
         topicIds,
-        essayType: aiEssayType,
+        essayType: chosenType,
         customFocus: aiFocus.trim() || undefined,
         learnerId,
       });
@@ -288,18 +330,6 @@ export function EssayHubView({
       );
       setGeneratedEssay({ prompt: res.prompt, warnings: res.warnings });
       setAiFocus("");
-      if (themeFilter !== "all" && themeFilter !== res.prompt.curriculumTheme) {
-        setThemeFilter("all");
-      }
-      if (juniorBandFilter !== "all" && getJuniorBand(res.prompt.topicIds[0]) !== juniorBandFilter) {
-        setJuniorBandFilter("all");
-      }
-      if (topicFilter !== "all" && !res.prompt.topicIds.includes(topicFilter)) {
-        setTopicFilter("all");
-      }
-      if (typeFilter !== "all" && typeFilter !== res.prompt.essayType) {
-        setTypeFilter("all");
-      }
     } catch (caught: unknown) {
       setAiError(caught);
     } finally {
@@ -307,268 +337,108 @@ export function EssayHubView({
     }
   }
 
-  const aiTopicOptions = currentStage === "junior" ? JUNIOR_TOPIC_OPTIONS : SENIOR_CURRICULUM_TOPICS;
+  const secondaryTopicPool = currentStage === "junior" ? JUNIOR_TOPIC_OPTIONS : SENIOR_CURRICULUM_TOPICS;
+  const seniorThemeATopics = SENIOR_CURRICULUM_TOPICS.filter((t) => Number(getTopicNumber(t.id)) <= 3);
+  const seniorThemeBTopics = SENIOR_CURRICULUM_TOPICS.filter((t) => Number(getTopicNumber(t.id)) >= 4);
 
   return (
-    <div className="flex flex-col gap-5">
-      <section className="card flex flex-col gap-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold" style={{ color: "var(--accent)" }}>
-              {isS3Bridge || currentStage === "junior"
-                ? "初中論述自學專區（中一至中三） ・ 審題拆解 ＋ PEEL 單段精練（Beta）"
-                : "中四至中六中文組專區 ・ HKDSE 歷史科試卷二（25 分制校準・Beta）"}
-            </p>
-            <h1 className="text-2xl font-bold mt-1">
-              {isS3Bridge || currentStage === "junior"
-                ? "🌱 初中論述自學工作坊 (Beta)"
-                : "✍️ DSE 歷史科論述自學工作坊 (Beta)"}
-            </h1>
-            <p className="text-sm text-gray-600 mt-1">
-              {isS3Bridge
-                ? "以中一至中三初中歷史課題練習「審題拆解 → PEEL 單段」（不設 DSE 等級評定）。"
-                : currentStage === "junior"
-                  ? "使用初中課題（課題 1 至 12）進行中一至中三論述自學訓練。"
-                  : "四階鷹架練習（審題 → 論綱 → 單段 → 完整論述）；全文達 350 字附參考等級區間。"}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setShowAiPanel((prev) => !prev)}
-            >
-              {showAiPanel ? "收起 AI 出題" : "✨ AI 即時生成論述題"}
-            </button>
-            <Link href="/records?tab=essay" className="btn">
-              📄 我的論述記錄與 PDF 匯出
-            </Link>
-          </div>
-        </div>
-
-        {stageSwitchAllowed ? (
-          <div className="level-tabs" role="tablist" aria-label="選擇論述題課程階段">
-            {ESSAY_PROMPT_STAGES.map((st) => (
-              <button
-                key={st}
-                type="button"
-                role="tab"
-                aria-selected={currentStage === st}
-                className={`level-tab ${currentStage === st ? "level-tab--active" : ""}`}
-                onClick={() => handleStageChange(st)}
-              >
-                {ESSAY_PROMPT_STAGE_LABELS[st]}
-              </button>
-            ))}
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap gap-2 text-xs">
-          <span className="badge badge-accent">已開放題目：{stagePrompts.length} 題</span>
-          <span className="badge badge-success">曾練習題目：{completedCount} 題</span>
-          {!isS3Bridge && currentStage === "senior" ? (
-            <span className="badge">完成完整論述：{fullCompletedCount} 題</span>
-          ) : null}
-        </div>
-
-        {!isS3Bridge && currentStage === "senior" ? <EssayRubricPanel /> : null}
-
-        {staffPreview || data.staffPreview ? (
-          <Notice tone="info">
-            教職員預覽模式（可切換高中 DSE 及初中中一至中三論述題庫，不影響學生統計）。
-            <Link href="/teacher/essays" className="underline ml-2 font-semibold">
-              前往教師端管理題目 →
-            </Link>
-          </Notice>
-        ) : null}
-      </section>
-
-      {showAiPanel ? (
-        <form
-          onSubmit={handleAiGenerateEssay}
-          className="card flex flex-col gap-3"
-          style={{ borderColor: "var(--accent)" }}
-        >
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 className="font-bold text-base">
-                {currentStage === "junior"
-                  ? "✨ AI 個人化初中論述題即時生成"
-                  : "✨ AI 個人化 DSE 論述題即時生成"}
-              </h2>
-              <p className="text-xs text-gray-600">
-                {currentStage === "junior"
-                  ? "按初中課題與題型即時生成原創論述題與審題提示（僅你本人可見）。"
-                  : "按高中課題與題型即時生成原創論述題與審題提示（僅你本人可見）。"}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-semibold">主要課題</span>
-              <select
-                className="input"
-                value={aiTopicId}
-                onChange={(e) => setAiTopicId(e.target.value)}
-              >
-                {aiTopicOptions.map((topic) => (
-                  <option key={topic.id} value={topic.id}>
-                    {topic.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-semibold">跨課題配搭（選填）</span>
-              <select
-                className="input"
-                value={aiSecondaryTopicId}
-                onChange={(e) => setAiSecondaryTopicId(e.target.value)}
-              >
-                <option value="">單一課題練習</option>
-                {aiTopicOptions
-                  .filter((t) => t.id !== aiTopicId)
-                  .map((topic) => (
-                    <option key={topic.id} value={topic.id}>
-                      {topic.title}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-semibold">
-                {currentStage === "junior" ? "論述題型" : "DSE 卷二題型"}
-              </span>
-              <select
-                className="input"
-                value={aiEssayType}
-                onChange={(e) => setAiEssayType(e.target.value as EssayType)}
-              >
-                {ESSAY_TYPES.map((type) => (
-                  <option key={type} value={type}>
-                    {ESSAY_TYPE_LABELS[type]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-semibold">想聚焦的事件、人物或時期（選填）</span>
-            <input
-              className="input"
-              placeholder={
-                currentStage === "junior"
-                  ? "例如：第一次世界大戰成因、冷戰起源、戰後香港經濟、文藝復興"
-                  : "例如：1950–1980 年代香港工業化、冷戰緩和政策、日本大正民主"
-              }
-              value={aiFocus}
-              onChange={(e) => setAiFocus(e.target.value)}
-            />
-          </label>
-
-          {aiError ? <ErrorNotice error={aiError} /> : null}
-
-          {generatedEssay ? (
-            <Notice tone="info">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-bold">已為你生成：{generatedEssay.prompt.title}</p>
-                  <p className="text-xs mt-0.5">{generatedEssay.prompt.promptText}</p>
-                  {generatedEssay.warnings.length > 0 ? (
-                    <p className="text-xs text-amber-800 mt-1">
-                      {generatedEssay.warnings.join("；")}
-                    </p>
-                  ) : null}
-                </div>
-                <Link href={`/essay/${generatedEssay.prompt.id}`} className="btn btn-primary text-xs">
-                  立即進入工作坊練習 →
-                </Link>
-              </div>
-            </Notice>
-          ) : null}
-
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn text-xs" onClick={() => setShowAiPanel(false)}>
-              關閉
-            </button>
-            <button type="submit" className="btn btn-primary text-xs" disabled={aiGenerating}>
-              {aiGenerating ? "正在生成論述題與審題提示…" : "✨ 立即生成論述題"}
-            </button>
-          </div>
-        </form>
+    <div className="space-y-4">
+      {staffPreview || data.staffPreview ? (
+        <Notice tone="info">
+          教職員預覽模式（可切換中一至中三及高中 DSE 論述題庫，不影響學生統計）。
+          <Link href="/teacher/essays" className="underline ml-2 font-semibold">
+            前往教師端管理題目 →
+          </Link>
+        </Notice>
       ) : null}
 
-      <section className="card flex flex-col gap-3">
-        <h2 className="font-semibold text-sm">篩選論述題</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {currentStage === "junior" ? (
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-medium text-gray-600">初中年級範圍</span>
+      <form onSubmit={handleAiGenerateEssay} className="card space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="badge badge-accent">
+              {isS3Bridge || currentStage === "junior" ? "初中論述 · 審題 → PEEL 單段" : "高中 DSE 論述 · 四階鷹架"}
+              {" · "}開放 {stagePrompts.length} 題
+            </span>
+            <span className="badge badge-success">曾練習：{completedCount} 題</span>
+            {!isS3Bridge && currentStage === "senior" ? (
+              <span className="badge">完成完整論述：{fullCompletedCount} 題</span>
+            ) : null}
+          </div>
+          <Link href="/records?tab=essay" className="btn btn-sm">
+            📄 我的論述記錄與 PDF 匯出
+          </Link>
+        </div>
+
+        {/* 步驟 1：單行條件列 */}
+        <div className={`grid gap-3 ${showGradeSelect ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
+          {showGradeSelect ? (
+            <label className="block space-y-1 text-xs">
+              <span className="font-semibold text-slate-700">① 年級／課程階段</span>
               <select
                 className="input"
-                value={juniorBandFilter}
-                onChange={(event) => {
-                  const nextBand = event.target.value as JuniorBandFilter;
-                  setJuniorBandFilter(nextBand);
-                  if (nextBand !== "all" && getJuniorBand(aiTopicId) !== nextBand) {
-                    setAiTopicId(defaultJuniorTopicForBand(nextBand));
-                  }
-                }}
+                value={effectiveGrade}
+                onChange={(e) => handleGradeSelect(e.target.value as EssayGradeChoice)}
               >
-                <option value="all">全部初中課題（課題 1–12）</option>
-                <option value="s1">中一課題（課題 1–4）</option>
-                <option value="s2">中二課題（課題 5–8）</option>
-                <option value="s3">中三課題（課題 9–12）</option>
+                {visibleGradeChoices.map((g) => (
+                  <option key={g.key} value={g.key}>
+                    {g.label}
+                  </option>
+                ))}
               </select>
             </label>
-          ) : (
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-medium text-gray-600">高中課程主題</span>
-              <select
-                className="input"
-                value={themeFilter}
-                onChange={(event) => setThemeFilter(event.target.value as EssayThemeScope | "all")}
-              >
-                <option value="all">全部主題</option>
-                <option value="A">{ESSAY_THEME_SCOPE_LABELS.A}</option>
-                <option value="B">{ESSAY_THEME_SCOPE_LABELS.B}</option>
-                <option value="AB">{ESSAY_THEME_SCOPE_LABELS.AB}</option>
-              </select>
-            </label>
-          )}
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-gray-600">
-              {currentStage === "junior" ? "初中課題" : "高中課題"}
+          ) : null}
+
+          <label className="block space-y-1 text-xs">
+            <span className="font-semibold text-slate-700">
+              {showGradeSelect ? "② 課題" : "① 高中 DSE 課題"}
             </span>
             <select
               className="input"
               value={topicFilter}
-              onChange={(event) => setTopicFilter(event.target.value)}
+              onChange={(e) => {
+                setTopicFilter(e.target.value);
+                if (aiSecondaryTopicId === e.target.value) setAiSecondaryTopicId("");
+              }}
             >
-              <option value="all">
-                {currentStage === "junior" ? "全部初中課題" : "全部 5 個高中課題"}
-              </option>
-              {(currentStage === "junior" ? JUNIOR_TOPIC_OPTIONS : SENIOR_CURRICULUM_TOPICS).map(
-                (topic) => (
+              <option value="all">全部本級課題（{topicOptions.length} 個）</option>
+              {effectiveGrade === "senior" ? (
+                <>
+                  <optgroup label="主題甲：二十世紀亞洲的現代化與蛻變">
+                    {seniorThemeATopics.map((topic) => (
+                      <option key={topic.id} value={topic.id}>
+                        {topic.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="主題乙：二十世紀世界的衝突與合作">
+                    {seniorThemeBTopics.map((topic) => (
+                      <option key={topic.id} value={topic.id}>
+                        {topic.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                </>
+              ) : (
+                topicOptions.map((topic) => (
                   <option key={topic.id} value={topic.id}>
                     {topic.title}
                   </option>
-                ),
+                ))
               )}
             </select>
           </label>
-          <label className="flex flex-col gap-1 text-xs">
-            <span className="font-medium text-gray-600">
+
+          <label className="block space-y-1 text-xs">
+            <span className="font-semibold text-slate-700">
+              {showGradeSelect ? "③ " : "② "}
               {currentStage === "junior" ? "論述題型" : "DSE 卷二題型"}
             </span>
             <select
               className="input"
               value={typeFilter}
-              onChange={(event) => setTypeFilter(event.target.value as EssayType | "all")}
+              onChange={(e) => setTypeFilter(e.target.value as EssayType | "all")}
             >
-              <option value="all">全部題型</option>
+              <option value="all">全部題型（AI 出題自動挑選）</option>
               {ESSAY_TYPES.map((type) => (
                 <option key={type} value={type}>
                   {ESSAY_TYPE_LABELS[type]}
@@ -577,7 +447,98 @@ export function EssayHubView({
             </select>
           </label>
         </div>
-      </section>
+
+        {/* 步驟 2：精簡行動列 */}
+        <div className="guided-action-bar">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-slate-900">
+              平台題目：{filtered.length} 題
+            </span>
+            {personalAiCount > 0 ? (
+              <button
+                type="button"
+                className={`chip ${onlyPersonalAi ? "chip--selected" : ""}`}
+                onClick={() => setOnlyPersonalAi((prev) => !prev)}
+              >
+                ✨ 只看我的 AI 題目（{personalAiCount}）
+              </button>
+            ) : null}
+            {!canGenerateAi ? (
+              <span className="text-meta">
+                可直接於下方點題練習，或選定單一課題後按右側 AI 生成新題
+              </span>
+            ) : null}
+          </div>
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            disabled={!canGenerateAi || aiGenerating}
+          >
+            {aiGenerating ? "正在生成論述題…" : "✨ 按以上條件 AI 出新題"}
+          </button>
+        </div>
+
+        {canGenerateAi ? (
+          <details className="text-xs">
+            <summary className="cursor-pointer font-semibold text-slate-600">
+              ▸ 進階自訂條件（跨課題配搭／聚焦事件，選填）
+            </summary>
+            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700">跨課題配搭（選填）</span>
+                <select
+                  className="input"
+                  value={aiSecondaryTopicId}
+                  onChange={(e) => setAiSecondaryTopicId(e.target.value)}
+                >
+                  <option value="">單一課題練習</option>
+                  {secondaryTopicPool
+                    .filter((t) => t.id !== topicFilter)
+                    .map((topic) => (
+                      <option key={topic.id} value={topic.id}>
+                        {topic.title}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700">想聚焦的事件、人物或時期（選填）</span>
+                <input
+                  className="input"
+                  placeholder={
+                    currentStage === "junior"
+                      ? "例如：一次大戰成因、冷戰起源、文藝復興"
+                      : "例如：戰後香港工業化、冷戰緩和、大正民主"
+                  }
+                  value={aiFocus}
+                  onChange={(e) => setAiFocus(e.target.value)}
+                />
+              </label>
+            </div>
+          </details>
+        ) : null}
+
+        {aiError ? <ErrorNotice error={aiError} /> : null}
+
+        {generatedEssay ? (
+          <Notice tone="info">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-bold">已為你生成：{generatedEssay.prompt.title}</p>
+                <p className="text-xs mt-0.5">{generatedEssay.prompt.promptText}</p>
+                {generatedEssay.warnings.length > 0 ? (
+                  <p className="text-xs text-amber-800 mt-1">
+                    {generatedEssay.warnings.join("；")}
+                  </p>
+                ) : null}
+              </div>
+              <Link href={`/essay/${generatedEssay.prompt.id}`} className="btn btn-primary btn-sm">
+                立即進入工作坊練習 →
+              </Link>
+            </div>
+          </Notice>
+        ) : null}
+      </form>
 
       {filtered.length === 0 ? (
         <EmptyState
@@ -588,17 +549,16 @@ export function EssayHubView({
               type="button"
               className="btn"
               onClick={() => {
-                setThemeFilter("all");
-                setJuniorBandFilter("all");
                 setTopicFilter("all");
                 setTypeFilter("all");
+                setOnlyPersonalAi(false);
               }}
             >
               重設篩選條件
             </button>
           }
         >
-          可放寬主題、課題或題型篩選，或點擊上方「AI 即時生成論述題」。
+          可放寬課題或題型篩選，或選定單一課題後按「✨ 按以上條件 AI 出新題」。
         </EmptyState>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -627,9 +587,9 @@ export function EssayHubView({
                   </div>
 
                   <h2 className="text-base font-bold leading-snug">{prompt.title}</h2>
-                  <p className="text-sm text-gray-700 leading-relaxed">{prompt.promptText}</p>
+                  <p className="text-sm leading-relaxed text-slate-700">{prompt.promptText}</p>
 
-                  <div className="flex flex-wrap gap-1 text-xs text-gray-500">
+                  <div className="flex flex-wrap gap-1 text-xs text-slate-500">
                     {prompt.topicIds.map((topicId) => (
                       <span key={topicId} className="badge">
                         {ALL_TOPIC_MAP.get(topicId) ?? topicId}
@@ -640,7 +600,7 @@ export function EssayHubView({
 
                 <div className="flex flex-col gap-2 pt-2 border-t" style={{ borderColor: "var(--border)" }}>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-gray-500">階段進度：</span>
+                    <span className="text-meta">階段進度：</span>
                     {visibleStages.map((stage) => {
                       const done = prompt.progress.completedStages.includes(stage);
                       const inDraft = prompt.progress.draftStages.includes(stage);

@@ -6,7 +6,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   DBQ_SKILLS,
   DBQ_SKILL_META,
-  DBQ_STAGE_LABELS,
   type DbqPromptListItem,
   type DbqPromptPublic,
   type DbqSkill,
@@ -27,22 +26,30 @@ interface GenerateStudentDbqResponse {
   warnings: string[];
 }
 
-type JuniorBandFilter = "all" | "s1" | "s2" | "s3";
+type DbqGradeBand = "s1" | "s2" | "s3" | "senior";
 
-const JUNIOR_TOPIC_OPTIONS = ALL_CURRICULUM_TOPICS.filter(
-  (t) => t.level !== SENIOR_SECONDARY_LEVEL,
-).map((t) => ({ id: t.id, title: t.title }));
+const GRADE_BAND_META: { key: DbqGradeBand; label: string; stage: DbqStage }[] = [
+  { key: "s1", label: "中一（課題 1–4）", stage: "junior" },
+  { key: "s2", label: "中二（課題 5–8）", stage: "junior" },
+  { key: "s3", label: "中三（課題 9–12）", stage: "junior" },
+  { key: "senior", label: "高中 DSE（中四至中六）", stage: "senior" },
+];
 
-const SENIOR_TOPIC_OPTIONS = ALL_CURRICULUM_TOPICS.filter(
+const SENIOR_TOPICS = ALL_CURRICULUM_TOPICS.filter(
   (t) => t.level === SENIOR_SECONDARY_LEVEL,
-).map((t) => ({ id: t.id, title: t.title }));
+);
+
+const JUNIOR_TOPICS = ALL_CURRICULUM_TOPICS.filter(
+  (t) => t.level !== SENIOR_SECONDARY_LEVEL,
+);
 
 function getTopicNumber(topicId: string): number | null {
   const match = /(\d+)$/.exec(topicId);
   return match ? Number(match[1]) : null;
 }
 
-function getJuniorBand(topicId: string): JuniorBandFilter | null {
+function getGradeBandForTopic(topicId: string): DbqGradeBand | null {
+  if (topicId.startsWith("hs-topic-")) return "senior";
   const num = getTopicNumber(topicId);
   if (num === null) return null;
   if (num >= 1 && num <= 4) return "s1";
@@ -51,34 +58,54 @@ function getJuniorBand(topicId: string): JuniorBandFilter | null {
   return null;
 }
 
+function initialGradeBand(
+  initialStage?: DbqStage,
+  initialJuniorLevel?: 1 | 2 | 3 | null,
+): DbqGradeBand {
+  if (initialStage === "junior") {
+    if (initialJuniorLevel === 1) return "s1";
+    if (initialJuniorLevel === 2) return "s2";
+    if (initialJuniorLevel === 3) return "s3";
+    return "s1";
+  }
+  return "senior";
+}
+
+function topicsForGrade(band: DbqGradeBand) {
+  if (band === "senior") return SENIOR_TOPICS;
+  const level = band === "s1" ? 1 : band === "s2" ? 2 : 3;
+  return JUNIOR_TOPICS.filter((t) => t.level === level);
+}
+
 function formatTopicBadge(item: DbqPromptListItem): string {
   const num = getTopicNumber(item.topicId);
   if (item.stage === "senior") {
     return num !== null ? `高中 · 課題 ${num}` : "高中課程";
   }
-  const band = getJuniorBand(item.topicId);
-  const gradeLabel = band === "s1" ? "中一" : band === "s2" ? "中二" : band === "s3" ? "中三" : "初中";
+  const band = getGradeBandForTopic(item.topicId);
+  const gradeLabel =
+    band === "s1" ? "中一" : band === "s2" ? "中二" : band === "s3" ? "中三" : "初中";
   return num !== null ? `${gradeLabel} · 課題 ${num}` : gradeLabel;
 }
 
-export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
-  const [stage, setStage] = useState<DbqStage>(initialStage ?? "senior");
+export function DbqHubView({
+  initialStage,
+  initialJuniorLevel = null,
+}: {
+  initialStage?: DbqStage;
+  initialJuniorLevel?: 1 | 2 | 3 | null;
+}) {
+  const [gradeBand, setGradeBand] = useState<DbqGradeBand>(() =>
+    initialGradeBand(initialStage, initialJuniorLevel),
+  );
+  const [selectedTopicId, setSelectedTopicId] = useState<string>("all");
   const [skillFilter, setSkillFilter] = useState<DbqSkill | "all">("all");
-  const [juniorBandFilter, setJuniorBandFilter] = useState<JuniorBandFilter>("all");
-  const [seniorTopicFilter, setSeniorTopicFilter] = useState<string>("all");
+  const [onlyPersonalAi, setOnlyPersonalAi] = useState(false);
+
   const [prompts, setPrompts] = useState<DbqPromptListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // 學生端 AI 即時出題狀態（預設收合，先展示題組；點擊按鈕或帶 ?ai=1 時展開）
-  const [showAiPanel, setShowAiPanel] = useState(false);
-  const [onlyPersonalAi, setOnlyPersonalAi] = useState(false);
-  const [aiTopicId, setAiTopicId] = useState<string>(
-    (initialStage ?? "senior") === "senior"
-      ? (SENIOR_TOPIC_OPTIONS[0]?.id ?? "hs-topic-1")
-      : (JUNIOR_TOPIC_OPTIONS[0]?.id ?? "topic-1"),
-  );
-  const [aiSkill, setAiSkill] = useState<DbqSkill>("clue-inference");
   const [aiFocus, setAiFocus] = useState("");
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
@@ -98,32 +125,34 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
         const params = new URLSearchParams(window.location.search);
         const urlStage = params.get("stage");
         const urlTopic = params.get("topic");
-        const urlAi = params.get("ai");
-        if (urlAi === "1") {
-          setShowAiPanel(true);
+        const urlSkill = params.get("skill");
+
+        let nextBand: DbqGradeBand = initialGradeBand(
+          initialStage ?? data.defaultStage,
+          initialJuniorLevel,
+        );
+        let nextTopic = "all";
+
+        if (urlTopic) {
+          const topicBand = getGradeBandForTopic(urlTopic);
+          if (topicBand) {
+            nextBand = topicBand;
+            nextTopic = urlTopic;
+          }
+        } else if (urlStage === "senior") {
+          nextBand = "senior";
+        } else if (urlStage === "junior") {
+          nextBand =
+            initialJuniorLevel === 2 ? "s2" : initialJuniorLevel === 3 ? "s3" : "s1";
         }
-        if (urlStage === "junior" || urlStage === "senior") {
-          setStage(urlStage);
-          const opts = urlStage === "senior" ? SENIOR_TOPIC_OPTIONS : JUNIOR_TOPIC_OPTIONS;
-          setAiTopicId(
-            urlTopic && opts.some((t) => t.id === urlTopic)
-              ? urlTopic
-              : (opts[0]?.id ?? (urlStage === "senior" ? "hs-topic-1" : "topic-1")),
-          );
-        } else if (urlTopic && SENIOR_TOPIC_OPTIONS.some((t) => t.id === urlTopic)) {
-          setStage("senior");
-          setAiTopicId(urlTopic);
-        } else if (urlTopic && JUNIOR_TOPIC_OPTIONS.some((t) => t.id === urlTopic)) {
-          setStage("junior");
-          setAiTopicId(urlTopic);
-        } else if (!initialStage) {
-          setStage(data.defaultStage);
-          setAiTopicId(
-            data.defaultStage === "senior"
-              ? (SENIOR_TOPIC_OPTIONS[0]?.id ?? "hs-topic-1")
-              : (JUNIOR_TOPIC_OPTIONS[0]?.id ?? "topic-1"),
-          );
+
+        setGradeBand(nextBand);
+        setSelectedTopicId(nextTopic);
+
+        if (urlSkill && DBQ_SKILLS.includes(urlSkill as DbqSkill)) {
+          setSkillFilter(urlSkill as DbqSkill);
         }
+
         setLoading(false);
       })
       .catch((err) => {
@@ -134,25 +163,35 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
     return () => {
       active = false;
     };
-  }, [initialStage]);
+  }, [initialStage, initialJuniorLevel]);
+
+  const stage: DbqStage = gradeBand === "senior" ? "senior" : "junior";
+  const gradeTopicOptions = useMemo(() => topicsForGrade(gradeBand), [gradeBand]);
 
   const filtered = useMemo(() => {
     return prompts.filter((p) => {
       if (p.stage !== stage) return false;
+      if (gradeBand !== "senior" && getGradeBandForTopic(p.topicId) !== gradeBand) return false;
+      if (selectedTopicId !== "all" && p.topicId !== selectedTopicId) return false;
       if (onlyPersonalAi && !p.isPersonalAi) return false;
       if (skillFilter !== "all" && p.skillType !== skillFilter) return false;
-      if (stage === "junior" && juniorBandFilter !== "all") {
-        if (getJuniorBand(p.topicId) !== juniorBandFilter) return false;
-      }
-      if (stage === "senior" && seniorTopicFilter !== "all") {
-        if (p.topicId !== seniorTopicFilter) return false;
-      }
       return true;
     });
-  }, [prompts, stage, onlyPersonalAi, skillFilter, juniorBandFilter, seniorTopicFilter]);
+  }, [prompts, stage, gradeBand, selectedTopicId, onlyPersonalAi, skillFilter]);
 
   const personalAiCount = useMemo(
-    () => prompts.filter((p) => p.stage === stage && p.isPersonalAi).length,
+    () =>
+      prompts.filter(
+        (p) =>
+          p.stage === stage &&
+          p.isPersonalAi &&
+          (gradeBand === "senior" || getGradeBandForTopic(p.topicId) === gradeBand),
+      ).length,
+    [prompts, stage, gradeBand],
+  );
+
+  const stageCount = useMemo(
+    () => prompts.filter((p) => p.stage === stage).length,
     [prompts, stage],
   );
 
@@ -161,45 +200,32 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
     [prompts, stage],
   );
 
-  function handleStageChange(nextStage: DbqStage) {
-    setStage(nextStage);
+  const canGenerateAi = selectedTopicId !== "all";
+
+  function handleGradeChange(nextBand: DbqGradeBand) {
+    setGradeBand(nextBand);
+    setSelectedTopicId("all");
     setOnlyPersonalAi(false);
-    setJuniorBandFilter("all");
-    setSeniorTopicFilter("all");
-    setAiTopicId(
-      nextStage === "senior"
-        ? (SENIOR_TOPIC_OPTIONS[0]?.id ?? "hs-topic-1")
-        : (JUNIOR_TOPIC_OPTIONS[0]?.id ?? "topic-1"),
-    );
     setGeneratedPrompt(null);
     setGenError(null);
-  }
-
-  function handleJuniorBandChange(bandKey: JuniorBandFilter) {
-    setJuniorBandFilter(bandKey);
-    if (bandKey === "s1") setAiTopicId("topic-1");
-    else if (bandKey === "s2") setAiTopicId("topic-5");
-    else if (bandKey === "s3") setAiTopicId("topic-9");
-  }
-
-  function handleSeniorTopicFilterChange(topicKey: string) {
-    setSeniorTopicFilter(topicKey);
-    if (topicKey !== "all") {
-      setAiTopicId(topicKey);
-    }
   }
 
   async function handleStudentGenerate(e: React.FormEvent) {
     e.preventDefault();
+    if (!canGenerateAi) return;
     setGenerating(true);
     setGenError(null);
     setGeneratedPrompt(null);
+    const chosenSkill: DbqSkill =
+      skillFilter !== "all"
+        ? skillFilter
+        : DBQ_SKILLS[prompts.length % DBQ_SKILLS.length];
     try {
       const learnerId = getLearnerId();
       const res = await api.post<GenerateStudentDbqResponse>("/api/dbq/generate", {
         stage,
-        topicId: aiTopicId,
-        skillType: aiSkill,
+        topicId: selectedTopicId,
+        skillType: chosenSkill,
         customFocus: aiFocus.trim() || undefined,
         learnerId,
       });
@@ -211,16 +237,6 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
         statusLabel: "尚未作答",
       };
       setPrompts((prev) => [listItem, ...prev]);
-      if (skillFilter !== "all" && skillFilter !== res.prompt.skillType) {
-        setSkillFilter("all");
-      }
-      if (stage === "junior" && juniorBandFilter !== "all") {
-        const genBand = getJuniorBand(res.prompt.topicId);
-        if (genBand !== juniorBandFilter) setJuniorBandFilter("all");
-      }
-      if (stage === "senior" && seniorTopicFilter !== "all" && seniorTopicFilter !== res.prompt.topicId) {
-        setSeniorTopicFilter("all");
-      }
       setGeneratedPrompt({ prompt: res.prompt, warnings: res.warnings });
       setAiFocus("");
     } catch (err) {
@@ -230,231 +246,148 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
     }
   }
 
-  const aiTopicOptions = stage === "senior" ? SENIOR_TOPIC_OPTIONS : JUNIOR_TOPIC_OPTIONS;
-
   return (
-    <div className="space-y-5">
-      <div className="page-head">
-        <div>
-          <p className="eyebrow">DBQ 資料回應題</p>
-          <h1 className="page-title">📜 資料回應題（DBQ）工作坊</h1>
-          <p className="page-sub">
-            左欄細閱史料、右欄逐題作答，提交後取得 AI 逐項給分與改進建議。
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={() => setShowAiPanel((prev) => !prev)}
-          >
-            {showAiPanel ? "收起 AI 出題" : "✨ AI 即時出題練習"}
-          </button>
-          <Link href="/study" className="btn">
-            📚 課題脈絡與雙語詞彙
-          </Link>
-        </div>
-      </div>
-
-      {showAiPanel && (
-        <form onSubmit={handleStudentGenerate} className="card card--accent space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 className="card__title">✨ AI 個人化 DBQ 即時出題</h2>
-              <p className="text-meta">
-                按所選課題與技能即時擬定全新練習題（僅你本人可見）。
-              </p>
-            </div>
+    <div className="space-y-4">
+      <form onSubmit={handleStudentGenerate} className="card space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="badge badge-accent">
-              {stage === "senior" ? "高中 DSE 雙資料 15 分" : "初中精簡 6 分"}
-            </span>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-3">
-            <label className="space-y-1 text-sm">
-              <span className="font-semibold">練習課題</span>
-              <select
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-                value={aiTopicId}
-                onChange={(e) => setAiTopicId(e.target.value)}
-              >
-                {aiTopicOptions.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="font-semibold">訓練技能</span>
-              <select
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-                value={aiSkill}
-                onChange={(e) => setAiSkill(e.target.value as DbqSkill)}
-              >
-                {DBQ_SKILLS.map((sk) => (
-                  <option key={sk} value={sk}>
-                    {DBQ_SKILL_META[sk].label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="space-y-1 text-sm">
-              <span className="font-semibold">想重點練習的主題（選填）</span>
-              <input
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-                placeholder={stage === "senior" ? "例如：冷戰緩和、戰後香港公屋" : "例如：工業革命、文藝復興"}
-                value={aiFocus}
-                onChange={(e) => setAiFocus(e.target.value)}
-              />
-            </label>
-          </div>
-
-          {genError && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-              {genError}
-            </div>
-          )}
-
-          {generatedPrompt && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950">
-              <div>
-                <p className="font-bold">已為你生成：{generatedPrompt.prompt.title}</p>
-                {generatedPrompt.warnings.length > 0 && (
-                  <p className="text-xs text-emerald-800">{generatedPrompt.warnings.join("；")}</p>
-                )}
-              </div>
-              <Link href={`/dbq/${generatedPrompt.prompt.id}`} className="btn btn-primary btn-sm">
-                立即前往作答 →
-              </Link>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn" onClick={() => setShowAiPanel(false)}>
-              關閉
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={generating}>
-              {generating ? "正在根據校本教材出題…" : "✨ 立即生成練習題"}
-            </button>
-          </div>
-        </form>
-      )}
-
-      <section className="card space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="level-tabs" role="tablist" aria-label="資料題階段">
-            {(["senior", "junior"] as const).map((s) => (
-              <button
-                key={s}
-                type="button"
-                role="tab"
-                aria-selected={stage === s}
-                className={`level-tab ${stage === s ? "level-tab--active" : ""}`}
-                onClick={() => handleStageChange(s)}
-              >
-                {DBQ_STAGE_LABELS[s]}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2 text-sm">
-            <span className="badge badge-accent">
-              開放題組：{prompts.filter((p) => p.stage === stage).length} 題
+              {stage === "senior" ? "高中 DSE 雙資料 15 分" : "初中精簡 6 分"} · 開放 {stageCount} 題
             </span>
             <span className="badge badge-success">曾提交批改：{practicedCount} 題</span>
           </div>
+          <Link href="/study" className="btn btn-sm">
+            📚 課題脈絡與雙語詞彙
+          </Link>
         </div>
 
-        <div className="space-y-2">
-          <p className="text-meta font-semibold">
-            {stage === "junior" ? "按年級與課題範圍篩選：" : "按高中課題篩選："}
-          </p>
-          {stage === "junior" ? (
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  ["all", "全部初中（課題 1–12）"],
-                  ["s1", "中一（課題 1–4）"],
-                  ["s2", "中二（課題 5–8）"],
-                  ["s3", "中三（課題 9–12）"],
-                ] as const
-              ).map(([bandKey, bandLabel]) => (
-                <button
-                  key={bandKey}
-                  type="button"
-                  className={`chip ${juniorBandFilter === bandKey ? "chip--selected" : ""}`}
-                  onClick={() => handleJuniorBandChange(bandKey)}
-                >
-                  {bandLabel}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  ["all", "全部高中課題"],
-                  ["hs-topic-1", "課題 1：香港"],
-                  ["hs-topic-2", "課題 2：中國"],
-                  ["hs-topic-3", "課題 3：日本"],
-                  ["hs-topic-4", "課題 4：衝突與和平"],
-                  ["hs-topic-5", "課題 5：協作與繁榮"],
-                ] as const
-              ).map(([topicKey, topicLabel]) => (
-                <button
-                  key={topicKey}
-                  type="button"
-                  className={`chip ${seniorTopicFilter === topicKey ? "chip--selected" : ""}`}
-                  onClick={() => handleSeniorTopicFilterChange(topicKey)}
-                >
-                  {topicLabel}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-2">
-          <p className="text-meta font-semibold">按專項技能篩選：</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={`chip ${skillFilter === "all" && !onlyPersonalAi ? "chip--selected" : ""}`}
-              onClick={() => {
-                setSkillFilter("all");
-                setOnlyPersonalAi(false);
-              }}
+        {/* 步驟 1：單行三欄選擇 年級 → 課題 → 技能 */}
+        <div className="grid gap-3 md:grid-cols-3">
+          <label className="block space-y-1 text-xs">
+            <span className="font-semibold text-slate-700">① 年級／課程階段</span>
+            <select
+              className="input"
+              value={gradeBand}
+              onChange={(e) => handleGradeChange(e.target.value as DbqGradeBand)}
             >
-              全部技能
-            </button>
+              {GRADE_BAND_META.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block space-y-1 text-xs">
+            <span className="font-semibold text-slate-700">② 課題</span>
+            <select
+              className="input"
+              value={selectedTopicId}
+              onChange={(e) => setSelectedTopicId(e.target.value)}
+            >
+              <option value="all">全部本級課題（{gradeTopicOptions.length} 個）</option>
+              {gradeTopicOptions.map((topic) => (
+                <option key={topic.id} value={topic.id}>
+                  {topic.title}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block space-y-1 text-xs">
+            <span className="font-semibold text-slate-700">③ 專項技能</span>
+            <select
+              className="input"
+              value={skillFilter}
+              onChange={(e) => setSkillFilter(e.target.value as DbqSkill | "all")}
+            >
+              <option value="all">全部技能（AI 出題自動挑選）</option>
+              {DBQ_SKILLS.map((sk) => (
+                <option key={sk} value={sk}>
+                  {DBQ_SKILL_META[sk].label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {skillFilter !== "all" && (
+          <p className="text-meta rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5">
+            <strong>{DBQ_SKILL_META[skillFilter].shortLabel}重點：</strong>
+            {DBQ_SKILL_META[skillFilter].dseFocus}
+          </p>
+        )}
+
+        {/* 步驟 2：精簡行動列 */}
+        <div className="guided-action-bar">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-slate-900">
+              平台題組：{filtered.length} 題
+            </span>
             {personalAiCount > 0 && (
               <button
                 type="button"
                 className={`chip ${onlyPersonalAi ? "chip--selected" : ""}`}
                 onClick={() => setOnlyPersonalAi((prev) => !prev)}
               >
-                ✨ 我的 AI 題目（{personalAiCount}）
+                ✨ 只看我的 AI 題目（{personalAiCount}）
               </button>
             )}
-            {DBQ_SKILLS.map((sk) => (
-              <button
-                key={sk}
-                type="button"
-                className={`chip ${skillFilter === sk ? "chip--selected" : ""}`}
-                onClick={() => setSkillFilter(sk)}
-              >
-                {DBQ_SKILL_META[sk].shortLabel}
-              </button>
-            ))}
+            {!canGenerateAi && (
+              <span className="text-meta">
+                可直接於下方作答，或選定單一課題後按右側 AI 出新題
+              </span>
+            )}
           </div>
-          {skillFilter !== "all" && (
-            <p className="text-meta rounded-lg bg-slate-50 px-3 py-2">
-              <strong>{DBQ_SKILL_META[skillFilter].label}：</strong>
-              {DBQ_SKILL_META[skillFilter].dseFocus}
-            </p>
-          )}
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            disabled={!canGenerateAi || generating}
+          >
+            {generating ? "正在根據教材出題…" : "✨ 按以上條件 AI 出新題"}
+          </button>
         </div>
-      </section>
+
+        {canGenerateAi && (
+          <details className="text-xs">
+            <summary className="cursor-pointer font-semibold text-slate-600">
+              ▸ 進階自訂焦點（選填）
+            </summary>
+            <div className="mt-2">
+              <input
+                className="input"
+                placeholder={
+                  stage === "senior"
+                    ? "想聚焦的事件或主題，例如：冷戰緩和、戰後香港公屋、改革開放"
+                    : "想聚焦的事件或主題，例如：工業革命、文藝復興、香港開埠"
+                }
+                value={aiFocus}
+                onChange={(e) => setAiFocus(e.target.value)}
+              />
+            </div>
+          </details>
+        )}
+
+        {genError && (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+            {genError}
+          </div>
+        )}
+
+        {generatedPrompt && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950">
+            <div>
+              <p className="font-bold">已為你生成：{generatedPrompt.prompt.title}</p>
+              {generatedPrompt.warnings.length > 0 && (
+                <p className="text-xs text-emerald-800">{generatedPrompt.warnings.join("；")}</p>
+              )}
+            </div>
+            <Link href={`/dbq/${generatedPrompt.prompt.id}`} className="btn btn-primary btn-sm">
+              立即前往作答 →
+            </Link>
+          </div>
+        )}
+      </form>
 
       {error && (
         <section className="card border-red-200 bg-red-50 text-sm text-red-800">{error}</section>
@@ -462,13 +395,13 @@ export function DbqHubView({ initialStage }: { initialStage?: DbqStage }) {
 
       {loading ? (
         <div className="grid gap-4 md:grid-cols-2">
-          <div className="card skeleton h-44" />
-          <div className="card skeleton h-44" />
+          <div className="card skeleton h-40" />
+          <div className="card skeleton h-40" />
         </div>
       ) : filtered.length === 0 ? (
         <section className="card empty-state">
           <p className="font-semibold">此篩選條件下暫時沒有資料回應題。</p>
-          <p className="text-meta">可切換其他篩選，或點擊上方「AI 即時出題練習」。</p>
+          <p className="text-meta">可切換其他課題／技能，或選定單一課題後按「✨ 按以上條件 AI 出新題」。</p>
         </section>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">

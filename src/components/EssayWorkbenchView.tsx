@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, getLearnerId } from "@/lib/api-client";
-import { isStageAllowedInMode, type EssayMode } from "@/lib/essay-access";
+import { ESSAY_BRIDGE_STAGES, isStageAllowedInMode, type EssayMode } from "@/lib/essay-access";
 import {
   ESSAY_COMPARISON_TOOLKIT,
   ESSAY_DIMENSION_LEVEL_LABELS,
@@ -119,6 +119,7 @@ export function EssayWorkbenchView({
 
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
+  const feedbackRef = useRef<HTMLElement>(null);
 
   const loadPrompt = useCallback(async (withSpinner = true) => {
     if (withSpinner) setLoading(true);
@@ -329,6 +330,9 @@ export function EssayWorkbenchView({
       setAttemptsByStage((prev) => ({ ...prev, [activeStage]: res.attempt }));
       setSelectedSubmissionIdx(0);
       setSaveNotice("已提交並完成形成性診斷。");
+      setTimeout(() => {
+        feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
     } catch (caught) {
       setSubmitError(caught);
     } finally {
@@ -406,7 +410,7 @@ export function EssayWorkbenchView({
           {staffPreview ? <span className="badge badge-warning">教職員測試模式</span> : null}
         </div>
 
-        <h1 className="text-xl font-bold leading-snug">{prompt.title}</h1>
+        <h1 className="page-title">{prompt.title}</h1>
         <div
           className="p-3 rounded-lg text-base font-medium leading-relaxed"
           style={{ background: "var(--accent-soft)" }}
@@ -485,47 +489,61 @@ export function EssayWorkbenchView({
         </Notice>
       ) : null}
 
-      {/* 四階鷹架切換列 */}
-      <nav
-        className="grid gap-2 sm:grid-cols-4"
-        aria-label="選擇論述自學階段"
-      >
-        {ESSAY_STAGES.map((stage) => {
-          const att = attemptsByStage[stage];
-          const done = att?.status === "submitted" || att?.status === "revised";
-          const active = activeStage === stage;
-          const allowed = isStageAllowedInMode(stage, essayMode);
-          return (
-            <button
-              key={stage}
-              type="button"
-              disabled={!allowed}
-              onClick={() => handleStageSwitch(stage)}
-              className={`card text-left transition ${
-                allowed ? "cursor-pointer" : "opacity-55 cursor-not-allowed"
-              } ${active ? "ring-2 ring-blue-600" : ""}`}
-              style={{
-                padding: "0.75rem",
-                borderColor: active ? "var(--accent)" : "var(--border)",
-              }}
+      {/* 階段切換列：初中模式僅顯示審題與 PEEL 兩步，避免看到鎖定灰卡 */}
+      {(() => {
+        const visibleStages: readonly EssayStage[] = essayMode === "s3-bridge" ? ESSAY_BRIDGE_STAGES : ESSAY_STAGES;
+        return (
+          <div className="space-y-2">
+            {essayMode !== "s3-bridge" ? (
+              <p className="text-meta">
+                可按 1→4 步逐步建構框架，亦可隨時直接點選「完整論述」一次作答。
+              </p>
+            ) : null}
+            <nav
+              className={`grid gap-2 ${visibleStages.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-4"}`}
+              aria-label="選擇論述自學階段"
             >
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold">{ESSAY_STAGE_SHORT_LABELS[stage]}</span>
-                {!allowed ? (
-                  <span className="badge">高中階段</span>
-                ) : done ? (
-                  <span className="badge badge-success">
-                    {att?.status === "revised" ? "已修訂" : "已完成"}
-                  </span>
-                ) : att && att.wordCount > 0 ? (
-                  <span className="badge badge-warning">草稿中</span>
-                ) : null}
-              </div>
-              <p className="text-xs text-gray-600 mt-1">{ESSAY_STAGE_LABELS[stage]}</p>
-            </button>
-          );
-        })}
-      </nav>
+              {visibleStages.map((stage, idx) => {
+                const att = attemptsByStage[stage];
+                const done = att?.status === "submitted" || att?.status === "revised";
+                const active = activeStage === stage;
+                const label =
+                  essayMode === "s3-bridge"
+                    ? stage === "unpack"
+                      ? "1. 審題思考"
+                      : "2. 撰寫單段 (PEEL)"
+                    : `${idx + 1}. ${ESSAY_STAGE_SHORT_LABELS[stage]}`;
+                return (
+                  <button
+                    key={stage}
+                    type="button"
+                    onClick={() => handleStageSwitch(stage)}
+                    className={`card text-left transition cursor-pointer ${
+                      active ? "ring-2 ring-blue-600" : ""
+                    }`}
+                    style={{
+                      padding: "0.75rem",
+                      borderColor: active ? "var(--accent)" : "var(--border)",
+                    }}
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold">{label}</span>
+                      {done ? (
+                        <span className="badge badge-success">
+                          {att?.status === "revised" ? "已修訂" : "已完成"}
+                        </span>
+                      ) : att && att.wordCount > 0 ? (
+                        <span className="badge badge-warning">草稿中</span>
+                      ) : null}
+                    </div>
+                    <p className="text-xs text-gray-600 mt-1">{ESSAY_STAGE_LABELS[stage]}</p>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+        );
+      })()}
 
       {/* 作答編輯區 */}
       <section ref={editorRef} className="card flex flex-col gap-4">
@@ -551,66 +569,146 @@ export function EssayWorkbenchView({
           </div>
         </div>
 
-        {/* 階段一：審題拆解 */}
+        {/* 跨階段重點對照小抄：讓學生在撰寫下階時不必反覆切回前頁 */}
+        {(() => {
+          if (activeStage === "unpack") return null;
+          const unpackDraft = attemptsByStage.unpack?.draft;
+          const outlineDraft =
+            activeStage === "paragraph" || activeStage === "full"
+              ? attemptsByStage.outline?.draft
+              : undefined;
+          const carryItems: { label: string; text: string }[] = [];
+          if (unpackDraft?.commandWord?.trim()) {
+            carryItems.push({ label: "審題焦點", text: unpackDraft.commandWord.trim() });
+          }
+          if (unpackDraft?.stance?.trim()) {
+            carryItems.push({ label: "中心立場", text: unpackDraft.stance.trim() });
+          }
+          if (unpackDraft?.yardstick?.trim()) {
+            carryItems.push({ label: "比較準則", text: unpackDraft.yardstick.trim() });
+          }
+          if (unpackDraft?.otherFactorsPlanned?.trim()) {
+            carryItems.push({ label: "史實／對照例子", text: unpackDraft.otherFactorsPlanned.trim() });
+          }
+          if (outlineDraft?.thesis?.trim()) {
+            carryItems.push({ label: "論綱立場句", text: outlineDraft.thesis.trim() });
+          }
+          const outlineClaims = (outlineDraft?.outlinePoints ?? [])
+            .map((p) => p.claim.trim())
+            .filter(Boolean);
+          if (outlineClaims.length > 0) {
+            carryItems.push({ label: "各段主題句", text: outlineClaims.join("；") });
+          }
+          if (carryItems.length === 0) return null;
+          return (
+            <details className="rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2 text-xs">
+              <summary className="cursor-pointer font-semibold text-blue-900">
+                📌 參考我剛寫的審題／論綱重點（已收錄 {carryItems.length} 項，點按展開對照）
+              </summary>
+              <dl className="mt-2 space-y-1.5 text-slate-700">
+                {carryItems.map((item) => (
+                  <div key={item.label}>
+                    <dt className="inline font-semibold text-slate-900">{item.label}：</dt>
+                    <dd className="inline">{item.text}</dd>
+                  </div>
+                ))}
+              </dl>
+            </details>
+          );
+        })()}
+
+        {/* 階段一：審題拆解（初中簡化為 3 個淺白欄位；高中保留 6 欄完整檢核） */}
         {activeStage === "unpack" ? (
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">1. 題目指令詞與核心問法</span>
-              <input
-                className="input"
-                placeholder="例：「你是否同意（主要受…影響）」／「在多大程度上是分水嶺」"
-                value={draft.commandWord ?? ""}
-                onChange={(e) => updateDraft({ commandWord: e.target.value })}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">2. 時間跨度與預計分期</span>
-              <input
-                className="input"
-                placeholder="例：1946–1997，分成戰後初期、70年代、80–97過渡期"
-                value={draft.timeSpanCheck ?? ""}
-                onChange={(e) => updateDraft({ timeSpanCheck: e.target.value })}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm md:col-span-2">
-              <span className="font-semibold">3. 關鍵詞界定與因素歸類邊界（防歸類錯置）</span>
-              <textarea
-                className="input min-h-[76px]"
-                placeholder="界定題目核心詞彙，並釐清哪些屬於題目主角範疇、哪些屬於其他因素範疇…"
-                value={draft.keyTermsDefinition ?? ""}
-                onChange={(e) => updateDraft({ keyTermsDefinition: e.target.value })}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">4. 我的中心立場</span>
-              <input
-                className="input"
-                placeholder="例：大程度上同意／小程度上同意／鎖定單一最重要角色"
-                value={draft.stance ?? ""}
-                onChange={(e) => updateDraft({ stance: e.target.value })}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">5. 評量量尺（Yardstick）或比較準則</span>
-              <input
-                className="input"
-                placeholder="例：先決條件 vs. 輔助條件／影響時長／奠定基礎 vs. 實質突破"
-                value={draft.yardstick ?? ""}
-                onChange={(e) => updateDraft({ yardstick: e.target.value })}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-sm md:col-span-2">
-              <span className="font-semibold">
-                6. 必須涵蓋的對照面向（其他因素／延續面／地區多國）
-              </span>
-              <textarea
-                className="input min-h-[76px]"
-                placeholder="列出你計劃比較的其他因素（防「無比較」）、分水嶺延續面，或地區內多個國家…"
-                value={draft.otherFactorsPlanned ?? ""}
-                onChange={(e) => updateDraft({ otherFactorsPlanned: e.target.value })}
-              />
-            </label>
-          </div>
+          essayMode === "s3-bridge" ? (
+            <div className="grid gap-3">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">1. 題目問甚麼？關鍵字與時期</span>
+                <input
+                  className="input"
+                  placeholder="例：題目問 1970 年代香港改革在多大程度上改善了市民生活"
+                  value={draft.commandWord ?? ""}
+                  onChange={(e) => updateDraft({ commandWord: e.target.value })}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">2. 我的中心立場或主要答案</span>
+                <input
+                  className="input"
+                  placeholder="例：很大程度上改善了居住與廉潔環境，但部分基層問題仍未徹底解決"
+                  value={draft.stance ?? ""}
+                  onChange={(e) => updateDraft({ stance: e.target.value })}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">3. 準備舉出的兩個歷史例子或對照角度</span>
+                <textarea
+                  className="input min-h-[76px]"
+                  placeholder="列出你想引用的史實（例如：十年建屋計劃、ICAC、保留傳統文化 vs 政治改革有限）…"
+                  value={draft.otherFactorsPlanned ?? ""}
+                  onChange={(e) => updateDraft({ otherFactorsPlanned: e.target.value })}
+                />
+              </label>
+            </div>
+          ) : (
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">1. 題目指令詞與核心問法</span>
+                <input
+                  className="input"
+                  placeholder="例：「你是否同意（主要受…影響）」／「在多大程度上是分水嶺」"
+                  value={draft.commandWord ?? ""}
+                  onChange={(e) => updateDraft({ commandWord: e.target.value })}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">2. 時間跨度與預計分期</span>
+                <input
+                  className="input"
+                  placeholder="例：1946–1997，分成戰後初期、70年代、80–97過渡期"
+                  value={draft.timeSpanCheck ?? ""}
+                  onChange={(e) => updateDraft({ timeSpanCheck: e.target.value })}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm md:col-span-2">
+                <span className="font-semibold">3. 關鍵詞界定與因素歸類邊界（防歸類錯置）</span>
+                <textarea
+                  className="input min-h-[76px]"
+                  placeholder="界定題目核心詞彙，並釐清哪些屬於題目主角範疇、哪些屬於其他因素範疇…"
+                  value={draft.keyTermsDefinition ?? ""}
+                  onChange={(e) => updateDraft({ keyTermsDefinition: e.target.value })}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">4. 我的中心立場</span>
+                <input
+                  className="input"
+                  placeholder="例：大程度上同意／小程度上同意／鎖定單一最重要角色"
+                  value={draft.stance ?? ""}
+                  onChange={(e) => updateDraft({ stance: e.target.value })}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">5. 評量量尺（Yardstick）或比較準則</span>
+                <input
+                  className="input"
+                  placeholder="例：先決條件 vs. 輔助條件／影響時長／奠定基礎 vs. 實質突破"
+                  value={draft.yardstick ?? ""}
+                  onChange={(e) => updateDraft({ yardstick: e.target.value })}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm md:col-span-2">
+                <span className="font-semibold">
+                  6. 必須涵蓋的對照面向（其他因素／延續面／地區多國）
+                </span>
+                <textarea
+                  className="input min-h-[76px]"
+                  placeholder="列出你計劃比較的其他因素（防「無比較」）、分水嶺延續面，或地區內多個國家…"
+                  value={draft.otherFactorsPlanned ?? ""}
+                  onChange={(e) => updateDraft({ otherFactorsPlanned: e.target.value })}
+                />
+              </label>
+            </div>
+          )
         ) : null}
 
         {/* 階段二：論綱與史實配對 */}
@@ -862,7 +960,7 @@ export function EssayWorkbenchView({
 
       {/* AI 形成性回饋與版本對比區 */}
       {activeSubmission ? (
-        <section className="card flex flex-col gap-4">
+        <section ref={feedbackRef} className="card flex flex-col gap-4">
           {(() => {
             const isFallbackProvider =
               activeSubmission.provider === "fallback" || activeSubmission.provider === "mock";
@@ -1061,14 +1159,34 @@ export function EssayWorkbenchView({
                 <li key={task}>{task}</li>
               ))}
             </ol>
-            <div className="pt-2">
+            <div className="flex flex-wrap items-center gap-2 pt-2">
               <button
                 type="button"
-                className="btn btn-primary text-xs"
+                className="btn text-xs"
                 onClick={() => editorRef.current?.scrollIntoView({ behavior: "smooth" })}
               >
                 ↑ 依以上建議修訂重寫（V{submissions.length + 1}）
               </button>
+              {(() => {
+                const visibleStages: readonly EssayStage[] = essayMode === "s3-bridge" ? ESSAY_BRIDGE_STAGES : ESSAY_STAGES;
+                const currIdx = visibleStages.indexOf(activeStage);
+                const nextStage = currIdx >= 0 ? visibleStages[currIdx + 1] : undefined;
+                if (!nextStage) return null;
+                return (
+                  <button
+                    type="button"
+                    className="btn btn-primary text-xs"
+                    onClick={() => {
+                      handleStageSwitch(nextStage);
+                      setTimeout(() => {
+                        editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }, 40);
+                    }}
+                  >
+                    下一步：前往「{ESSAY_STAGE_SHORT_LABELS[nextStage]}」→
+                  </button>
+                );
+              })()}
             </div>
           </div>
 
@@ -1125,9 +1243,24 @@ export function EssayWorkbenchView({
             </Notice>
           ) : null}
 
-          <p className="text-xs text-gray-500 border-t pt-2" style={{ borderColor: "var(--border)" }}>
-            ⚠️ {activeSubmission.feedback.disclaimer}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3" style={{ borderColor: "var(--border)" }}>
+            <p className="text-xs text-gray-500">
+              ⚠️ {activeSubmission.feedback.disclaimer}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href="/essay" className="btn text-xs">
+                ← 返回論述題庫
+              </Link>
+              <Link
+                href={`/essay?stage=${prompt.stage ?? "senior"}&topic=${encodeURIComponent(
+                  prompt.topicIds[0] ?? "",
+                )}`}
+                className="btn btn-primary text-xs"
+              >
+                ✨ 再練一題同課題論述
+              </Link>
+            </div>
+          </div>
         </section>
       ) : null}
     </div>

@@ -113,15 +113,20 @@ describe("學生實境模擬：AI 歷史學伴與論述自學 (Beta) 缺口驗�
     expect(isTutorEvidenceQuestion("有冇課本根據？")).toBe(true);
   });
 
-  it("論述模擬：84 題雙軌題庫自動補齊至既有資料庫、防空論綱膨脹、跨世紀超時限偵測與批改準則", async () => {
-    // 1. 模擬既有資料庫已存在部分論述題時，仍會補入全部 84 題（50 高中 + 34 初中）且涵蓋全 5 高中課題與 6 大題型、零排除範圍誤觸
-    expect(STARTER_ESSAY_PROMPTS.length).toBeGreaterThanOrEqual(84);
-    expect(STARTER_ESSAY_PROMPTS.filter((p) => (p.stage ?? "senior") === "senior").length).toBeGreaterThanOrEqual(50);
-    expect(STARTER_ESSAY_PROMPTS.filter((p) => p.stage === "junior").length).toBeGreaterThanOrEqual(34);
+  it("論述模擬：140 題雙軌題庫自動補齊至既有資料庫、全課題與全題型覆蓋、防空論綱膨脹與批改準則", async () => {
+    // 1. 模擬既有資料庫已存在部分論述題時，仍會補入全部 140 題（68 高中 + 72 初中）且涵蓋全 5 高中課題 × 6 大題型各 ≥ 2 題、零排除範圍誤觸
+    expect(STARTER_ESSAY_PROMPTS.length).toBeGreaterThanOrEqual(140);
+    const seniorStarter = STARTER_ESSAY_PROMPTS.filter((p) => (p.stage ?? "senior") === "senior");
+    const juniorStarter = STARTER_ESSAY_PROMPTS.filter((p) => p.stage === "junior");
+    expect(seniorStarter.length).toBeGreaterThanOrEqual(68);
+    expect(juniorStarter.length).toBeGreaterThanOrEqual(72);
     expect(new Set(STARTER_ESSAY_PROMPTS.map((p) => p.id)).size).toBe(STARTER_ESSAY_PROMPTS.length);
-    const coveredTopics = new Set(STARTER_ESSAY_PROMPTS.flatMap((p) => p.topicIds));
     for (const tid of ["hs-topic-1", "hs-topic-2", "hs-topic-3", "hs-topic-4", "hs-topic-5"]) {
-      expect(coveredTopics.has(tid)).toBe(true);
+      const topicPrompts = seniorStarter.filter((p) => p.topicIds.includes(tid));
+      expect(topicPrompts.length).toBeGreaterThanOrEqual(14);
+      for (const etype of ESSAY_TYPES) {
+        expect(topicPrompts.filter((p) => p.essayType === etype).length).toBeGreaterThanOrEqual(2);
+      }
     }
     const coveredTypes = new Set(STARTER_ESSAY_PROMPTS.map((p) => p.essayType));
     for (const etype of ESSAY_TYPES) {

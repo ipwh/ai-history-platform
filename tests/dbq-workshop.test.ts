@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DBQ_SKILLS } from "@/lib/dbq-types";
 import { closeDefaultDatabase, getDb } from "@/server/db/connection";
 import {
   createDbqPrompt,
@@ -55,23 +56,31 @@ describe("DBQ 資料回應題工作坊", () => {
     else process.env.LLM_THINKING = originalLlmThinking;
   });
 
-  it("種子題庫覆蓋全數初中 12 課題及高中 5 課題，並確保學生端資料隔離", () => {
+  it("種子題庫覆蓋全數初中 12 課題及高中 5 課題 × 4 大技能零空白，並確保學生端資料隔離", () => {
     ensureStarterDbqPrompts();
     const allPrompts = listPublishedDbqPromptsForStudent("learner-dbq-1");
-    expect(allPrompts.length).toBeGreaterThanOrEqual(66);
-    expect(allPrompts.filter((p) => p.stage === "senior").length).toBeGreaterThanOrEqual(30);
-    expect(allPrompts.filter((p) => p.stage === "junior").length).toBeGreaterThanOrEqual(36);
+    expect(allPrompts.length).toBeGreaterThanOrEqual(110);
+    expect(allPrompts.filter((p) => p.stage === "senior").length).toBeGreaterThanOrEqual(50);
+    expect(allPrompts.filter((p) => p.stage === "junior").length).toBeGreaterThanOrEqual(60);
 
     const topicMap = new Map(ALL_CURRICULUM_TOPICS.map((t) => [t.id, t]));
     for (let i = 1; i <= 12; i += 1) {
-      expect(
-        allPrompts.filter((p) => p.stage === "junior" && p.topicId === `topic-${i}`).length,
-      ).toBeGreaterThanOrEqual(3);
+      const topicPrompts = allPrompts.filter(
+        (p) => p.stage === "junior" && p.topicId === `topic-${i}`,
+      );
+      expect(topicPrompts.length).toBeGreaterThanOrEqual(5);
+      for (const skill of DBQ_SKILLS) {
+        expect(topicPrompts.some((p) => p.skillType === skill)).toBe(true);
+      }
     }
     for (let i = 1; i <= 5; i += 1) {
-      expect(
-        allPrompts.filter((p) => p.stage === "senior" && p.topicId === `hs-topic-${i}`).length,
-      ).toBeGreaterThanOrEqual(6);
+      const topicPrompts = allPrompts.filter(
+        (p) => p.stage === "senior" && p.topicId === `hs-topic-${i}`,
+      );
+      expect(topicPrompts.length).toBeGreaterThanOrEqual(10);
+      for (const skill of DBQ_SKILLS) {
+        expect(topicPrompts.filter((p) => p.skillType === skill).length).toBeGreaterThanOrEqual(2);
+      }
     }
 
     const seniorSectionsCovered = new Set(

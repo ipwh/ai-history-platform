@@ -14,13 +14,15 @@ export default async function DbqPage() {
     level !== null && level !== SENIOR_SECONDARY_LEVEL && user?.role === "student"
       ? "junior"
       : "senior";
+  const initialJuniorLevel =
+    level === 1 || level === 2 || level === 3 ? level : null;
   const showEssay = essayMode !== "denied";
   const essayLabel = essayMode === "s3-bridge" ? "初中論述 (Beta)" : "歷史論述 (Beta)";
 
   return (
     <>
       <AdvancedSectionTabs active="dbq" showEssay={showEssay} essayLabel={essayLabel} />
-      <DbqHubView initialStage={initialStage} />
+      <DbqHubView initialStage={initialStage} initialJuniorLevel={initialJuniorLevel} />
     </>
   );
 }

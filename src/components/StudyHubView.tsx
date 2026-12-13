@@ -5,9 +5,36 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { api } from "@/lib/api-client";
+import { SENIOR_SECONDARY_LEVEL } from "@/lib/types";
+import { ALL_CURRICULUM_TOPICS } from "@/server/seed/curriculum";
 import type { BilingualGlossaryItem, StudyEventCard } from "@/server/seed/study-guides";
 
 const subscribeNever = () => () => {};
+
+export type StudyGradeFilter = "all" | "s1" | "s2" | "s3" | "senior";
+
+const STUDY_GRADE_OPTIONS: { key: StudyGradeFilter; label: string }[] = [
+  { key: "all", label: "全部年級" },
+  { key: "s1", label: "中一（課題 1–4）" },
+  { key: "s2", label: "中二（課題 5–8）" },
+  { key: "s3", label: "中三（課題 9–12）" },
+  { key: "senior", label: "高中 DSE（中四至中六）" },
+];
+
+function gradeForTopicId(topicId: string): StudyGradeFilter {
+  const found = ALL_CURRICULUM_TOPICS.find((t) => t.id === topicId);
+  if (!found) return "all";
+  if (found.level === SENIOR_SECONDARY_LEVEL) return "senior";
+  if (found.level === 1) return "s1";
+  if (found.level === 2) return "s2";
+  if (found.level === 3) return "s3";
+  return "all";
+}
+
+function matchesGrade(topicId: string, grade: StudyGradeFilter): boolean {
+  if (grade === "all") return true;
+  return gradeForTopicId(topicId) === grade;
+}
 
 interface StudyOverviewPayload {
   events: StudyEventCard[];
@@ -15,14 +42,21 @@ interface StudyOverviewPayload {
   microFacts: string[];
 }
 
-export function StudyHubView() {
+export function StudyHubView({
+  initialGradeBand = "all",
+}: {
+  initialGradeBand?: StudyGradeFilter;
+}) {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "glossary" ? "glossary" : "events";
   const initialTopic = searchParams.get("topic") ?? "";
+  const resolvedInitialGrade: StudyGradeFilter = initialTopic
+    ? gradeForTopicId(initialTopic)
+    : initialGradeBand;
 
   const [tab, setTab] = useState<"events" | "glossary">(initialTab);
+  const [gradeFilter, setGradeFilter] = useState<StudyGradeFilter>(resolvedInitialGrade);
   const [topicFilter, setTopicFilter] = useState<string>(initialTopic);
-  const [stageFilter, setStageFilter] = useState<"all" | "junior" | "senior">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [events, setEvents] = useState<StudyEventCard[]>([]);
   const [glossary, setGlossary] = useState<BilingualGlossaryItem[]>([]);
@@ -45,7 +79,9 @@ export function StudyHubView() {
         if (data.events.length > 0) {
           const matched = initialTopic
             ? data.events.find((e) => e.topicId === initialTopic)
-            : data.events[0];
+            : resolvedInitialGrade !== "all"
+              ? data.events.find((e) => matchesGrade(e.topicId, resolvedInitialGrade))
+              : data.events[0];
           setSelectedEventId((matched ?? data.events[0]).id);
         }
         setLoading(false);
@@ -57,22 +93,27 @@ export function StudyHubView() {
     return () => {
       active = false;
     };
-  }, [initialTopic]);
+  }, [initialTopic, resolvedInitialGrade]);
 
   const topicOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const ev of events) map.set(ev.topicId, ev.topicTitle);
-    for (const gl of glossary) map.set(gl.topicId, gl.topicTitle);
-    return Array.from(map.entries()).map(([id, title]) => ({ id, title }));
-  }, [events, glossary]);
+    return ALL_CURRICULUM_TOPICS.filter((topic) => matchesGrade(topic.id, gradeFilter)).map(
+      (topic) => ({
+        id: topic.id,
+        title:
+          topic.level === SENIOR_SECONDARY_LEVEL
+            ? `高中${topic.title}`
+            : `中${topic.level === 1 ? "一" : topic.level === 2 ? "二" : "三"}・${topic.title}`,
+      }),
+    );
+  }, [gradeFilter]);
 
   const filteredEvents = useMemo(() => {
     return events.filter((e) => {
+      if (!matchesGrade(e.topicId, gradeFilter)) return false;
       if (topicFilter && e.topicId !== topicFilter) return false;
-      if (stageFilter !== "all" && e.stage !== stageFilter) return false;
       return true;
     });
-  }, [events, topicFilter, stageFilter]);
+  }, [events, gradeFilter, topicFilter]);
 
   const activeEvent = useMemo(() => {
     if (filteredEvents.length === 0) return null;
@@ -82,17 +123,27 @@ export function StudyHubView() {
   const filteredGlossary = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return glossary.filter((g) => {
+      if (!matchesGrade(g.topicId, gradeFilter)) return false;
       if (topicFilter && g.topicId !== topicFilter) return false;
-      if (stageFilter !== "all" && g.stage !== stageFilter) return false;
       if (q) {
         const hay = `${g.zhTerm} ${g.enTerm} ${g.zhDefinition} ${g.enDefinition} ${g.historicalContext}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [glossary, topicFilter, stageFilter, searchQuery]);
+  }, [glossary, gradeFilter, topicFilter, searchQuery]);
 
-  const quickGlossaryChips = useMemo(() => glossary.slice(0, 6), [glossary]);
+  const quickGlossaryChips = useMemo(
+    () => filteredGlossary.slice(0, 6),
+    [filteredGlossary],
+  );
+
+  function handleGradeChange(nextGrade: StudyGradeFilter) {
+    setGradeFilter(nextGrade);
+    if (topicFilter && !matchesGrade(topicFilter, nextGrade)) {
+      setTopicFilter("");
+    }
+  }
 
   function speakTerm(text: string, lang: "en-US" | "zh-HK") {
     if (!speechSupported) return;
@@ -109,23 +160,25 @@ export function StudyHubView() {
   return (
     <div className="space-y-5">
       <div className="page-head">
-        <div>
-          <p className="eyebrow">練前溫習 ・ 免扣 AI 額度</p>
-          <h1 className="page-title">📚 課題知識梳理中心</h1>
-          <p className="page-sub">
-            透過歷史事件脈絡卡與雙語核心詞彙表預習重點，隨時免費查閱。
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href={topicFilter ? `/practice/new?topic=${encodeURIComponent(topicFilter)}` : "/practice/new"}
-            className="btn btn-primary"
-          >
-            📝 前往練習測驗
-          </Link>
-          <Link href="/dbq" className="btn">
-            📜 資料回應題
-          </Link>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="eyebrow">練前溫習 ・ 免扣 AI 額度</p>
+            <h1 className="page-title">📚 課題知識梳理中心</h1>
+            <p className="page-sub">
+              透過歷史事件脈絡卡與雙語核心詞彙表預習全 17 個初中與高中課題重點，隨時免費查閱。
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href={topicFilter ? `/practice/new?topic=${encodeURIComponent(topicFilter)}` : "/practice/new"}
+              className="btn btn-primary"
+            >
+              📝 前往練習測驗
+            </Link>
+            <Link href="/dbq" className="btn">
+              📜 資料回應題
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -152,15 +205,15 @@ export function StudyHubView() {
             </button>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            {(["all", "junior", "senior"] as const).map((st) => (
+          <div className="flex flex-wrap gap-2" aria-label="按年級篩選課題">
+            {STUDY_GRADE_OPTIONS.map((opt) => (
               <button
-                key={st}
+                key={opt.key}
                 type="button"
-                className={`chip ${stageFilter === st ? "chip--selected" : ""}`}
-                onClick={() => setStageFilter(st)}
+                className={`chip ${gradeFilter === opt.key ? "chip--selected" : ""}`}
+                onClick={() => handleGradeChange(opt.key)}
               >
-                {st === "all" ? "全部年級" : st === "junior" ? "初中 S1–S3" : "高中 S4–S6"}
+                {opt.label}
               </button>
             ))}
           </div>
@@ -170,11 +223,15 @@ export function StudyHubView() {
           <label className="block space-y-1 text-sm">
             <span className="font-semibold">按課題篩選</span>
             <select
-              className="w-full rounded-lg border border-slate-300 px-3 py-2"
+              className="input"
               value={topicFilter}
               onChange={(e) => setTopicFilter(e.target.value)}
             >
-              <option value="">全部課題</option>
+              <option value="">
+                {gradeFilter === "all"
+                  ? "全部 17 個課題"
+                  : `全部本級課題（${topicOptions.length} 個）`}
+              </option>
               {topicOptions.map((opt) => (
                 <option key={opt.id} value={opt.id}>
                   {opt.title}
@@ -188,8 +245,8 @@ export function StudyHubView() {
               <span className="font-semibold">搜尋中／英文歷史詞彙</span>
               <input
                 type="search"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2"
-                placeholder="例如：冷戰、Appeasement、行政主導、改革開放…"
+                className="input"
+                placeholder="例如：冷戰、Appeasement、新界五大氏族、改革開放…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -203,7 +260,17 @@ export function StudyHubView() {
       ) : tab === "events" ? (
         filteredEvents.length === 0 ? (
           <section className="card empty-state">
-            <p className="font-semibold">此課題暫無對應事件卡，請嘗試選擇「全部課題」。</p>
+            <p className="font-semibold">此篩選條件下暫無對應事件卡。</p>
+            <button
+              type="button"
+              className="btn btn-sm mt-2"
+              onClick={() => {
+                setGradeFilter("all");
+                setTopicFilter("");
+              }}
+            >
+              顯示全部課題
+            </button>
           </section>
         ) : (
           <div className="space-y-4">
@@ -311,7 +378,7 @@ export function StudyHubView() {
         )
       ) : (
         <div className="space-y-4">
-          {!searchQuery && (
+          {!searchQuery && quickGlossaryChips.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-meta font-semibold">熱門詞彙快選：</span>
               {quickGlossaryChips.map((chip) => (
@@ -336,7 +403,7 @@ export function StudyHubView() {
                 onClick={() => {
                   setSearchQuery("");
                   setTopicFilter("");
-                  setStageFilter("all");
+                  setGradeFilter("all");
                 }}
               >
                 清除搜尋條件

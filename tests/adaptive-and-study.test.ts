@@ -4,6 +4,7 @@ import { encodeQrMatrix, renderQrSvg } from "@/lib/qr-svg";
 import { closeDefaultDatabase, getDb } from "@/server/db/connection";
 import { ensureLearner } from "@/server/repositories/learners";
 import { ensureBootstrap } from "@/server/seed";
+import { ALL_CURRICULUM_TOPICS } from "@/server/seed/curriculum";
 import { BILINGUAL_GLOSSARY, STUDY_EVENT_CARDS } from "@/server/seed/study-guides";
 import { getOverallSkillProgress } from "@/server/services/learning-loop";
 import { createPractice, getPracticeResult, submitAnswer } from "@/server/services/practice-service";
@@ -90,12 +91,19 @@ describe("自適應快測、課題知識梳理、技能統計、考前 PDF 與 Q
     const skills = getOverallSkillProgress(learnerId);
     expect(skills.length).toBe(9);
 
-    expect(STUDY_EVENT_CARDS.length).toBeGreaterThanOrEqual(18);
-    expect(BILINGUAL_GLOSSARY.length).toBeGreaterThanOrEqual(40);
+    expect(STUDY_EVENT_CARDS.length).toBeGreaterThanOrEqual(34);
+    expect(BILINGUAL_GLOSSARY.length).toBeGreaterThanOrEqual(75);
     expect(BILINGUAL_GLOSSARY.some((g) => g.enTerm.includes("Cold War"))).toBe(true);
-    for (const hsTopic of ["hs-topic-1", "hs-topic-2", "hs-topic-3", "hs-topic-4", "hs-topic-5"]) {
-      expect(STUDY_EVENT_CARDS.some((c) => c.stage === "senior" && c.topicId === hsTopic)).toBe(true);
-      expect(BILINGUAL_GLOSSARY.some((g) => g.stage === "senior" && g.topicId === hsTopic)).toBe(true);
+    expect(new Set(STUDY_EVENT_CARDS.map((e) => e.id)).size).toBe(STUDY_EVENT_CARDS.length);
+    expect(new Set(BILINGUAL_GLOSSARY.map((g) => g.id)).size).toBe(BILINGUAL_GLOSSARY.length);
+    for (const topic of ALL_CURRICULUM_TOPICS) {
+      const expectedStage = topic.level === 4 ? "senior" : "junior";
+      const topicEvents = STUDY_EVENT_CARDS.filter((c) => c.topicId === topic.id);
+      const topicGlossary = BILINGUAL_GLOSSARY.filter((g) => g.topicId === topic.id);
+      expect(topicEvents.length, `events missing for ${topic.id}`).toBeGreaterThanOrEqual(2);
+      expect(topicGlossary.length, `glossary missing for ${topic.id}`).toBeGreaterThanOrEqual(4);
+      for (const ev of topicEvents) expect(ev.stage).toBe(expectedStage);
+      for (const gl of topicGlossary) expect(gl.stage).toBe(expectedStage);
     }
 
     const pdf = await buildExamPrepPdfExport([], { filterSummary: "單元測試" });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ESSAY_JUNIOR_FEEDBACK_DISCLAIMER } from "@/lib/essay-types";
+import { ESSAY_JUNIOR_FEEDBACK_DISCLAIMER, ESSAY_TYPES } from "@/lib/essay-types";
 import {
   ESSAY_BRIDGE_STAGES,
   essayAccessState,
@@ -93,20 +93,22 @@ describe("初中論述自學模式（中一至中三）權限驗證與初中課�
     expect(isStageAllowedInMode("full", "full")).toBe(true);
   });
 
-  it("初中示範論述題庫覆蓋中一至中三全數 12 個課題，按課題順序排列且所有分節均有效", () => {
+  it("初中示範論述題庫覆蓋中一至中三全數 12 個課題 × 6 大題型零空白，按課題順序排列且所有分節均有效", () => {
     ensureStarterEssayPrompts();
     const juniorPrompts = listPublishedEssayPromptsForStudent("learner-jr", "junior");
     const seniorPrompts = listPublishedEssayPromptsForStudent("learner-jr", "senior");
-    expect(juniorPrompts.length).toBeGreaterThanOrEqual(34);
-    expect(seniorPrompts.length).toBeGreaterThanOrEqual(50);
+    expect(juniorPrompts.length).toBeGreaterThanOrEqual(72);
+    expect(seniorPrompts.length).toBeGreaterThanOrEqual(68);
     expect(juniorPrompts.every((p) => p.stage === "junior")).toBe(true);
     expect(seniorPrompts.every((p) => p.stage === "senior")).toBe(true);
 
-    // 覆蓋中一至中三全部 12 個課題（topic-1 至 topic-12），每課至少 2 題
+    // 覆蓋中一至中三全部 12 個課題（topic-1 至 topic-12），每課至少 6 題且 6 大題型各至少 1 題
     for (let i = 1; i <= 12; i += 1) {
-      expect(
-        juniorPrompts.filter((p) => p.topicIds.includes(`topic-${i}`)).length,
-      ).toBeGreaterThanOrEqual(2);
+      const topicPrompts = juniorPrompts.filter((p) => p.topicIds.includes(`topic-${i}`));
+      expect(topicPrompts.length).toBeGreaterThanOrEqual(6);
+      for (const etype of ESSAY_TYPES) {
+        expect(topicPrompts.some((p) => p.essayType === etype)).toBe(true);
+      }
     }
 
     // 依課程自然順序（topic-1 起）排列
@@ -115,13 +117,16 @@ describe("初中論述自學模式（中一至中三）權限驗證與初中課�
 
     const topicMap = new Map(CURRICULUM_TOPICS.map((t) => [t.id, t]));
     for (const prompt of juniorPrompts) {
+      const validSections = new Set<string>();
       for (const tid of prompt.topicIds) {
         const topic = topicMap.get(tid);
         expect(topic).toBeDefined();
-        const validSections = new Set(flatSectionSeeds(topic!.sections).map((s) => s.id));
-        for (const sid of prompt.sectionIds) {
-          expect(validSections.has(sid)).toBe(true);
+        for (const s of flatSectionSeeds(topic!.sections)) {
+          validSections.add(s.id);
         }
+      }
+      for (const sid of prompt.sectionIds) {
+        expect(validSections.has(sid)).toBe(true);
       }
     }
   });

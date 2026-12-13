@@ -19,7 +19,7 @@ export default async function EssayPage() {
         <>
           <AdvancedSectionTabs active="essay" showEssay={false} essayLabel={essayLabel} />
           <section className="card space-y-3">
-            <h1 className="text-xl font-bold">✍️ 歷史科論述自學工作坊 (Beta)</h1>
+            <h1 className="page-title">✍️ 歷史科論述自學工作坊 (Beta)</h1>
             <p>
               你的帳戶尚未完成<b>學生名冊核對</b>，暫未能進入論述題工作坊。請聯絡歷史科老師確認名冊資料。
             </p>

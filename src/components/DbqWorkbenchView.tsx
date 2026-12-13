@@ -37,6 +37,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const feedbackRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -117,6 +118,9 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
       setSubmissions(data.submissions);
       setSelectedVerIdx(0);
       setSaveNotice(`已完成 V${data.submission.versionNo} 批改`);
+      setTimeout(() => {
+        feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 60);
     } catch (err) {
       setError(err instanceof Error ? err.message : "提交批改失敗，請稍後再試");
     } finally {
@@ -152,24 +156,18 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
   return (
     <div className="space-y-5">
       <div className="page-head">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link href="/dbq" className="text-meta hover:underline">
-              ← 返回 DBQ 題庫
-            </Link>
-            <span className="badge">{DBQ_STAGE_LABELS[prompt.stage]}</span>
-            <span className="badge badge-accent">{skillMeta.label}</span>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href="/dbq" className="text-meta hover:underline">
+                ← 返回 DBQ 題庫
+              </Link>
+              <span className="badge">{DBQ_STAGE_LABELS[prompt.stage]}</span>
+              <span className="badge badge-accent">{skillMeta.label}</span>
+            </div>
+            <h1 className="page-title mt-1">{prompt.title}</h1>
+            <p className="page-sub">{skillMeta.scaffoldTip}</p>
           </div>
-          <h1 className="page-title mt-1">{prompt.title}</h1>
-          <p className="page-sub">{skillMeta.scaffoldTip}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={`/dbq?ai=1&stage=${prompt.stage}&topic=${encodeURIComponent(prompt.topicId)}`}
-            className="btn btn-primary"
-          >
-            ✨ AI 再出一題同課題 DBQ
-          </Link>
           <Link href={tutorHref} className="btn">
             🏛️ 問學伴查史實（不代寫）
           </Link>
@@ -278,7 +276,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
           </section>
 
           {activeSubmission && (
-            <section className="card card--accent space-y-4">
+            <section ref={feedbackRef} className="card card--accent space-y-4">
               {(() => {
                 const mode = activeSubmission.feedback.gradingMode;
                 const isFallbackMode = mode === "fallback" || mode === "mock";
@@ -404,14 +402,19 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
                 <p className="text-meta">{activeSubmission.feedback.disclaimer}</p>
-                <Link
-                  href={`/dbq?ai=1&stage=${prompt.stage}&topic=${encodeURIComponent(prompt.topicId)}`}
-                  className="btn btn-sm"
-                >
-                  ✨ AI 再出一題同課題 DBQ
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link href="/dbq" className="btn btn-sm">
+                    ← 返回 DBQ 題庫
+                  </Link>
+                  <Link
+                    href={`/dbq?ai=1&stage=${prompt.stage}&topic=${encodeURIComponent(prompt.topicId)}`}
+                    className="btn btn-primary btn-sm"
+                  >
+                    ✨ AI 再出一題同課題 DBQ
+                  </Link>
+                </div>
               </div>
             </section>
           )}

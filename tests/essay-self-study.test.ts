@@ -98,7 +98,7 @@ describe("DSE 歷史科論述題（卷二）自學模組", () => {
   it("資料隔離：學生端查詢永不暴露評量藍圖與公開試參考樣本", () => {
     ensureStarterEssayPrompts();
     const publicList = listPublishedEssayPromptsForStudent();
-    expect(publicList.length).toBeGreaterThanOrEqual(50);
+    expect(publicList.length).toBeGreaterThanOrEqual(68);
     for (const item of publicList) {
       expect("blueprint" in item).toBe(false);
       expect("referenceSampleIds" in item).toBe(false);

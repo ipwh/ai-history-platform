@@ -16,6 +16,28 @@
 
 ---
 
+## [未發布] — 2026-12-13（三十九）：放大進階訓練入口、統一 DBQ／論述字型與兩步選題流程、補齊溫習中心全 17 課題並大幅擴充題庫
+
+### 變更
+
+- **放大進階訓練切換按鈕並統一 DBQ／論述工作坊字型**：
+  - [AdvancedSectionTabs.tsx](src/components/AdvancedSectionTabs.tsx)、[globals.css](src/app/globals.css)：將頂部 `📜 資料回應題（DBQ）` 與 `✍️ 歷史論述 (Beta)` 切換改為雙欄大型高對比卡片按鈕（`.advanced-switcher-card`），顯示大圖示、襯線粗體標題、項目副標題及「目前項目」徽章，手機自動折成單欄並維持 Safari 15.6 相容。
+  - [DbqHubView.tsx](src/components/DbqHubView.tsx)、[EssayHubView.tsx](src/components/EssayHubView.tsx)、[essay/page.tsx](src/app/essay/page.tsx)：統一兩頁頂部頁首、`.page-title`（`Noto Serif TC`）、`.eyebrow`、`.page-sub` 與 `.card__title` 排版字型。
+- **精簡並打通 DBQ 與論述從選題到作答的全流程**：
+  - [DbqHubView.tsx](src/components/DbqHubView.tsx)、[EssayHubView.tsx](src/components/EssayHubView.tsx)、[globals.css](src/app/globals.css)：移除總覽頁與頂部切換卡重複的大標題，改採單行三欄下拉條件列（單一階段學生隱藏冗餘年級選單、高中依主題甲／乙分組、選定課題即可按「✨ 按以上條件 AI 出新題」，自訂焦點／跨課題收合至 `<details>`；`EssayRubricPanel` 集中於作答頁展開），令學生第一屏即見題目。
+  - [DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx)、[EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx)、[essay/[promptId]/page.tsx](src/app/essay/[promptId]/page.tsx)：DBQ 工作台移除頁首搶焦點之 AI 按鈕，提交批改後自動捲動至回饋並於底部提供「返回題庫／AI 再出一題」閉環；論述工作台統一 `.page-title` 襯線字型、為初中模式隱藏兩張高中鎖定灰卡並將審題拆解簡化為 3 個淺白欄位、為下一階段加入「參考前段審題／論綱重點」收合小抄、提交後自動捲動至回饋並提供一鍵「下一步：前往下一階段 →」及同課題再練入口。
+
+### 新增
+
+- **補齊溫習中心全 17 個課題並加入年級篩選**：
+  - [study-guides.ts](src/server/seed/study-guides.ts)、[adaptive-and-study.test.ts](tests/adaptive-and-study.test.ts)：補齊全部 8 個缺漏課題的事件脈絡卡與 9 個缺漏課題的雙語詞彙，令全數 **17 個課題**（中一至中三課題 1–12 ＋ 高中課題 1–5）皆至少各有 **2 張歷史事件脈絡卡**（共 **38 張**）及 **4 條雙語核心詞彙**（共 **83 條**）。
+  - [StudyHubView.tsx](src/components/StudyHubView.tsx)、[study/page.tsx](src/app/study/page.tsx)：新增五級年級篩選鈕（`全部年級`／`中一`／`中二`／`中三`／`高中`），按年級連動收窄課題選單與熱門詞彙快選，並預設依學生班別或 `?topic=` 自動帶入所屬年級。
+- **依課程與公開試技能矩陣大幅擴充 DBQ 及論述題庫（全面消除空白課題×技能）**：
+  - [dbq-starter-prompts.ts](src/server/seed/dbq-starter-prompts.ts)、[dbq-workshop.test.ts](tests/dbq-workshop.test.ts)：由 66 題擴充至 **110 題組**（高中 **50 題**，全 5 個高中課題各 10 題且 4 大 DSE 技能各 ≥ 2 題、統一雙資料 3+4+8＝15 分；初中 **60 題**，全 12 個初中課題各 5 題且全 4 大技能零空白）。
+  - [essay-starter-prompts.ts](src/server/seed/essay-starter-prompts.ts)、[essay-s3-bridge.test.ts](tests/essay-s3-bridge.test.ts)、[essay-self-study.test.ts](tests/essay-self-study.test.ts)、[student-tutor-essay-simulation.test.ts](tests/student-tutor-essay-simulation.test.ts)：由 84 題擴充至 **140 題**（高中 **68 題**，全 5 個高中課題 × 6 大 DSE 題型各 ≥ 2 題；初中 **72 題**，全 12 個初中課題每課題各 6 題且 6 大題型各 ≥ 1 題零空白）。
+
+---
+
 ## [未發布] — 2026-12-13（三十八）：簡化學生端練習流程與進階訓練分流、收緊 AI 題幹字數上限、強化生成器並大幅擴充 DBQ／論述題庫
 
 ### 變更

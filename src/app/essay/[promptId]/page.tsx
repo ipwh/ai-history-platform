@@ -17,7 +17,7 @@ export default async function EssayWorkbenchPage({
   if (essayMode === "denied") {
     return (
       <section className="card space-y-3">
-        <h1 className="text-xl font-bold">✍️ 歷史科論述自學工作台 (Beta)</h1>
+        <h1 className="page-title">✍️ 歷史科論述自學工作台 (Beta)</h1>
         <p>
           本功能只開放予已完成名冊核對的中一至中三（初中論述自學）、中四至中六（高中論述自學）學生及教職員使用。
         </p>
