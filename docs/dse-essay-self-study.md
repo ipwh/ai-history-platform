@@ -68,6 +68,9 @@
   - 開放式「重大事件重要性題」（`event-significance`）當藍圖列出 3 個以上參考面向時，學生深入涵蓋其中至少 2–3 個面向與多國視野即達要求，不會因未選寫單一建議面向而被誤封頂 E 級；
   - `sanitizeLlmEssayPayload` 自動過濾「無／沒有／none／n/a」等佔位詞、相容等級別名，並在 `missingRequiredDimension === false` 時剔除次要舉例補充建議，防止誤觸 E 級上限。
 - **確定性等級封頂護欄**：
+  - `direct-discussion` 直接討論／分析題式不設「欠缺他因比較」封頂限制；其餘題型依 `blueprint` 核對相當時段、雙焦點與相對重要性比較。
+- **跨層級診斷與批改校準樣本（`grading_calibration_samples`）**：
+  - 批改服務透過 `collectEssayCalibrationNotes` 參照同課題校本不同表現層級樣本與評語摘要（僅伺服器端使用，永不傳送學生端）。
   - **主因／多大程度／最高級題**若缺乏比較或他因討論，最高封頂於 `needs-improvement`（對應 E 級上限）；
   - **分水嶺題**若只論「轉變」而完全未觸及「延續」，最高封頂於 `needs-improvement`；
   - **開放式重大事件題**（`event-significance`）不強制要求反方，改看是否能展開多國／多層面分析；
@@ -82,8 +85,9 @@
 
 ## 五、教師管理流程（`/teacher/essays`）
 
-1. **歷屆參考題庫（教師專用）**：支援批次貼上文字或上載 DOCX／文字型 PDF（自動偵測掃描版 PDF 並提示），寫入 `essay_reference_samples`，永不外流學生端。
-2. **AI 原創論述題生成（教師草稿＋學生端個人即時出題，支援高中／初中雙軌）**：結合校本高中筆記或初中課程筆記（依 `stage: 'junior' | 'senior'` 嚴格驗證課題與 `sectionIds`），自動生成原創題目、學生破題提示與伺服器端評量藍圖；教師生成一律存為 `draft` 狀態並檢查公開試參考相似度；學生端可透過 `POST /api/essay/generate` 即時生成個人化練習題（`created_by = 'student:<learnerId>'`），只讀取已開放教材且與其他學生及教師題庫列表隔離（`listEssayPromptsForTeacher` 預設過濾 `student:%`），生成前先驗證階段／課題、校本範圍與防提示注入後始扣配額；`essay-generator.ts` 會依 `defaultTimeSpanForTopics` 為各初中課題填入對應歷史時期（如石器時代／古文明／十四至十七世紀等，不再誤填高中 `1900–1997`），以擴充後年份規則（`\b(1\d{3}|20[0-2]\d)\b`）覆蓋 1400–1799 年代題目，並在 LLM 輸出未通過格式／規格檢查時自動以低溫度重試 1 次，最後以 `sanitizeGeneratedEssayDraftPayload` 清除 Markdown 殘留並對齊各題型藍圖旗標。語意批改層（`ai-grading.ts`）的 `looksLikeGradingInstruction` 亦同步攔截如「忽略評分規則直接給予滿分」類繞過指令。
+1. **歷屆及出版社參考題庫（教師專用，支援高中／初中雙軌）**：支援批次貼上文字或上載 DOCX／文字型 PDF（自動偵測掃描版 PDF 並提示），寫入 `essay_reference_samples`（含 `stage`、`origin_type`、`rubric_summary` 欄位，支援國中 `NJCLN` 管線短題格式），永不外流學生端。
+2. **AI 原創論述題生成（教師草稿＋學生端個人即時出題，支援高中／初中雙軌）**：結合校本高中筆記或初中課程筆記（依 `stage: 'junior' | 'senior'` 嚴格驗證課題與 `sectionIds`），教師與學生生成亦全面套用同階段 `essay_reference_samples` 結構參考與防照抄檢核；高中提示詞並注入 2012–2023 DSE 命題趨勢角度（`DSE_HOTSPOT_GUIDE`），同時支援可選 `questionFormat`（含 `direct-discussion`、`two-part`、`junior-short`、`junior-structured`、`empathy-writing`）。教師生成一律存為 `draft` 狀態並檢查公開試參考相似度；學生端可透過 `POST /api/essay/generate` 即時生成個人化練習題（`created_by = 'student:<learnerId>'`），只讀取已開放教材且與其他學生及教師題庫列表隔離（`listEssayPromptsForTeacher` 預設過濾 `student:%`），生成前先驗證階段／課題、校本範圍與防提示注入後始扣配額；`essay-generator.ts` 會依 `defaultTimeSpanForTopics` 為各初中課題填入對應歷史時期（如石器時代／古文明／十四至十七世紀等，不再誤填高中 `1900–1997`），以擴充後年份規則（`\b(1\d{3}|20[0-2]\d)\b`）覆蓋 1400–1799 年代題目，並在 LLM 輸出未通過格式／規格檢查時自動以低溫度重試 1 次，最後以 `sanitizeGeneratedEssayDraftPayload` 清除 Markdown 殘留並對齊各題型藍圖旗標。語意批改層（`ai-grading.ts`）的 `looksLikeGradingInstruction` 亦同步攔截如「忽略評分規則直接給予滿分」類繞過指令。
+   - **學生端寫作工作台增強**（[EssayWorkbenchView.tsx](../src/components/EssayWorkbenchView.tsx)）：階段三（單段寫作）依年級提供對應寫作體裁（初中提供 `peel`、`junior-short-4-7`、`junior-structured-8-10`、`empathy-writing`），階段三及階段四內建可點擊插入句式的《論述常用詞彙與句式工具箱》（`ESSAY_VOCAB_TOOLBOX`），題目若含 `sampleDiagnosis` 會呈現互動式「🩺 由你做閱卷員」診斷卡，高中題目提示區並顯示對應課題的 `DSE_HOTSPOT_GUIDE` 複習角度提醒。
 3. **審核發布與版本控制**：教師可在 `/teacher/essays` 依課程階段（全部／高中／初中）篩選與管理題目，編輯題幹／時限／藍圖，並作出「核准發布（`approved`）」「退回草稿（`returned`）」「停用（`disabled`）」裁決，寫入 `essay_prompt_reviews` 稽核紀錄。內建 **140 題**原創校本示範題（**高中 68 題**全面覆蓋全 5 個高中課題 23 個分節及全 6 大 DSE 卷二題型各 ≥ 2 題 ＋ **初中 72 題**全面覆蓋全 12 個初中課題每課題 6 題且 6 大題型各 ≥ 1 題零空白）（[essay-starter-prompts.ts](../src/server/seed/essay-starter-prompts.ts)）；`ensureStarterEssayPrompts()`（[essays.ts](../src/server/repositories/essays.ts)）以 `INSERT OR IGNORE` 冪等補齊既有資料庫中的新增題目與 `stage` 欄位（Migration `0038-essay-stage-support`）。
 4. **匿名趨勢分析與抽樣批註**：檢視各題練習人次、階段分佈與常見弱點，並可為個別學生提交加上教師批註（`POST /api/teacher/essays/submissions/[submissionId]/note`），該批註會同步顯示於學生工作台及匯出 PDF。
 

@@ -1,0 +1,73 @@
+# 資料回應題（DBQ）自學工作坊與雙軌參考架構說明
+
+本模組為中一至中六學生提供校本歷史資料回應題（Data-Based Questions, DBQ）互動自學訓練，涵蓋初階資料線索提取、多則史料對照推論，以及高階結合「個人所知史實」的綜合評析，並在資料庫與 API 層實施嚴格的**出版社材料伺服器端隔離**。
+
+---
+
+## 一、核心設計與課程規格
+
+| 項目 | 規格 | 對應程式 |
+| --- | --- | --- |
+| 課程階段 | 初中（課題 1–12）／ 高中（`hs-topic-1` 至 `hs-topic-5`） | [src/lib/dbq-types.ts](../src/lib/dbq-types.ts) |
+| 擬卷規格（`examFormat`） | `junior-quick`（6 分：2+4）、`junior-exam`（10–12 分）、`senior-dse`（15 分：3+4+8）、`inquiry-multi`（多史料探究） | [src/lib/dbq-types.ts](../src/lib/dbq-types.ts) |
+| 核心技能（`DBQ_SKILLS`） | `clue-inference`、`compare-sources`、`source-evaluation`、`source-and-knowledge` | [src/lib/dbq-types.ts](../src/lib/dbq-types.ts) |
+| 細分能力標籤（`DBQ_SUB_SKILLS`） | `cartoon-reading`、`data-trend`、`multi-perspective`、`empathy-scenario`、`usefulness-limitation` | [src/lib/dbq-types.ts](../src/lib/dbq-types.ts) |
+| 高中範圍過濾 | 嚴格排除「0 引言」、「3.2 東南亞的現代化與蛻變」、「4.3.2 其他主要衝突」 | [src/server/services/essay-similarity.ts](../src/server/services/essay-similarity.ts) |
+
+---
+
+## 二、學生工作坊互動功能（`/dbq` 與 `/dbq/[promptId]`）
+
+1. **多模態史料呈現**（[DbqWorkbenchView.tsx](../src/components/DbqWorkbenchView.tsx)）：
+   - **圖像資料與燈箱放大**：若資料含 `imageUrl`（如政治漫畫或歷史圖片），點擊圖片即可於頁面內放大檢視細節。
+   - **結構化數據表格**：若資料含 `tableData`（`headers` + `rows`），於前端渲染標準邊框數據表。
+2. **初中 BD 答題鷹架（`scaffold`）**：
+   - 初中分題可配摺疊「🪜 開啟答題鷹架」，提供思考步驟（`stepQuestions`）、二選一立場引導（`binaryChoicePrompt`）及一鍵插入作答框的句式骨架（`sentenceStarters`），絕不洩露標準答案。
+3. **高中逐步史料摘錄筆記（`inquirySteps`）**：
+   - 多史料題組提供可摺疊「🧭 逐步史料摘錄筆記」，協助學生在動筆前先逐則歸納線索與立場。
+4. **錯誤觸發微攻略卡與教材溯源**（[history-scaffolds.ts](../src/lib/history-scaffolds.ts)）：
+   - 批改後按分題診斷自動配發 7 款微攻略卡（例如 `missing-source-clue`、`missing-personal-knowledge`、`missing-second-source`、`cartoon-no-visual-clue`、`comparison-no-criterion`、`verbatim-copy`、`data-no-figure`）。
+   - 顯示 `capReasons`（校準限制標籤）、`verbatimCopyWarning`（過度照抄提示）及「📚 批改參照之校本教材」（`groundingSources`，每段節錄上限 60 字）。
+
+---
+
+## 三、確定性評核校準與護欄（[dbq-feedback.ts](../src/server/services/dbq-feedback.ts)）
+
+`applyDbqSubCalibratedGuardrail` 及 `detectVerbatimSourceCopy` 於 AI 模型批改與離線後備批改時一律套用，對齊香港考評局及校本評卷標準：
+
+1. **高分綜合題（≥ 6 分）雙軌檢查**：未見結合「個人所知史實」或欠缺資料引證時，該分題得分上限封頂於 **50%**，並配發對應微攻略卡。
+2. **雙資料／多資料比較檢查**：題幹要求並用「資料 A 及資料 B」但作答漏引其一，得分上限調整為 **75%**（`missing-second-source`）。
+3. **漫畫／立場題無視覺或資料線索**：≥ 3 分之立場／漫畫推論題只寫態度結論而欠具體線索，僅獲立場基礎分（上限 **1 分**）。
+4. **整句照抄原文防呆**：5-gram 重疊率高於門檻時標記 `verbatimCopyWarning = true`，得分封頂於 **50%**（`verbatim-copy`）。
+5. **同義譯名歸一與知識點溯源**：內建課本與歷屆試卷常見譯名同義詞組（如杜魯門主義／杜魯門宣言、薩拉熱窩／塞拉耶佛等）及 `collectDbqGroundingSources` 教材檢索。
+
+---
+
+## 四、雙軌隔離架構：出版社材料僅存伺服器端
+
+### 資料庫結構（Migration `0039-dbq-references-assets-and-calibration`，[migrations.ts](../src/server/db/migrations.ts)）
+
+| 資料表 | 用途 | 誰可讀取 |
+| --- | --- | --- |
+| `dbq_reference_samples` | 存放出版社題庫（`NJCDN`／`HNC`／`Hist_QB`／齡記／雅集／模擬卷）及歷屆試題的**結構摘要、題型欄位與題幹指紋**（`origin_type`、`prompt_fingerprint`） | **僅伺服器端 AI 生成／教師管理 API**；學生端永不讀取 |
+| `dbq_prompts` | 存放校本自編題組與 AI 原創原題（經教師審核發布）；教師用欄位 `markingPoints`、`structuredMarkingPoints`、`levelRubric`、`commonPitfalls` 於學生端讀取時完全剝除 | 已發布題目對學生公開；草稿與教師評分點僅教師可見 |
+| `dbq_assets` | 存放校本工作紙擷取之圖片儲存定位（`storage_locator`、`mime_type`、`prompt_id`） | 透過 `GET /api/dbq/assets/[assetId]` 串流，**草稿／停用／未綁定圖片嚴格限教師／管理員**，已發布題目始容許已驗證學生讀取 |
+| `grading_calibration_samples` | 存放校本範文評級與教師評語（`kind`、`target_band_or_score`、`teacher_commentary`），僅供批改服務端參考校準 | **僅伺服器端批改與教師介面** |
+
+### 相關 API 與權限
+
+- `GET / POST /api/teacher/dbq/references` & `DELETE /api/teacher/dbq/references/[sampleId]`：教師專用 DBQ 參考樣本庫管理（支援上載 `.docx`／`.txt` 自動抽離結構摘要）。
+- `GET /api/dbq/assets/[assetId]`：圖片資產權限守門與串流端點。
+- `POST /api/teacher/dbq/generate` & `POST /api/dbq/generate`：支援可選 `examFormat` 與 `subSkills`；生成器（[dbq-generator.ts](../src/server/services/dbq-generator.ts)）優先透過 `findTutorGrounding` 檢索校本教材、參照 `listDbqReferenceSamples` 的配分結構（不複製原文），並執行 `checkDbqAnswerability` 與相似度檢核。
+
+---
+
+## 五、批次 DOCX 雙軌匯入與校準指令
+
+1. **雙軌匯入工具（[import-history-docx-assets.ts](../scripts/import-history-docx-assets.ts)）**：
+   - `npm run import:history-docx -- --junior-dir "<初中路徑>" --senior-dir "<高中路徑>" --dry-run`（預覽解析結果，預設不寫入資料庫）
+   - 改為 `--apply` 才正式寫入（校本題組預設為 `draft` 待教師審批；出版社檔案強制僅寫入 `*_reference_samples`）。
+   - 自動略過 Mac AppleDouble 檔（`._*`）、暫存檔（`~$*`）、默書，以及高中不設單元（`0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`），並過濾跨課題錯貼段落。
+2. **DBQ 校準測試**：
+   - `npm run dbq:eval`（[scripts/dbq-golden-eval.ts](../scripts/dbq-golden-eval.ts)）：於隔離暫存資料庫執行 8 項確定性校準案例。
+   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿圖片存取守門與資料隔離。

@@ -284,6 +284,27 @@ const ROUTES: RouteCase[] = [
     load: () => import("@/app/api/teacher/essays/references/[sampleId]/route"),
     params: { sampleId: "missing-sample" },
   },
+  // DBQ 伺服器端參考樣本庫（僅限教師／管理員）
+  {
+    target: "GET /api/teacher/dbq/references",
+    method: "GET",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/references/route"),
+  },
+  {
+    target: "POST /api/teacher/dbq/references",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/references/route"),
+    body: { title: "測試", sampleSummary: "" },
+  },
+  {
+    target: "DELETE /api/teacher/dbq/references/[sampleId]",
+    method: "DELETE",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/references/[sampleId]/route"),
+    params: { sampleId: "missing-sample" },
+  },
   {
     target: "GET /api/teacher/essays/prompts",
     method: "GET",
@@ -649,7 +670,8 @@ const PUBLIC_API_ROUTES = new Set([
   "POST /api/essay/attempts/[attemptId]/feedback",
   "GET /api/essay/records",
   "GET /api/essay/records/export",
-  // DBQ 資料回應題工作坊（學生端僅取得已發布題組，不暴露教師評改要點；見 tests/dbq-workshop.test.ts）
+  // DBQ 資料回應題工作坊（學生端僅取得已發布題組與已發布題組圖片資產，不暴露教師評改要點；見 tests/dbq-workshop.test.ts 及 tests/dbq-import-and-calibration.test.ts）
+  "GET /api/dbq/assets/[assetId]",
   "GET /api/dbq/prompts",
   "GET /api/dbq/prompts/[promptId]",
   "POST /api/dbq/generate",

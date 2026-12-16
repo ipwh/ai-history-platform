@@ -11,17 +11,20 @@
 import { z } from "zod";
 
 import {
+  ESSAY_QUESTION_FORMAT_LABELS,
   ESSAY_TYPE_LABELS,
   essayBlueprintSchema,
   essayStudentHintsSchema,
   type EssayBlueprint,
   type EssayPromptStage,
   type EssayPromptTeacher,
+  type EssayQuestionFormat,
   type EssayReferenceSample,
   type EssayStudentHints,
   type EssayThemeScope,
   type EssayType,
 } from "@/lib/essay-types";
+import { DSE_HOTSPOT_GUIDE } from "@/lib/history-scaffolds";
 import { getServerConfig, isDemoLlmMode } from "../config";
 import { getDb } from "../db/connection";
 import { requestGeminiJsonCompletion, requestJsonCompletion, type ChatMessage } from "../llm/chat-client";
@@ -51,6 +54,7 @@ export interface GenerateEssayDraftInput {
   topicIds: string[];
   sectionIds?: string[];
   essayType: EssayType;
+  questionFormat?: EssayQuestionFormat;
   referenceSampleIds?: string[];
   customFocus?: string;
   actorEmail: string;
@@ -169,6 +173,7 @@ function buildGeneratorMessages(input: {
   topicIds: string[];
   sectionIds: string[];
   essayType: EssayType;
+  questionFormat?: EssayQuestionFormat;
   references: EssayReferenceSample[];
   snippets: MaterialSnippet[];
   customFocus?: string;
@@ -181,16 +186,24 @@ function buildGeneratorMessages(input: {
         .filter(Boolean)
         .join("\n\n");
 
+  const hotspotBlock = !isJunior
+    ? input.topicIds
+        .map((id) => DSE_HOTSPOT_GUIDE[id])
+        .filter(Boolean)
+        .map((tip) => `- ${tip.topicId} 常考角度：${tip.frequentAngles.join("、")}；可切入易漏角度：${tip.overlookedAngles.join("、")}`)
+        .join("\n")
+    : "";
+
   const refBlock =
-    !isJunior && input.references.length > 0
+    input.references.length > 0
       ? input.references
           .map(
             (ref, idx) =>
-              `參考樣本 ${idx + 1}（${ref.examYear || "公開試"} ${ref.paperLabel}｜${ESSAY_TYPE_LABELS[ref.essayType]}）：\n題幹風格參考：${ref.promptText}${ref.notes ? `\n命題觀察：${ref.notes}` : ""}`,
+              `參考樣本 ${idx + 1}（${ref.examYear || (ref.originType === "publisher" ? "題庫" : "公開試")} ${ref.paperLabel}｜${ESSAY_TYPE_LABELS[ref.essayType]}）：\n題幹風格參考：${ref.promptText}${ref.rubricSummary ? `\n評分指標：${ref.rubricSummary}` : ""}${ref.notes ? `\n命題觀察：${ref.notes}` : ""}`,
           )
           .join("\n\n")
       : isJunior
-        ? "（按香港初中歷史科論述自學標準命題，重點訓練審題拆解與 PEEL 單段論證。）"
+        ? "（按香港初中歷史科論述自學標準命題，重點訓練審題拆解與 PEEL／結構化短論述精練。）"
         : "（未指定特定公開試樣本，請按 HKDSE 歷史科卷二 25 分論述題標準命題。）";
 
   const materialBlock =
@@ -230,14 +243,16 @@ function buildGeneratorMessages(input: {
       ].join("\n");
 
   const userPrompt = [
-    `目標階段：${isJunior ? "初中論述自學（中一至中三・審題拆解 ＋ PEEL 單段）" : "高中 DSE 卷二（25 分制）"}`,
+    `目標階段：${isJunior ? "初中論述自學（中一至中三・審題拆解 ＋ PEEL／短論述）" : "高中 DSE 卷二（25 分制）"}`,
     `目標題型：${input.essayType}（${ESSAY_TYPE_LABELS[input.essayType]}）`,
+    input.questionFormat ? `題式規格：${ESSAY_QUESTION_FORMAT_LABELS[input.questionFormat]}` : "",
     !isJunior ? `高中課程學習目標：\n${seniorLearningGoalsText()}` : "",
+    hotspotBlock ? `DSE 趨勢與可探討之新角度：\n${hotspotBlock}` : "",
     `目標課題學習重點：\n${focusSummary || input.topicIds.join("、")}`,
     input.customFocus?.trim()
       ? `${isJunior ? "指定" : "教師指定"}切入焦點：${input.customFocus.trim()}`
       : "",
-    !isJunior ? `公開試命題風格參考（僅供結構參考，禁止照抄）：\n${refBlock}` : refBlock,
+    `參考題庫命題風格（僅供結構參考，禁止照抄）：\n${refBlock}`,
     `${isJunior ? "校本初中筆記段落節錄" : "校本高中筆記段落節錄"}（供對齊史實及用語）：\n${materialBlock}`,
     "請輸出符合上述 JSON 格式的原創校本論述題與評量藍圖草稿。",
   ]
@@ -582,9 +597,10 @@ export async function generateEssayPromptDraft(
     input.status === "published" && input.actorEmail.startsWith("student:");
 
   const sectionIds = input.sectionIds ?? [];
-  const selectedReferences =
-    stage === "senior" ? getEssayReferenceSamplesByIds(input.referenceSampleIds ?? []) : [];
-  const allReferences = stage === "senior" ? listEssayReferenceSamples() : [];
+  const selectedReferences = getEssayReferenceSamplesByIds(input.referenceSampleIds ?? []).filter(
+    (ref) => (ref.stage ?? "senior") === stage,
+  );
+  const allReferences = listEssayReferenceSamples(stage);
   const snippets = loadSeniorMaterialSnippets(
     validTopicIds,
     sectionIds,
@@ -624,6 +640,7 @@ export async function generateEssayPromptDraft(
       topicIds: validTopicIds,
       sectionIds,
       essayType: input.essayType,
+      questionFormat: input.questionFormat,
       references: selectedReferences,
       snippets,
       customFocus: input.customFocus,
@@ -732,10 +749,7 @@ export async function generateEssayPromptDraft(
     }
   }
 
-  let similarity =
-    stage === "senior"
-      ? checkPromptSimilarityAgainstReferences(draftData.promptText, allReferences)
-      : { warning: false, maxScore: 0, closestPaperLabel: "" };
+  let similarity = checkPromptSimilarityAgainstReferences(draftData.promptText, allReferences);
   let excludedHits =
     stage === "senior"
       ? detectExcludedSeniorScope(
@@ -781,6 +795,8 @@ export async function generateEssayPromptDraft(
     topicIds: validTopicIds,
     sectionIds,
     essayType: input.essayType,
+    questionFormat: input.questionFormat ?? (stage === "junior" ? "junior-structured" : "standard"),
+    maxMarks: stage === "junior" ? 8 : 25,
     timeSpan: draftData.timeSpan,
     studentHints: draftData.studentHints,
     blueprint: draftData.blueprint,

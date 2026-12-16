@@ -10,6 +10,7 @@ import {
   type DbqPromptPublic,
   type DbqSubmissionRecord,
 } from "@/lib/dbq-types";
+import { DBQ_STRATEGY_MICRO_CARDS } from "@/lib/history-scaffolds";
 import { api, getLearnerId } from "@/lib/api-client";
 
 interface DbqDetailResponse {
@@ -36,6 +37,8 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; alt: string } | null>(null);
+  const [inquiryNotes, setInquiryNotes] = useState<Record<string, string>>({});
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const feedbackRef = useRef<HTMLElement | null>(null);
 
@@ -187,12 +190,66 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
             </summary>
             <div className="mt-3 space-y-4">
               {prompt.sources.map((src) => (
-                <article key={src.label} className="source-box space-y-1.5">
+                <article key={src.label} className="source-box space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="badge badge-accent">{src.label}</span>
                     <span className="text-meta">{src.provenance}</span>
                   </div>
                   <h2 className="text-sm font-bold">{src.title}</h2>
+                  {src.imageUrl && (
+                    <div className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxImage({
+                            url: src.imageUrl!,
+                            alt: src.imageAlt || src.title,
+                          })
+                        }
+                        className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={src.imageUrl}
+                          alt={src.imageAlt || src.title}
+                          className="max-h-72 w-full object-contain"
+                        />
+                      </button>
+                      <p className="text-meta">點擊圖片可放大檢視細節</p>
+                    </div>
+                  )}
+                  {src.tableData && src.tableData.headers.length > 0 && (
+                    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                      <table className="min-w-full border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-100 text-left">
+                            {src.tableData.headers.map((header, idx) => (
+                              <th
+                                key={idx}
+                                className="border-b border-slate-200 px-2.5 py-1.5 font-semibold text-slate-800"
+                              >
+                                {header}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {src.tableData.rows.map((row, rIdx) => (
+                            <tr key={rIdx} className="odd:bg-white even:bg-slate-50/60">
+                              {row.map((cell, cIdx) => (
+                                <td
+                                  key={cIdx}
+                                  className="border-t border-slate-200 px-2.5 py-1.5 text-slate-700"
+                                >
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                   <p className="whitespace-pre-line text-sm leading-relaxed">{src.content}</p>
                   {src.imageCaption && (
                     <p className="text-meta italic">圖說：{src.imageCaption}</p>
@@ -201,6 +258,38 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
               ))}
             </div>
           </details>
+
+          {prompt.inquirySteps && prompt.inquirySteps.length > 0 && (
+            <details className="card space-y-2">
+              <summary className="cursor-pointer font-bold text-slate-800">
+                🧭 逐步史料摘錄筆記（共 {prompt.inquirySteps.length} 步）
+              </summary>
+              <p className="text-meta">
+                動筆回答前，先按每則資料摘錄關鍵詞與立場（僅作個人草稿筆記）。
+              </p>
+              <div className="space-y-2.5 pt-1">
+                {prompt.inquirySteps.map((step) => (
+                  <label key={step.sourceLabel} className="block space-y-1 text-xs">
+                    <span className="font-semibold text-slate-700">
+                      {step.sourceLabel}：{step.question}
+                    </span>
+                    <input
+                      type="text"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                      placeholder="摘錄關鍵事件、數據或立場…"
+                      value={inquiryNotes[step.sourceLabel] ?? ""}
+                      onChange={(e) =>
+                        setInquiryNotes((prev) => ({
+                          ...prev,
+                          [step.sourceLabel]: e.target.value,
+                        }))
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
         </aside>
 
         {/* 右欄：分題作答與回饋 */}
@@ -235,6 +324,51 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                       </p>
                     </details>
                   )}
+
+                  {sub.scaffold &&
+                    (sub.scaffold.stepQuestions.length > 0 ||
+                      sub.scaffold.binaryChoicePrompt ||
+                      sub.scaffold.sentenceStarters.length > 0) && (
+                      <details className="text-meta">
+                        <summary className="cursor-pointer font-medium text-emerald-700">
+                          🪜 開啟答題鷹架（思考步驟＋句式骨架）
+                        </summary>
+                        <div className="mt-1.5 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs text-slate-800">
+                          {sub.scaffold.stepQuestions.length > 0 && (
+                            <ul className="list-disc space-y-0.5 pl-4">
+                              {sub.scaffold.stepQuestions.map((q, idx) => (
+                                <li key={idx}>{q}</li>
+                              ))}
+                            </ul>
+                          )}
+                          {sub.scaffold.binaryChoicePrompt && (
+                            <p className="font-medium text-emerald-900">
+                              ⚖️ 立場引導：{sub.scaffold.binaryChoicePrompt}
+                            </p>
+                          )}
+                          {sub.scaffold.sentenceStarters.length > 0 && (
+                            <div className="space-y-1">
+                              <p className="text-slate-600">點選句式插入作答框：</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {sub.scaffold.sentenceStarters.map((starter, idx) => (
+                                  <button
+                                    key={idx}
+                                    type="button"
+                                    className="rounded border border-emerald-300 bg-white px-2 py-1 text-left text-xs text-emerald-900 hover:bg-emerald-100"
+                                    onClick={() => {
+                                      const nextText = val ? `${val}\n${starter}` : starter;
+                                      handleAnswerChange(sub.id, nextText);
+                                    }}
+                                  >
+                                    ＋ {starter}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </details>
+                    )}
 
                   <textarea
                     rows={sub.marks >= 5 ? 5 : 3}
@@ -368,6 +502,33 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                         {fb.suggestion}
                       </p>
                     )}
+                    {((fb.capReasons && fb.capReasons.length > 0) || fb.verbatimCopyWarning) && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {fb.verbatimCopyWarning && (
+                          <span className="badge badge-warning">⚠️ 過度照抄資料原文（已封頂）</span>
+                        )}
+                        {fb.capReasons?.map((reason, idx) => (
+                          <span key={idx} className="badge badge-warning">
+                            📏 校準限制：{reason}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {fb.strategyTipKey && DBQ_STRATEGY_MICRO_CARDS[fb.strategyTipKey] && (
+                      <div className="space-y-1 rounded-lg border border-indigo-200 bg-indigo-50/70 p-2.5 text-xs text-indigo-950">
+                        <p className="font-bold">
+                          {DBQ_STRATEGY_MICRO_CARDS[fb.strategyTipKey].title}
+                        </p>
+                        <p>
+                          <strong>寫作公式：</strong>
+                          {DBQ_STRATEGY_MICRO_CARDS[fb.strategyTipKey].fixFormula}
+                        </p>
+                        <p className="text-slate-700">
+                          <strong>示範句：</strong>
+                          {DBQ_STRATEGY_MICRO_CARDS[fb.strategyTipKey].goodExample}
+                        </p>
+                      </div>
+                    )}
                     {fb.referencePoints.length > 0 && (
                       <details className="text-xs text-slate-600">
                         <summary className="cursor-pointer font-semibold">
@@ -395,6 +556,23 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                 </div>
               )}
 
+              {activeSubmission.feedback.groundingSources &&
+                activeSubmission.feedback.groundingSources.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-xs text-slate-700 space-y-1">
+                    <p className="font-bold text-slate-800">📚 批改參照之校本教材</p>
+                    <ul className="space-y-1">
+                      {activeSubmission.feedback.groundingSources.map((src, idx) => (
+                        <li key={idx}>
+                          <span className="font-semibold">
+                            {src.topicTitle}・{src.sectionTitle}（{src.documentTitle}）
+                          </span>
+                          ：「{src.excerpt}…」
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
               {activeSubmission.teacherNote && (
                 <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
                   <strong>👩‍🏫 教師批註：</strong>
@@ -420,6 +598,37 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
           )}
         </div>
       </div>
+
+      {lightboxImage && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxImage(null)}
+        >
+          <div
+            className="max-h-[90vh] max-w-4xl space-y-2 rounded-xl bg-white p-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-bold text-slate-800">{lightboxImage.alt}</p>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setLightboxImage(null)}
+              >
+                關閉
+              </button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.alt}
+              className="max-h-[78vh] w-auto object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

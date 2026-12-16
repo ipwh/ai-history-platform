@@ -42,7 +42,7 @@ npm run dev          # 啟動開發伺服器
 | `AUTH_STAFF_ACCESS_POLICY=school-domain` + `AUTH_STAFF_DOMAINS=pochiu.edu.hk` | **擁有者授權的暫時**全校教職員政策：校內網域中非學號形式的帳戶都是教師（**不是**最小權限，見第八節） | 八、角色與權限 |
 | `AUTH_ADMIN_EMAILS=你的電郵` | 指定管理員帳戶（可使用教材管理、OCR、課題發布及系統狀態），方便本機測試 | 八、角色與權限 |
 
-**頁面入口**：學生端頂部簡化為四個核心分頁（`練習` `/`、`進階訓練` `/advanced`、`學伴` `/tutor`、`我的記錄` `/records`）：學生在 `/` 直接以課題手風琴面板快速設定並開始選擇題／填充題練習（有到期錯題時於歡迎列下方顯示條件式重溫橫幅連往 `/review`）；`/advanced` 以頂部大型雙欄切換卡（`.advanced-switcher-card`）統一整合 `/dbq`（資料回應題：單行條件列＋精簡行動列、選定課題即可 AI 出新題，作答頁統一襯線字型並於批改後自動捲動及提供「AI 再出一題」）及 `/essay`（初中論述自學 (Beta)〔中一至中三，隱藏鎖定灰卡且審題簡化為 3 欄〕／高中 DSE 論述自學 (Beta)〔中四至中六〕，並設跨階段重點對照小抄與一鍵「前往下一階段」）；另有 `/study`（溫習中心：覆蓋全 17 個課題之事件脈絡與中英對照詞彙表並支援年級篩選）作為各課題卡片次要連結；教師端在 `/teacher`（首頁）、`/teacher/questions`（題目與回報，含前往 DBQ／論述出題快捷導引）、`/teacher/dbq`（資料回應題管理與 AI 出題）、`/teacher/essays`（論述題雙軌管理 (Beta)）與 `/teacher/records`（學生練習記錄）；管理員端在 `/admin`（儀表板）、`/admin/materials`（教材）、`/admin/settings`（課題與系統狀態）。教師及管理員帳戶亦可使用全部學生端功能作測試（見「三、頁面及功能」的「教師／管理員測試學生端」）。
+**頁面入口**：學生端頂部簡化為四個核心分頁（`練習` `/`、`進階訓練` `/advanced`、`學伴` `/tutor`、`我的記錄` `/records`）：學生在 `/` 直接以課題手風琴面板快速設定並開始選擇題／填充題練習（有到期錯題時於歡迎列下方顯示條件式重溫橫幅連往 `/review`）；`/advanced` 以頂部大型雙欄切換卡（`.advanced-switcher-card`）統一整合 `/dbq`（資料回應題：支援圖像放大燈箱、結構化數據表格、初中 BD 答題鷹架、高中逐步史料筆記、7 款錯因微攻略卡與教材依據，詳見 [docs/dbq-self-study.md](docs/dbq-self-study.md)）及 `/essay`（初中論述自學 (Beta)〔中一至中三，支援短論述／結構論述／歷史代入寫作及詞彙句式工具箱〕／高中 DSE 論述自學 (Beta)〔中四至中六，含 DSE 趨勢角度提示與「由你做閱卷員」診斷示例〕，詳見 [docs/dse-essay-self-study.md](docs/dse-essay-self-study.md)）；另有 `/study`（溫習中心：覆蓋全 17 個課題之事件脈絡與中英對照詞彙表並支援年級篩選）作為各課題卡片次要連結；教師端在 `/teacher`（首頁）、`/teacher/questions`（題目與回報，含前往 DBQ／論述出題快捷導引）、`/teacher/dbq`（資料回應題管理、AI 規格化出題及伺服器專用 DBQ 參考樣本庫）、`/teacher/essays`（論述題雙軌管理 (Beta) 與初中／高中參考樣本庫）與 `/teacher/records`（學生練習記錄）；管理員端在 `/admin`（儀表板）、`/admin/materials`（教材）、`/admin/settings`（課題與系統狀態）。教師及管理員帳戶亦可使用全部學生端功能作測試（見「三、頁面及功能」的「教師／管理員測試學生端」）。
 
 首次執行 `npm run setup` 約需 1–2 分鐘（匯入 12 課教材、約 4,700 個段落）。如需同時辨識教材圖片內的文字，可執行 `npm run setup -- --ocr`（預設 `npm run setup` 不執行 OCR，因為圖表辨識較慢）。教材檔案可放在 `materials/` 根目錄或課題子資料夾（例如 `materials/課題5 近代歐洲的興起/課題5 近代歐洲的興起_筆記.docx`）：`npm run setup` 與 `npm run import:materials` 使用同一套遞迴掃描，兩種方式都會匯入全部課題的書本內容。
 
@@ -62,6 +62,8 @@ npm run dev          # 啟動開發伺服器
 | `npm run tutor:simulate-student` | **模擬學生使用學伴**：以 20 條合成提問走完正式管線（正規化→檢索→可答性→提示→模型），逐條列出可自動判定的缺口（缺核心知識卡、未披露教材限制、虛構頁碼、粵語口語、簡體字、洩露答案）。預設只列計劃、**零模型呼叫**；要加 `-- --live` 才會呼叫付費模型，`-- --only sim-16`／`-- --limit 5` 可只跑指定個案，`-- --out <檔案>` 寫出 JSON 報告。只用合成問題，資料庫以唯讀模式開啟 |
 | `npm run tutor:simulate-dse` | **模擬高中 DSE 學生使用學伴**（唯讀資料庫、零模型呼叫）：以 16 條涵蓋全部 5 個高中課題、粵語評價判斷、論述方法查詢及防代寫對照的提問檢查深度判定、可答性與高中檢索優先權 |
 | `npm run essay:eval` | **高中 DSE 論述回饋 2026-DSE 校準評估**（使用暫存資料庫）：驗證短文不估算、單方無比較封頂、分水嶺缺延續封頂、開放式事件題不誤殺、超時限年份／重名譯名偵測及提示注入防禦（8／8） |
+| `npm run dbq:eval` | **資料回應題（DBQ）確定性評核校準評估**（使用暫存資料庫）：驗證高分題缺個人史實／漏引雙資料／整句直抄／漫畫缺視覺線索封頂規則，以及 7 款微攻略卡配發（8／8） |
+| `npm run import:history-docx` | **DOCX 雙軌匯入工具**：掃描初中／高中歷史 `.docx` 目錄；出版社題庫（`NJCDN`/`NJCLN`/齡記/雅集/模擬卷）嚴格只寫入伺服器端 `*_reference_samples`，校本工作紙匯入為草稿題組（含表格與圖片資產）；支援 `--dry-run`（預設）／`--apply` |
 | `npm run setup` | 重建／更新示範資料（可加 `-- --ocr` 同時執行 OCR、`-- --pilot` 只匯入課題5；**`--` 不可省略**，否則 npm 會把參數吞掉） |
 | `npm run import:materials` | 由命令列匯入 `materials/` 內的教材及校內試題（可加 `--books`、`--questions`、`--topic`、`--senior`、`--ocr`） |
 | `npm run generate:questions` | 為各課題生成題目（`--topic`、`--count`、`--types mc`、`--draft-only`） |

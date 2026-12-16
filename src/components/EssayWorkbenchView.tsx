@@ -5,13 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, getLearnerId } from "@/lib/api-client";
 import { ESSAY_BRIDGE_STAGES, isStageAllowedInMode, type EssayMode } from "@/lib/essay-access";
+import { DSE_HOTSPOT_GUIDE, ESSAY_VOCAB_TOOLBOX } from "@/lib/history-scaffolds";
 import {
   ESSAY_COMPARISON_TOOLKIT,
   ESSAY_DIMENSION_LEVEL_LABELS,
   ESSAY_FULL_ESTIMATE_MIN_CHARS,
   ESSAY_GRADE_BAND_META,
   ESSAY_PARAGRAPH_KIND_LABELS,
-  ESSAY_PARAGRAPH_KINDS,
   ESSAY_STAGE_LABELS,
   ESSAY_STAGE_SHORT_LABELS,
   ESSAY_STAGES,
@@ -109,6 +109,7 @@ export function EssayWorkbenchView({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<unknown>(null);
   const [pasteNotice, setPasteNotice] = useState(false);
+  const [showDiagnosisAnswer, setShowDiagnosisAnswer] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
   const [selectedSubmissionIdx, setSelectedSubmissionIdx] = useState(0);
 
@@ -457,7 +458,58 @@ export function EssayWorkbenchView({
                     {prompt.studentHints.comparisonTip}
                   </p>
                 ) : null}
+
+                {prompt.stage !== "junior" &&
+                  essayMode !== "s3-bridge" &&
+                  prompt.topicIds
+                    .map((id) => DSE_HOTSPOT_GUIDE[id])
+                    .filter(Boolean)
+                    .slice(0, 1)
+                    .map((tip) => (
+                      <div
+                        key={tip.topicId}
+                        className="mt-2 rounded border border-indigo-200 bg-indigo-50/70 p-2 text-indigo-950 space-y-1"
+                      >
+                        <p className="font-semibold">🎯 DSE 命題趨勢盲點提醒</p>
+                        <p>常考角度：{tip.frequentAngles.join("、")}</p>
+                        <p className="text-indigo-800">
+                          留意易漏角度：{tip.overlookedAngles.join("、")}
+                        </p>
+                      </div>
+                    ))}
               </div>
+
+              {prompt.sampleDiagnosis ? (
+                <div className="p-3 rounded-lg border border-rose-200 bg-rose-50/60 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-semibold text-rose-950">
+                      🩺 由你做閱卷員：{prompt.sampleDiagnosis.label}（{prompt.sampleDiagnosis.bandLabel}）
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setShowDiagnosisAnswer((prev) => !prev)}
+                    >
+                      {showDiagnosisAnswer ? "收起破綻解析" : "先自查破綻，再核對評鑑"}
+                    </button>
+                  </div>
+                  <p className="whitespace-pre-line text-slate-800 bg-white/80 p-2 rounded border border-rose-100">
+                    {prompt.sampleDiagnosis.excerpt}
+                  </p>
+                  {showDiagnosisAnswer ? (
+                    <div className="space-y-1 text-rose-950">
+                      <ul className="list-disc pl-4 space-y-0.5">
+                        {prompt.sampleDiagnosis.flaws.map((flaw, idx) => (
+                          <li key={idx}>{flaw}</li>
+                        ))}
+                      </ul>
+                      <p className="font-medium text-emerald-900">
+                        ✨ 升級方向：{prompt.sampleDiagnosis.upgradeKey}
+                      </p>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               <div className="p-3 rounded-lg border space-y-1.5" style={{ borderColor: "var(--border)" }}>
                 <p className="font-semibold">
@@ -842,7 +894,10 @@ export function EssayWorkbenchView({
                   updateDraft({ paragraphKind: e.target.value as EssayParagraphKind })
                 }
               >
-                {ESSAY_PARAGRAPH_KINDS.map((kind) => (
+                {(prompt.stage === "junior" || essayMode === "s3-bridge"
+                  ? (["peel", "junior-short-4-7", "junior-structured-8-10", "empathy-writing"] as const)
+                  : (["intro", "peel", "rebuttal-comparison"] as const)
+                ).map((kind) => (
                   <option key={kind} value={kind}>
                     {ESSAY_PARAGRAPH_KIND_LABELS[kind]}
                   </option>
@@ -861,6 +916,37 @@ export function EssayWorkbenchView({
                 onPaste={handlePasteCheck}
               />
             </label>
+            <details className="rounded-lg border p-3 text-xs" style={{ borderColor: "var(--border)" }}>
+              <summary className="cursor-pointer font-semibold">
+                🧰 論述常用詞彙與句式工具箱（點擊句式插入草稿）
+              </summary>
+              <div className="mt-2 space-y-2.5">
+                {ESSAY_VOCAB_TOOLBOX.map((group) => (
+                  <div key={group.id} className="space-y-1">
+                    <p className="font-semibold text-slate-800">{group.category}</p>
+                    <p className="text-slate-500">{group.historyTermsHint}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {group.connectors.map((conn) => (
+                        <button
+                          key={conn}
+                          type="button"
+                          className="rounded border px-2 py-1 text-left hover:bg-slate-50"
+                          style={{ borderColor: "var(--border)" }}
+                          onClick={() => {
+                            const current = draft.paragraphText ?? "";
+                            updateDraft({
+                              paragraphText: current ? `${current}${conn}` : conn,
+                            });
+                          }}
+                        >
+                          ＋ {conn}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </details>
           </div>
         ) : null}
 
@@ -928,6 +1014,37 @@ export function EssayWorkbenchView({
               onChange={(e) => updateDraft({ fullEssayText: e.target.value })}
               onPaste={handlePasteCheck}
             />
+            <details className="rounded-lg border p-3 text-xs" style={{ borderColor: "var(--border)" }}>
+              <summary className="cursor-pointer font-semibold">
+                🧰 論述常用詞彙與句式工具箱（點擊句式插入全文）
+              </summary>
+              <div className="mt-2 space-y-2.5">
+                {ESSAY_VOCAB_TOOLBOX.map((group) => (
+                  <div key={group.id} className="space-y-1">
+                    <p className="font-semibold text-slate-800">{group.category}</p>
+                    <p className="text-slate-500">{group.historyTermsHint}</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {group.connectors.map((conn) => (
+                        <button
+                          key={conn}
+                          type="button"
+                          className="rounded border px-2 py-1 text-left hover:bg-slate-50"
+                          style={{ borderColor: "var(--border)" }}
+                          onClick={() => {
+                            const current = draft.fullEssayText ?? "";
+                            updateDraft({
+                              fullEssayText: current ? `${current}${conn}` : conn,
+                            });
+                          }}
+                        >
+                          ＋ {conn}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </details>
           </div>
         ) : null}
 

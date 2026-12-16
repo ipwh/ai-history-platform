@@ -1,21 +1,37 @@
 import type {
   DbqAttemptRecord,
+  DbqExamFormat,
   DbqFeedback,
+  DbqInquiryStep,
   DbqPromptListItem,
   DbqPromptPublic,
   DbqPromptStatus,
   DbqPromptTeacher,
+  DbqReferenceSample,
   DbqSkill,
   DbqSource,
   DbqStage,
   DbqSubQuestionPublic,
   DbqSubQuestionTeacher,
+  DbqSubSkill,
   DbqSubmissionRecord,
 } from "../../lib/dbq-types";
-import { dbqFeedbackSchema, dbqSourceSchema, dbqSubQuestionTeacherSchema } from "../../lib/dbq-types";
+import {
+  dbqFeedbackSchema,
+  dbqReferenceSampleSchema,
+  dbqSourceSchema,
+  dbqSubQuestionTeacherSchema,
+} from "../../lib/dbq-types";
 import { getDb, newId, nowIso } from "../db/connection";
 import { STARTER_DBQ_PROMPTS } from "../seed/dbq-starter-prompts";
 import { ensureLearner } from "./learners";
+
+interface DbqPromptMetadata {
+  subSkills?: DbqSubSkill[];
+  examFormat?: DbqExamFormat;
+  difficulty?: 1 | 2 | 3;
+  inquirySteps?: DbqInquiryStep[];
+}
 
 interface DbqPromptRow {
   id: string;
@@ -29,6 +45,7 @@ interface DbqPromptRow {
   rubric_notes: string;
   status: string;
   created_by: string;
+  metadata_json?: string;
   created_at: string;
   updated_at: string;
 }
@@ -96,11 +113,14 @@ function toPublicSubQuestions(items: DbqSubQuestionTeacher[]): DbqSubQuestionPub
     question: item.question,
     marks: item.marks,
     skillHint: item.skillHint,
+    ...(item.scaffold ? { scaffold: item.scaffold } : {}),
+    ...(item.subSkills ? { subSkills: item.subSkills } : {}),
   }));
 }
 
 function mapPromptTeacher(row: DbqPromptRow): DbqPromptTeacher {
   const subQuestions = parseSubQuestionsTeacher(row.sub_questions_json);
+  const meta = parseJson<DbqPromptMetadata>(row.metadata_json ?? "{}", {});
   return {
     id: row.id,
     title: row.title,
@@ -108,6 +128,12 @@ function mapPromptTeacher(row: DbqPromptRow): DbqPromptTeacher {
     topicId: row.topic_id,
     sectionIds: parseJson<string[]>(row.section_ids_json, []),
     skillType: row.skill_type as DbqSkill,
+    ...(Array.isArray(meta.subSkills) && meta.subSkills.length > 0 ? { subSkills: meta.subSkills } : {}),
+    ...(meta.examFormat ? { examFormat: meta.examFormat } : {}),
+    ...(meta.difficulty ? { difficulty: meta.difficulty } : {}),
+    ...(Array.isArray(meta.inquirySteps) && meta.inquirySteps.length > 0
+      ? { inquirySteps: meta.inquirySteps }
+      : {}),
     sources: parseSources(row.sources_json),
     subQuestions,
     maxMarks: subQuestions.reduce((sum, item) => sum + item.marks, 0),
@@ -129,6 +155,10 @@ function mapPromptPublic(row: DbqPromptRow): DbqPromptPublic {
     topicId: teacher.topicId,
     sectionIds: teacher.sectionIds,
     skillType: teacher.skillType,
+    ...(teacher.subSkills ? { subSkills: teacher.subSkills } : {}),
+    ...(teacher.examFormat ? { examFormat: teacher.examFormat } : {}),
+    ...(teacher.difficulty ? { difficulty: teacher.difficulty } : {}),
+    ...(teacher.inquirySteps ? { inquirySteps: teacher.inquirySteps } : {}),
     sources: teacher.sources,
     subQuestions: toPublicSubQuestions(teacher.subQuestions),
     maxMarks: teacher.maxMarks,
@@ -397,25 +427,36 @@ export function listDbqPromptsForTeacher(includeStudentPersonal = false): DbqPro
 }
 
 export function createDbqPrompt(input: {
+  id?: string;
   title: string;
   stage: DbqStage;
   topicId: string;
   sectionIds?: string[];
   skillType: DbqSkill;
+  subSkills?: DbqSubSkill[];
+  examFormat?: DbqExamFormat;
+  difficulty?: 1 | 2 | 3;
+  inquirySteps?: DbqInquiryStep[];
   sources: DbqSource[];
   subQuestions: DbqSubQuestionTeacher[];
   rubricNotes?: string;
   status?: DbqPromptStatus;
   createdBy: string;
 }): DbqPromptTeacher {
-  const id = newId("dbq");
+  const id = input.id?.trim() || newId("dbq");
   const now = nowIso();
+  const metadata: DbqPromptMetadata = {
+    ...(input.subSkills && input.subSkills.length > 0 ? { subSkills: input.subSkills } : {}),
+    ...(input.examFormat ? { examFormat: input.examFormat } : {}),
+    ...(input.difficulty ? { difficulty: input.difficulty } : {}),
+    ...(input.inquirySteps && input.inquirySteps.length > 0 ? { inquirySteps: input.inquirySteps } : {}),
+  };
   getDb()
     .prepare(
       `INSERT INTO dbq_prompts
        (id, title, stage, topic_id, section_ids_json, skill_type, sources_json, sub_questions_json,
-        rubric_notes, status, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        rubric_notes, status, created_by, metadata_json, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -429,6 +470,7 @@ export function createDbqPrompt(input: {
       (input.rubricNotes ?? "").trim(),
       input.status ?? "published",
       input.createdBy,
+      JSON.stringify(metadata),
       now,
       now,
     );
@@ -595,4 +637,223 @@ export function addTeacherNoteToDbqSubmission(input: {
     .prepare("SELECT * FROM dbq_submissions WHERE id = ?")
     .get(input.submissionId) as unknown as DbqSubmissionRow | undefined;
   return row ? mapSubmission(row) : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* 伺服器端 DBQ 參考風格庫（出版社／模擬卷／歷屆試題，永不公開給學生）  */
+/* ------------------------------------------------------------------ */
+
+interface DbqReferenceRow {
+  id: string;
+  stage: string;
+  topic_id: string;
+  section_ids_json: string;
+  skill_type: string;
+  sub_skills_json: string;
+  source_types_json: string;
+  mark_pattern: string;
+  title: string;
+  sample_summary: string;
+  structure_notes: string;
+  prompt_fingerprint: string;
+  origin_type: string;
+  source_file: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+function mapDbqReferenceRow(row: DbqReferenceRow): DbqReferenceSample {
+  return dbqReferenceSampleSchema.parse({
+    id: row.id,
+    stage: row.stage,
+    topicId: row.topic_id,
+    sectionIds: parseJson<string[]>(row.section_ids_json, []),
+    skillType: row.skill_type,
+    subSkills: parseJson<DbqSubSkill[]>(row.sub_skills_json, []),
+    sourceTypes: parseJson<string[]>(row.source_types_json, []),
+    markPattern: row.mark_pattern,
+    title: row.title,
+    sampleSummary: row.sample_summary,
+    structureNotes: row.structure_notes,
+    promptFingerprint: row.prompt_fingerprint,
+    originType: row.origin_type,
+    sourceFile: row.source_file,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+  });
+}
+
+export interface UpsertDbqReferenceInput {
+  stage: DbqStage;
+  topicId: string;
+  sectionIds?: string[];
+  skillType: DbqSkill;
+  subSkills?: DbqSubSkill[];
+  sourceTypes?: string[];
+  markPattern?: string;
+  title: string;
+  sampleSummary?: string;
+  structureNotes?: string;
+  promptFingerprint: string;
+  originType?: "publisher" | "past-paper" | "school-authored";
+  sourceFile?: string;
+  createdBy?: string | null;
+}
+
+export function upsertDbqReferenceSample(input: UpsertDbqReferenceInput): {
+  sample: DbqReferenceSample;
+  inserted: boolean;
+} {
+  const db = getDb();
+  const existing = db
+    .prepare("SELECT * FROM dbq_reference_samples WHERE prompt_fingerprint = ?")
+    .get(input.promptFingerprint) as unknown as DbqReferenceRow | undefined;
+
+  if (existing) {
+    return { sample: mapDbqReferenceRow(existing), inserted: false };
+  }
+
+  const id = newId("dbqref");
+  const now = nowIso();
+  db.prepare(
+    `INSERT INTO dbq_reference_samples
+     (id, stage, topic_id, section_ids_json, skill_type, sub_skills_json, source_types_json,
+      mark_pattern, title, sample_summary, structure_notes, prompt_fingerprint, origin_type,
+      source_file, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.stage,
+    input.topicId,
+    JSON.stringify(input.sectionIds ?? []),
+    input.skillType,
+    JSON.stringify(input.subSkills ?? []),
+    JSON.stringify(input.sourceTypes ?? []),
+    (input.markPattern ?? "").trim(),
+    input.title.trim(),
+    (input.sampleSummary ?? "").trim(),
+    (input.structureNotes ?? "").trim(),
+    input.promptFingerprint,
+    input.originType ?? "publisher",
+    (input.sourceFile ?? "").trim(),
+    input.createdBy ?? null,
+    now,
+  );
+  const created = db
+    .prepare("SELECT * FROM dbq_reference_samples WHERE id = ?")
+    .get(id) as unknown as DbqReferenceRow;
+  return { sample: mapDbqReferenceRow(created), inserted: true };
+}
+
+export function listDbqReferenceSamples(filter?: {
+  stage?: DbqStage;
+  topicId?: string;
+  skillType?: DbqSkill;
+  limit?: number;
+}): DbqReferenceSample[] {
+  const db = getDb();
+  const conds: string[] = [];
+  const params: (string | number)[] = [];
+  if (filter?.stage) {
+    conds.push("stage = ?");
+    params.push(filter.stage);
+  }
+  if (filter?.topicId) {
+    conds.push("topic_id = ?");
+    params.push(filter.topicId);
+  }
+  if (filter?.skillType) {
+    conds.push("skill_type = ?");
+    params.push(filter.skillType);
+  }
+  const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
+  const limitClause = filter?.limit ? `LIMIT ${Math.max(1, Math.min(500, Math.round(filter.limit)))}` : "";
+  const rows = db
+    .prepare(`SELECT * FROM dbq_reference_samples ${where} ORDER BY created_at DESC ${limitClause}`)
+    .all(...params) as unknown as DbqReferenceRow[];
+  return rows.map(mapDbqReferenceRow);
+}
+
+export function deleteDbqReferenceSample(id: string): boolean {
+  const info = getDb().prepare("DELETE FROM dbq_reference_samples WHERE id = ?").run(id);
+  return Number(info.changes ?? 0) > 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* DBQ 校本圖片資產存取                                                */
+/* ------------------------------------------------------------------ */
+
+export interface DbqAssetRecord {
+  id: string;
+  promptId: string | null;
+  storageLocator: string;
+  mimeType: string;
+  altText: string;
+  width: number | null;
+  height: number | null;
+  createdAt: string;
+}
+
+export function createDbqAssetRecord(input: {
+  id?: string;
+  promptId?: string | null;
+  storageLocator: string;
+  mimeType: string;
+  altText?: string;
+  width?: number | null;
+  height?: number | null;
+}): DbqAssetRecord {
+  const id = input.id?.trim() || newId("dbqimg");
+  const now = nowIso();
+  getDb()
+    .prepare(
+      `INSERT INTO dbq_assets
+       (id, prompt_id, storage_locator, mime_type, alt_text, width, height, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      id,
+      input.promptId ?? null,
+      input.storageLocator,
+      input.mimeType,
+      (input.altText ?? "").trim(),
+      input.width ?? null,
+      input.height ?? null,
+      now,
+    );
+  return getDbqAssetById(id)!;
+}
+
+export function getDbqAssetById(assetId: string): DbqAssetRecord | null {
+  const row = getDb()
+    .prepare("SELECT * FROM dbq_assets WHERE id = ?")
+    .get(assetId) as unknown as
+    | {
+        id: string;
+        prompt_id: string | null;
+        storage_locator: string;
+        mime_type: string;
+        alt_text: string;
+        width: number | null;
+        height: number | null;
+        created_at: string;
+      }
+    | undefined;
+  if (!row) return null;
+  return {
+    id: row.id,
+    promptId: row.prompt_id,
+    storageLocator: row.storage_locator,
+    mimeType: row.mime_type,
+    altText: row.alt_text,
+    width: row.width,
+    height: row.height,
+    createdAt: row.created_at,
+  };
+}
+
+export function bindDbqAssetToPrompt(assetId: string, promptId: string): void {
+  getDb()
+    .prepare("UPDATE dbq_assets SET prompt_id = ? WHERE id = ?")
+    .run(promptId, assetId);
 }

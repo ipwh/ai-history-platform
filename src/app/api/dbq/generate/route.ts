@@ -1,6 +1,11 @@
 import { z } from "zod";
 
-import { dbqSkillSchema, dbqStageSchema } from "@/lib/dbq-types";
+import {
+  dbqExamFormatSchema,
+  dbqSkillSchema,
+  dbqStageSchema,
+  dbqSubSkillSchema,
+} from "@/lib/dbq-types";
 import { SENIOR_SECONDARY_LEVEL } from "@/lib/types";
 import { requireSignInBeforeBody, resolveLearnerId } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody } from "@/server/http";
@@ -18,6 +23,8 @@ const studentGenerateDbqSchema = z.object({
   topicId: z.string().trim().min(1, "請選擇課題"),
   sectionIds: z.array(z.string().trim().min(1)).optional(),
   skillType: dbqSkillSchema,
+  examFormat: dbqExamFormatSchema.optional(),
+  subSkills: z.array(dbqSubSkillSchema).optional(),
   customFocus: z.string().trim().max(200).optional(),
   learnerId: z.string().trim().optional(),
 });
@@ -61,6 +68,8 @@ export async function POST(request: Request) {
       topicId: body.topicId,
       sectionIds: body.sectionIds,
       skillType: body.skillType,
+      examFormat: body.examFormat,
+      subSkills: body.subSkills,
       customFocus: body.customFocus,
       actorEmail: `student:${learnerId}`,
       status: "published",

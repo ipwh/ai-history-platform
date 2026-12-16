@@ -16,6 +16,28 @@
 
 ---
 
+## [未發布] — 2026-12-16（四十）：S1–S6 資料題（DBQ）與論述題全面升級及出版社資源雙軌伺服器端隔離
+
+### 變更
+
+- **資料庫結構擴充（Migration `0039-dbq-references-assets-and-calibration`）**：
+  - 新增 `dbq_reference_samples`（伺服器端專用 DBQ 參考結構與指紋表）、`dbq_assets`（DBQ 圖片資產索引）、`grading_calibration_samples`（跨層級批改校準樣本表），並為 `essay_reference_samples` 加入 `stage`、`origin_type`、`rubric_summary`，為 `dbq_prompts`／`essay_prompts` 加入 `metadata_json`。
+  - 出版社檔案（`NJCDN`、`NJCLN`、`HNC`、`Hist_QB`、技能訓練館、MockTest、齡記、雅集、`1741244675273` 等）嚴格僅存伺服器端參考表，學生端與 git 倉庫永不暴露。
+- **DOCX 雙軌匯入工具與教師參考樣本庫 API**：
+  - 新增 [dbq-docx-import.ts](src/server/materials/dbq-docx-import.ts) 與 [import-history-docx-assets.ts](scripts/import-history-docx-assets.ts)（`npm run import:history-docx`）：支援管線格式 `NJCDN`/`NJCLN` 解析、校本工作紙 HTML `<table>` 與內嵌 PNG/JPEG 圖片擷取、SHA-256 指紋去重、課題 7/10 錯貼過濾，以及高中不教單元（`0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`）自動排除。實測 `--dry-run` 掃描 403 份 DOCX（略過 64 份，匯出 4,001 條出版社 DBQ 結構摘要＋553 條論述參考＋36 份校本 DBQ 工作紙〔含 110 張圖片及 10 個表格〕），0 警告。
+  - 新增 `GET/POST /api/teacher/dbq/references`、`DELETE /api/teacher/dbq/references/[sampleId]` 與 `GET /api/dbq/assets/[assetId]`（草稿圖片嚴格限教師／管理員存取，已發布題組始容許學生瀏覽），並擴充 `GET/POST /api/teacher/essays/references` 支援初中／高中雙軌。
+- **AI 生成與確定性批改校準引擎升級**：
+  - [dbq-feedback.ts](src/server/services/dbq-feedback.ts) 新增原文照抄 5-gram 偵測、`applyDbqSubCalibratedGuardrail`（≥ 6 分綜合題缺個人史實／資料線索上限 50%、雙資料漏引上限 75%、漫畫無視覺線索上限 1 分）、7 款微攻略卡配發及 `collectDbqGroundingSources` 教材依據檢索；新增 `npm run dbq:eval`（8/8 通過）。
+  - [essay-feedback.ts](src/server/services/essay-feedback.ts) 支援 `direct-discussion` 豁免他因比較封頂、`grading_calibration_samples` 伺服器端參照及初中 `junior-short-4-7`／`junior-structured-8-10`／`empathy-writing` 批改模式。
+  - [dbq-generator.ts](src/server/services/dbq-generator.ts) 改以 `findTutorGrounding` 檢索校本段落並結合 `dbq_reference_samples` 結構筆記、`examFormat` 與 `checkDbqAnswerability`；[essay-generator.ts](src/server/services/essay-generator.ts) 擴展初中及高中雙階段參考樣本與 `DSE_HOTSPOT_GUIDE` 角度提示。
+- **學生端工作坊與教師管理介面升級**：
+  - [DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx) 支援圖片放大燈箱、HTML 數據表格、初中 BD 答題鷹架（一鍵插入句式）、高中逐步史料筆記、微攻略卡與教材依據顯示。
+  - [EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 新增初中寫作體裁、《論述常用詞彙與句式工具箱》（[history-scaffolds.ts](src/lib/history-scaffolds.ts)）、「由你做閱卷員」互動診斷卡與 DSE 趨勢提示。
+  - [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 與 [TeacherEssaysManager.tsx](src/components/TeacherEssaysManager.tsx) 新增擬卷規格選擇器及伺服器端參考樣本庫管理介面。
+- **系統文件與自動化測試**：新增 [docs/dbq-self-study.md](docs/dbq-self-study.md) 與 [tests/dbq-import-and-calibration.test.ts](tests/dbq-import-and-calibration.test.ts)，更新 [docs/dse-essay-self-study.md](docs/dse-essay-self-study.md) 與 [README.md](README.md)。
+
+---
+
 ## [未發布] — 2026-12-13（三十九）：放大進階訓練入口、統一 DBQ／論述字型與兩步選題流程、補齊溫習中心全 17 課題並大幅擴充題庫
 
 ### 變更

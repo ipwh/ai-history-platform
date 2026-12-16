@@ -1761,6 +1761,73 @@ export const MIGRATIONS: Migration[] = [
          ON essay_prompts(stage, status, updated_at DESC)`,
     ],
   },
+  {
+    id: "0039-dbq-references-assets-and-calibration",
+    statements: [
+      // 1. 伺服器端 DBQ 參考風格庫（出版社題庫／模擬卷／歷屆試題，永不傳送給學生端）
+      `CREATE TABLE IF NOT EXISTS dbq_reference_samples (
+        id TEXT PRIMARY KEY,
+        stage TEXT NOT NULL DEFAULT 'junior' CHECK (stage IN ('junior', 'senior')),
+        topic_id TEXT NOT NULL,
+        section_ids_json TEXT NOT NULL DEFAULT '[]',
+        skill_type TEXT NOT NULL,
+        sub_skills_json TEXT NOT NULL DEFAULT '[]',
+        source_types_json TEXT NOT NULL DEFAULT '[]',
+        mark_pattern TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL,
+        sample_summary TEXT NOT NULL DEFAULT '',
+        structure_notes TEXT NOT NULL DEFAULT '',
+        prompt_fingerprint TEXT NOT NULL UNIQUE,
+        origin_type TEXT NOT NULL DEFAULT 'publisher' CHECK (origin_type IN ('publisher', 'past-paper', 'school-authored')),
+        source_file TEXT NOT NULL DEFAULT '',
+        created_by TEXT,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_dbq_ref_stage_topic
+         ON dbq_reference_samples(stage, topic_id, created_at DESC)`,
+      // 2. 擴充論述參考庫以支援初中題型、來源類型與評分摘要
+      `ALTER TABLE essay_reference_samples ADD COLUMN stage TEXT NOT NULL DEFAULT 'senior' CHECK (stage IN ('junior', 'senior'))`,
+      `ALTER TABLE essay_reference_samples ADD COLUMN origin_type TEXT NOT NULL DEFAULT 'past-paper'`,
+      `ALTER TABLE essay_reference_samples ADD COLUMN rubric_summary TEXT NOT NULL DEFAULT ''`,
+      `CREATE INDEX IF NOT EXISTS idx_essay_ref_stage_topic
+         ON essay_reference_samples(stage, curriculum_theme, created_at DESC)`,
+      // 3. DBQ 圖像資產（僅限校本原創題組抽出之圖片，經 /api/dbq/assets/[assetId] 安全串流）
+      `CREATE TABLE IF NOT EXISTS dbq_assets (
+        id TEXT PRIMARY KEY,
+        prompt_id TEXT,
+        storage_locator TEXT NOT NULL,
+        mime_type TEXT NOT NULL DEFAULT 'image/png',
+        alt_text TEXT NOT NULL DEFAULT '',
+        width INTEGER,
+        height INTEGER,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_dbq_assets_prompt
+         ON dbq_assets(prompt_id)`,
+      // 4. 伺服器端批改黃金校準樣本庫（跨層級樣卷與教師評語，永不對學生直接暴露）
+      `CREATE TABLE IF NOT EXISTS grading_calibration_samples (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN ('dbq', 'essay')),
+        stage TEXT NOT NULL CHECK (stage IN ('junior', 'senior')),
+        topic_id TEXT NOT NULL,
+        prompt_id TEXT,
+        prompt_title TEXT NOT NULL,
+        essay_type TEXT NOT NULL DEFAULT '',
+        target_band_or_score TEXT NOT NULL,
+        sample_text TEXT NOT NULL,
+        teacher_commentary TEXT NOT NULL DEFAULT '',
+        key_flaws_json TEXT NOT NULL DEFAULT '[]',
+        origin_type TEXT NOT NULL DEFAULT 'school-authored' CHECK (origin_type IN ('school-authored', 'publisher', 'past-paper')),
+        source_file TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_calibration_kind_stage_topic
+         ON grading_calibration_samples(kind, stage, topic_id)`,
+      // 5. 擴充 dbq_prompts 與 essay_prompts 選填教學欄位（向後相容）
+      `ALTER TABLE dbq_prompts ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'`,
+      `ALTER TABLE essay_prompts ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'`,
+    ],
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

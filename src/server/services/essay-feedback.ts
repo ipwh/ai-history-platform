@@ -18,6 +18,7 @@ import {
   ESSAY_GRADE_BAND_META,
   ESSAY_JUNIOR_FEEDBACK_DISCLAIMER,
   ESSAY_PARAGRAPH_KIND_LABELS,
+  ESSAY_QUESTION_FORMAT_LABELS,
   ESSAY_STAGE_LABELS,
   ESSAY_TYPE_LABELS,
   HKDSE_QUESTION_TYPE_RUBRIC_GUIDES,
@@ -692,7 +693,7 @@ export function applyCalibratedBandGuardrails(input: {
     capReasons.push("出現重大概念歸類錯誤或嚴重年代錯置（對應評卷層級 E/F–E 上限）。");
   }
 
-  if (bp.requiresOtherFactorsComparison && input.flags.missingOtherFactorsComparison) {
+  if (bp.requiresOtherFactorsComparison && input.prompt.questionFormat !== "direct-discussion" && input.flags.missingOtherFactorsComparison) {
     band = capBand(band, "needs-improvement");
     capReasons.push("本題須比較其他因素的相對重要性，目前欠缺其他因素比較（對應「無比較」E 級上限）。");
   }
@@ -1092,12 +1093,53 @@ function runDeterministicFallbackFeedback(input: {
 /* 主服務：呼叫 AI 生成結構化形成性回饋＋確定性安全把關                */
 /* ------------------------------------------------------------------ */
 
+function collectEssayCalibrationNotes(prompt: EssayPromptTeacher): string[] {
+  try {
+    const db = getDb();
+    const primaryTopic = prompt.topicIds[0] ?? "";
+    const rows = db
+      .prepare(
+        `SELECT target_band_or_score, teacher_commentary, key_flaws_json
+         FROM grading_calibration_samples
+         WHERE kind = 'essay'
+           AND stage = ?
+           AND (topic_id = ? OR essay_type = ?)
+         ORDER BY CASE WHEN topic_id = ? THEN 0 ELSE 1 END, created_at DESC
+         LIMIT 2`,
+      )
+      .all(prompt.stage ?? "senior", primaryTopic, prompt.essayType, primaryTopic) as unknown as {
+      target_band_or_score: string;
+      teacher_commentary: string;
+      key_flaws_json: string;
+    }[];
+
+    return rows
+      .map((r) => {
+        let flaws: string[] = [];
+        try {
+          const parsed = JSON.parse(r.key_flaws_json) as unknown;
+          if (Array.isArray(parsed)) flaws = parsed.map(String).filter(Boolean);
+        } catch {
+          // ignore
+        }
+        return `[${r.target_band_or_score}] ${r.teacher_commentary.slice(0, 140)}${
+          flaws.length > 0 ? `（常見扣分點：${flaws.slice(0, 3).join("、")}）` : ""
+        }`;
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 function buildFeedbackMessages(input: {
   prompt: EssayPromptTeacher;
   stage: EssayStage;
+  draft: EssayDraft;
   serialized: string;
   wordCount: number;
   modelPassages: string[];
+  calibrationNotes: string[];
   previousSubmission: EssaySubmission | null;
   outOfRangeYears: number[];
   synonymWarnings: string[];
@@ -1107,6 +1149,27 @@ function buildFeedbackMessages(input: {
   const isJunior = input.prompt.stage === "junior";
   const allowEstimate =
     !isJunior && input.stage === "full" && input.wordCount >= ESSAY_FULL_ESTIMATE_MIN_CHARS;
+  const formatHint = input.prompt.questionFormat
+    ? `題型格式：${ESSAY_QUESTION_FORMAT_LABELS[input.prompt.questionFormat]}${
+        input.prompt.questionFormat === "direct-discussion"
+          ? "（直述與追溯解釋題：重點評核多面向闡述、時序覆蓋與史論結合，不強求他因反方）"
+          : input.prompt.questionFormat === "two-part"
+            ? "（雙問題／互動題：必須均衡回應兩部份或雙向因果，漏答其一即屬缺必答面向）"
+            : ""
+      }`
+    : "";
+  const paragraphModeHint =
+    input.stage === "paragraph" && input.draft.paragraphKind
+      ? `段落訓練規格：${ESSAY_PARAGRAPH_KIND_LABELS[input.draft.paragraphKind]}${
+          input.draft.paragraphKind === "junior-structured-8-10"
+            ? "（按校本 8–10 分結構評核：背景引入 1 分感＋兩大論點各附具體史實＋首尾呼應小結）"
+            : input.draft.paragraphKind === "junior-short-4-7"
+              ? "（按校本 4–7 分短論述評核：逐點交代因果／特徵並輔以準確史實）"
+              : input.draft.paragraphKind === "empathy-writing"
+                ? "（按歷史代入與想像寫作評核：角色口吻合理、準確嵌入時代史實與決策背景、無現代穿越用語）"
+                : ""
+        }`
+      : "";
 
   const systemPrompt = [
     isJunior
@@ -1149,8 +1212,13 @@ function buildFeedbackMessages(input: {
     `練習階段：${ESSAY_STAGE_LABELS[input.stage]}`,
     `題目：${input.prompt.promptText}`,
     `題型：${ESSAY_TYPE_LABELS[input.prompt.essayType]}｜指定時期：${input.prompt.timeSpan}`,
+    formatHint,
+    paragraphModeHint,
     `本題型高階批改準則與封頂線：\n- 高分準則：${typeRubric.highBandCriteria}\n- 建議結構：${typeRubric.recommendedStructure}\n- 封頂條件：${typeRubric.capTrigger}`,
     `伺服器端評量藍圖（內部參照，勿直接照抄給學生）：\n${JSON.stringify(bp, null, 2)}`,
+    input.calibrationNotes.length > 0
+      ? `校本批改校準參照（僅供對齊寬嚴尺度，勿照抄評語）：\n- ${input.calibrationNotes.join("\n- ")}`
+      : "",
     input.modelPassages.length > 0
       ? `${isJunior ? "校本初中筆記相關段落" : "校本高中筆記相關段落"}（用於核對史實準確性與校本譯名）：\n${input.modelPassages.join("\n")}`
       : "",
@@ -1219,12 +1287,15 @@ export async function evaluateEssaySubmission(input: {
   }
 
   const started = Date.now();
+  const calibrationNotes = collectEssayCalibrationNotes(input.prompt);
   const messages = buildFeedbackMessages({
     prompt: input.prompt,
     stage: input.stage,
+    draft: input.draft,
     serialized,
     wordCount,
     modelPassages,
+    calibrationNotes,
     previousSubmission: input.previousSubmission,
     outOfRangeYears,
     synonymWarnings,

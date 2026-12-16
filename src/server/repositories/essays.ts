@@ -15,9 +15,12 @@ import {
   essayPromptPublicSchema,
   essayPromptReviewSchema,
   essayPromptTeacherSchema,
+  essayQuestionFormatSchema,
   essayReferenceSampleSchema,
+  essaySampleDiagnosisSchema,
   essayStudentHintsSchema,
   essaySubmissionSchema,
+  gradingCalibrationSampleSchema,
   type EssayAttempt,
   type EssayAttemptStatus,
   type EssayBlueprint,
@@ -30,12 +33,15 @@ import {
   type EssayPromptStage,
   type EssayPromptStatus,
   type EssayPromptTeacher,
+  type EssayQuestionFormat,
   type EssayReferenceSample,
+  type EssaySampleDiagnosis,
   type EssayStage,
   type EssayStudentHints,
   type EssaySubmission,
   type EssayThemeScope,
   type EssayType,
+  type GradingCalibrationSample,
   type StudentEssayRecordItem,
   type TeacherEssayAnalytics,
 } from "@/lib/essay-types";
@@ -96,6 +102,7 @@ export function ensureStarterEssayPrompts(): number {
 
 interface ReferenceRow {
   id: string;
+  stage?: string;
   exam_year: string;
   paper_label: string;
   curriculum_theme: string;
@@ -103,6 +110,8 @@ interface ReferenceRow {
   essay_type: string;
   prompt_text: string;
   notes: string;
+  origin_type?: string;
+  rubric_summary?: string;
   created_by: string | null;
   created_at: string;
 }
@@ -110,6 +119,7 @@ interface ReferenceRow {
 function mapReferenceRow(row: ReferenceRow): EssayReferenceSample {
   return essayReferenceSampleSchema.parse({
     id: row.id,
+    stage: row.stage === "junior" ? "junior" : "senior",
     examYear: row.exam_year,
     paperLabel: row.paper_label,
     curriculumTheme: row.curriculum_theme,
@@ -117,15 +127,29 @@ function mapReferenceRow(row: ReferenceRow): EssayReferenceSample {
     essayType: row.essay_type,
     promptText: row.prompt_text,
     notes: row.notes,
+    originType:
+      row.origin_type === "publisher" || row.origin_type === "school-authored"
+        ? row.origin_type
+        : "past-paper",
+    rubricSummary: row.rubric_summary ?? "",
     createdBy: row.created_by,
     createdAt: row.created_at,
   });
 }
 
-export function listEssayReferenceSamples(): EssayReferenceSample[] {
-  const rows = getDb()
-    .prepare("SELECT * FROM essay_reference_samples ORDER BY exam_year DESC, created_at DESC")
-    .all() as unknown as ReferenceRow[];
+export function listEssayReferenceSamples(stage?: EssayPromptStage): EssayReferenceSample[] {
+  const db = getDb();
+  const rows = (
+    stage
+      ? db
+          .prepare(
+            "SELECT * FROM essay_reference_samples WHERE stage = ? ORDER BY exam_year DESC, created_at DESC",
+          )
+          .all(stage)
+      : db
+          .prepare("SELECT * FROM essay_reference_samples ORDER BY exam_year DESC, created_at DESC")
+          .all()
+  ) as unknown as ReferenceRow[];
   return rows.map(mapReferenceRow);
 }
 
@@ -139,6 +163,7 @@ export function getEssayReferenceSamplesByIds(ids: readonly string[]): EssayRefe
 }
 
 export interface CreateEssayReferenceInput {
+  stage?: EssayPromptStage;
   examYear: string;
   paperLabel: string;
   curriculumTheme: EssayThemeScope;
@@ -146,6 +171,8 @@ export interface CreateEssayReferenceInput {
   essayType: EssayType;
   promptText: string;
   notes?: string;
+  originType?: "past-paper" | "publisher" | "school-authored";
+  rubricSummary?: string;
   createdBy?: string | null;
 }
 
@@ -155,11 +182,13 @@ export function createEssayReferenceSample(input: CreateEssayReferenceInput): Es
   getDb()
     .prepare(
       `INSERT INTO essay_reference_samples
-        (id, exam_year, paper_label, curriculum_theme, topic_ids_json, essay_type, prompt_text, notes, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, stage, exam_year, paper_label, curriculum_theme, topic_ids_json, essay_type,
+         prompt_text, notes, origin_type, rubric_summary, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
+      input.stage ?? "senior",
       input.examYear.trim(),
       input.paperLabel.trim(),
       input.curriculumTheme,
@@ -167,6 +196,8 @@ export function createEssayReferenceSample(input: CreateEssayReferenceInput): Es
       input.essayType,
       input.promptText.trim(),
       (input.notes ?? "").trim(),
+      input.originType ?? "past-paper",
+      (input.rubricSummary ?? "").trim(),
       input.createdBy ?? null,
       now,
     );
@@ -177,6 +208,20 @@ export function createEssayReferenceSample(input: CreateEssayReferenceInput): Es
   );
 }
 
+export function upsertEssayReferenceSampleByPrompt(
+  input: CreateEssayReferenceInput,
+): { sample: EssayReferenceSample; inserted: boolean } {
+  const normalizedPrompt = input.promptText.trim();
+  const stage = input.stage ?? "senior";
+  const existing = getDb()
+    .prepare("SELECT * FROM essay_reference_samples WHERE stage = ? AND prompt_text = ? LIMIT 1")
+    .get(stage, normalizedPrompt) as unknown as ReferenceRow | undefined;
+  if (existing) {
+    return { sample: mapReferenceRow(existing), inserted: false };
+  }
+  return { sample: createEssayReferenceSample(input), inserted: true };
+}
+
 export function deleteEssayReferenceSample(id: string): boolean {
   const result = getDb().prepare("DELETE FROM essay_reference_samples WHERE id = ?").run(id);
   return Number(result.changes ?? 0) > 0;
@@ -185,6 +230,12 @@ export function deleteEssayReferenceSample(id: string): boolean {
 /* ------------------------------------------------------------------ */
 /* 論述題與評量藍圖                                                    */
 /* ------------------------------------------------------------------ */
+
+interface EssayPromptMetadata {
+  questionFormat?: EssayQuestionFormat;
+  maxMarks?: number;
+  sampleDiagnosis?: EssaySampleDiagnosis;
+}
 
 interface PromptRow {
   id: string;
@@ -205,6 +256,7 @@ interface PromptRow {
   origin: string;
   status: string;
   revision: number;
+  metadata_json?: string;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -219,6 +271,9 @@ interface LatestReviewRow {
 
 function mapPromptPublic(row: PromptRow): EssayPromptPublic {
   const isPersonalAi = (row.created_by ?? "").startsWith("student:");
+  const meta = parseJson<EssayPromptMetadata>(row.metadata_json ?? "{}", {});
+  const parsedFormat = meta.questionFormat ? essayQuestionFormatSchema.safeParse(meta.questionFormat) : null;
+  const parsedSample = meta.sampleDiagnosis ? essaySampleDiagnosisSchema.safeParse(meta.sampleDiagnosis) : null;
   return essayPromptPublicSchema.parse({
     id: row.id,
     title: row.title,
@@ -229,6 +284,9 @@ function mapPromptPublic(row: PromptRow): EssayPromptPublic {
     topicIds: parseJson<string[]>(row.topic_ids_json, []),
     sectionIds: parseJson<string[]>(row.section_ids_json, []),
     essayType: row.essay_type,
+    ...(parsedFormat?.success ? { questionFormat: parsedFormat.data } : {}),
+    ...(typeof meta.maxMarks === "number" ? { maxMarks: meta.maxMarks } : {}),
+    ...(parsedSample?.success ? { sampleDiagnosis: parsedSample.data } : {}),
     timeSpan: row.time_span,
     studentHints: essayStudentHintsSchema.parse(parseJson(row.student_hints_json, {})),
     origin: row.origin,
@@ -401,6 +459,7 @@ export function listEssayPromptsForTeacher(
 }
 
 export interface CreateEssayPromptInput {
+  id?: string;
   title: string;
   promptText: string;
   stage?: EssayPromptStage;
@@ -408,6 +467,9 @@ export interface CreateEssayPromptInput {
   topicIds: string[];
   sectionIds: string[];
   essayType: EssayType;
+  questionFormat?: EssayQuestionFormat;
+  maxMarks?: number;
+  sampleDiagnosis?: EssaySampleDiagnosis;
   timeSpan: string;
   studentHints: EssayStudentHints;
   blueprint: EssayBlueprint;
@@ -420,16 +482,21 @@ export interface CreateEssayPromptInput {
 }
 
 export function createEssayPrompt(input: CreateEssayPromptInput): EssayPromptTeacher {
-  const id = newId("essay");
+  const id = input.id?.trim() || newId("essay");
   const now = nowIso();
   const stage: EssayPromptStage = input.stage ?? "senior";
+  const metadata: EssayPromptMetadata = {
+    ...(input.questionFormat ? { questionFormat: input.questionFormat } : {}),
+    ...(typeof input.maxMarks === "number" ? { maxMarks: input.maxMarks } : {}),
+    ...(input.sampleDiagnosis ? { sampleDiagnosis: input.sampleDiagnosis } : {}),
+  };
   getDb()
     .prepare(
       `INSERT INTO essay_prompts
         (id, title, prompt_text, language, stage, curriculum_theme, topic_ids_json, section_ids_json,
          essay_type, time_span, student_hints_json, blueprint_json, reference_sample_ids_json,
-         similarity_warning, max_similarity_score, origin, status, revision, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, 'zh', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+         similarity_warning, max_similarity_score, origin, status, revision, metadata_json, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, 'zh', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -448,6 +515,7 @@ export function createEssayPrompt(input: CreateEssayPromptInput): EssayPromptTea
       input.maxSimilarityScore ?? 0,
       input.origin,
       input.status ?? "draft",
+      JSON.stringify(metadata),
       input.createdBy ?? null,
       now,
       now,
@@ -1067,4 +1135,138 @@ export function getTeacherEssayAnalytics(): TeacherEssayAnalytics {
       .sort((a, b) => a.className.localeCompare(b.className)),
     recentSubmissions,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* 伺服器端批改黃金校準樣本庫（永不對學生端 API 暴露）                 */
+/* ------------------------------------------------------------------ */
+
+interface CalibrationRow {
+  id: string;
+  kind: string;
+  stage: string;
+  topic_id: string;
+  prompt_id: string | null;
+  prompt_title: string;
+  essay_type: string;
+  target_band_or_score: string;
+  sample_text: string;
+  teacher_commentary: string;
+  key_flaws_json: string;
+  origin_type: string;
+  source_file: string;
+  created_at: string;
+}
+
+function mapCalibrationRow(row: CalibrationRow): GradingCalibrationSample {
+  return gradingCalibrationSampleSchema.parse({
+    id: row.id,
+    kind: row.kind,
+    stage: row.stage,
+    topicId: row.topic_id,
+    promptId: row.prompt_id,
+    promptTitle: row.prompt_title,
+    essayType: row.essay_type,
+    targetBandOrScore: row.target_band_or_score,
+    sampleText: row.sample_text,
+    teacherCommentary: row.teacher_commentary,
+    keyFlaws: parseJson<string[]>(row.key_flaws_json, []),
+    originType: row.origin_type,
+    sourceFile: row.source_file,
+    createdAt: row.created_at,
+  });
+}
+
+export interface UpsertCalibrationInput {
+  kind: "dbq" | "essay";
+  stage: EssayPromptStage;
+  topicId: string;
+  promptId?: string | null;
+  promptTitle: string;
+  essayType?: string;
+  targetBandOrScore: string;
+  sampleText: string;
+  teacherCommentary?: string;
+  keyFlaws?: string[];
+  originType?: "school-authored" | "publisher" | "past-paper";
+  sourceFile?: string;
+}
+
+export function upsertCalibrationSample(input: UpsertCalibrationInput): {
+  sample: GradingCalibrationSample;
+  inserted: boolean;
+} {
+  const db = getDb();
+  const existing = db
+    .prepare(
+      `SELECT * FROM grading_calibration_samples
+       WHERE kind = ? AND stage = ? AND topic_id = ? AND prompt_title = ? AND target_band_or_score = ?
+       LIMIT 1`,
+    )
+    .get(
+      input.kind,
+      input.stage,
+      input.topicId,
+      input.promptTitle.trim(),
+      input.targetBandOrScore.trim(),
+    ) as unknown as CalibrationRow | undefined;
+
+  if (existing) {
+    return { sample: mapCalibrationRow(existing), inserted: false };
+  }
+
+  const id = newId("cal");
+  const now = nowIso();
+  db.prepare(
+    `INSERT INTO grading_calibration_samples
+      (id, kind, stage, topic_id, prompt_id, prompt_title, essay_type, target_band_or_score,
+       sample_text, teacher_commentary, key_flaws_json, origin_type, source_file, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.kind,
+    input.stage,
+    input.topicId,
+    input.promptId ?? null,
+    input.promptTitle.trim(),
+    (input.essayType ?? "").trim(),
+    input.targetBandOrScore.trim(),
+    input.sampleText.trim(),
+    (input.teacherCommentary ?? "").trim(),
+    JSON.stringify(input.keyFlaws ?? []),
+    input.originType ?? "school-authored",
+    (input.sourceFile ?? "").trim(),
+    now,
+  );
+  const created = db
+    .prepare("SELECT * FROM grading_calibration_samples WHERE id = ?")
+    .get(id) as unknown as CalibrationRow;
+  return { sample: mapCalibrationRow(created), inserted: true };
+}
+
+export function listCalibrationSamples(filter?: {
+  kind?: "dbq" | "essay";
+  stage?: EssayPromptStage;
+  topicId?: string;
+}): GradingCalibrationSample[] {
+  const db = getDb();
+  const conds: string[] = [];
+  const params: string[] = [];
+  if (filter?.kind) {
+    conds.push("kind = ?");
+    params.push(filter.kind);
+  }
+  if (filter?.stage) {
+    conds.push("stage = ?");
+    params.push(filter.stage);
+  }
+  if (filter?.topicId) {
+    conds.push("topic_id = ?");
+    params.push(filter.topicId);
+  }
+  const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
+  const rows = db
+    .prepare(`SELECT * FROM grading_calibration_samples ${where} ORDER BY created_at DESC`)
+    .all(...params) as unknown as CalibrationRow[];
+  return rows.map(mapCalibrationRow);
 }

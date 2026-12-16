@@ -3,11 +3,15 @@
 import { useEffect, useState } from "react";
 
 import {
+  DBQ_EXAM_FORMATS,
+  DBQ_EXAM_FORMAT_LABELS,
   DBQ_SKILLS,
   DBQ_SKILL_META,
   DBQ_STAGE_LABELS,
+  type DbqExamFormat,
   type DbqPromptStatus,
   type DbqPromptTeacher,
+  type DbqReferenceSample,
   type DbqSkill,
   type DbqStage,
 } from "@/lib/dbq-types";
@@ -34,9 +38,16 @@ export function TeacherDbqManager() {
   const [aiStage, setAiStage] = useState<DbqStage>("senior");
   const [aiTopicId, setAiTopicId] = useState("hs-topic-4");
   const [aiSkill, setAiSkill] = useState<DbqSkill>("source-and-knowledge");
+  const [aiExamFormat, setAiExamFormat] = useState<DbqExamFormat>("senior-dse");
   const [aiFocus, setAiFocus] = useState("");
   const [aiAutoPublish, setAiAutoPublish] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
+
+  // 伺服器端 DBQ 參考樣本庫（永不對學生公開）
+  const [showRefs, setShowRefs] = useState(false);
+  const [references, setReferences] = useState<DbqReferenceSample[]>([]);
+  const [importingRef, setImportingRef] = useState(false);
+  const [refOriginType, setRefOriginType] = useState<"publisher" | "past-paper">("publisher");
 
   // Create form state
   const [showCreate, setShowCreate] = useState(false);
@@ -58,11 +69,13 @@ export function TeacherDbqManager() {
     Promise.all([
       api.get<{ prompts: DbqPromptTeacher[] }>("/api/teacher/dbq/prompts"),
       api.get<{ topics: TopicOption[] }>("/api/topics"),
+      api.get<{ references: DbqReferenceSample[] }>("/api/teacher/dbq/references"),
     ])
-      .then(([dbqData, topicData]) => {
+      .then(([dbqData, topicData, refData]) => {
         if (!active) return;
         setPrompts(dbqData.prompts);
         setTopics(topicData.topics);
+        setReferences(refData.references);
         const matching = topicData.topics.filter((t) => t.id.startsWith("hs-topic-"));
         if (matching.length > 0 && !matching.some((t) => t.id === "hs-topic-4")) {
           setAiTopicId(matching[0].id);
@@ -163,6 +176,7 @@ export function TeacherDbqManager() {
         stage: aiStage,
         topicId: aiTopicId,
         skillType: aiSkill,
+        examFormat: aiExamFormat,
         customFocus: aiFocus.trim() || undefined,
         autoPublish: aiAutoPublish,
       });
@@ -182,6 +196,7 @@ export function TeacherDbqManager() {
 
   function handleAiStageChange(nextStage: DbqStage) {
     setAiStage(nextStage);
+    setAiExamFormat(nextStage === "senior" ? "senior-dse" : "junior-quick");
     const matching = topics.filter((t) =>
       nextStage === "senior" ? t.id.startsWith("hs-topic-") : !t.id.startsWith("hs-topic-"),
     );
@@ -189,6 +204,43 @@ export function TeacherDbqManager() {
       setAiTopicId(matching[0].id);
     } else {
       setAiTopicId(nextStage === "senior" ? "hs-topic-4" : "topic-5");
+    }
+  }
+
+  async function handleUploadDbqRef(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setImportingRef(true);
+    setError(null);
+    setAiNotice(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("originType", refOriginType);
+      const res = await fetch("/api/teacher/dbq/references", { method: "POST", body: form });
+      const data = (await res.json()) as { imported?: DbqReferenceSample[]; error?: string };
+      if (!res.ok) throw new Error(data.error || "匯入參考檔案失敗");
+      const refreshed = await api.get<{ references: DbqReferenceSample[] }>(
+        "/api/teacher/dbq/references",
+      );
+      setReferences(refreshed.references);
+      setAiNotice(
+        `已匯入 ${data.imported?.length ?? 0} 條 DBQ 參考樣本至伺服器專用隔離庫（學生端永不可見）。`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "匯入 DBQ 參考檔案失敗");
+    } finally {
+      setImportingRef(false);
+      event.target.value = "";
+    }
+  }
+
+  async function handleDeleteDbqRef(sampleId: string) {
+    try {
+      await api.delete(`/api/teacher/dbq/references/${encodeURIComponent(sampleId)}`);
+      setReferences((prev) => prev.filter((r) => r.id !== sampleId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "刪除 DBQ 參考樣本失敗");
     }
   }
 
@@ -229,8 +281,89 @@ export function TeacherDbqManager() {
           >
             {showCreate ? "收起手動表單" : "＋ 手動新增題組"}
           </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setShowRefs((prev) => !prev)}
+          >
+            {showRefs
+              ? "收起參考樣本庫"
+              : `🔒 伺服器參考樣本庫（${references.length}）`}
+          </button>
         </div>
       </div>
+
+      {showRefs && (
+        <section className="card space-y-3 border border-amber-200 bg-amber-50/40">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="card__title">
+                🔒 伺服器端 DBQ 參考樣本庫（僅教師與 AI 生成參照，學生永不可見）
+              </h2>
+              <p className="text-meta">
+                出版社題庫（如 NJCDN／齡記／雅集）與歷屆試題僅儲存結構摘要於{" "}
+                <code>dbq_reference_samples</code>，學生端題庫及 AI 學伴絕不讀取原文。
+              </p>
+            </div>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <label className="space-y-1 text-xs">
+              <span className="font-semibold">樣本來源性質</span>
+              <select
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+                value={refOriginType}
+                onChange={(e) =>
+                  setRefOriginType(e.target.value as "publisher" | "past-paper")
+                }
+              >
+                <option value="publisher">出版社題庫／模擬試卷</option>
+                <option value="past-paper">歷屆公開試題結構</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-semibold">上載 DOCX／TXT 擷取題型結構</span>
+              <input
+                type="file"
+                accept=".docx,.txt,.md"
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                disabled={importingRef}
+                onChange={(e) => void handleUploadDbqRef(e)}
+              />
+            </label>
+          </div>
+          {references.length > 0 && (
+            <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+              {references.slice(0, 20).map((ref) => (
+                <div
+                  key={ref.id}
+                  className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      <span className="badge badge-accent">
+                        {DBQ_STAGE_LABELS[ref.stage]}
+                      </span>
+                      <span className="badge">
+                        {ref.originType === "past-paper" ? "公開試" : "出版社"}
+                      </span>
+                      <span className="badge">{ref.markPattern} 分模式</span>
+                    </div>
+                    <p className="font-semibold">{ref.title}</p>
+                    <p className="text-slate-600">{ref.structureNotes}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm shrink-0"
+                    onClick={() => void handleDeleteDbqRef(ref.id)}
+                  >
+                    移除
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {error && (
         <div className="card border-red-200 bg-red-50 text-sm text-red-800">{error}</div>
@@ -291,6 +424,21 @@ export function TeacherDbqManager() {
               </select>
             </label>
           </div>
+
+          <label className="block space-y-1 text-sm">
+            <span className="font-semibold">擬卷配分規格</span>
+            <select
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+              value={aiExamFormat}
+              onChange={(e) => setAiExamFormat(e.target.value as DbqExamFormat)}
+            >
+              {DBQ_EXAM_FORMATS.map((fmt) => (
+                <option key={fmt} value={fmt}>
+                  {DBQ_EXAM_FORMAT_LABELS[fmt]}
+                </option>
+              ))}
+            </select>
+          </label>
 
           <label className="block space-y-1 text-sm">
             <span className="font-semibold">自訂出題焦點／時期或歷史人物（選填）</span>

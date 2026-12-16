@@ -54,7 +54,14 @@ export const ESSAY_STAGE_SHORT_LABELS: Record<EssayStage, string> = {
   full: "全文",
 };
 
-export const ESSAY_PARAGRAPH_KINDS = ["intro", "peel", "rebuttal-comparison"] as const;
+export const ESSAY_PARAGRAPH_KINDS = [
+  "intro",
+  "peel",
+  "rebuttal-comparison",
+  "junior-short-4-7",
+  "junior-structured-8-10",
+  "empathy-writing",
+] as const;
 export const essayParagraphKindSchema = z.enum(ESSAY_PARAGRAPH_KINDS);
 export type EssayParagraphKind = z.infer<typeof essayParagraphKindSchema>;
 
@@ -62,6 +69,29 @@ export const ESSAY_PARAGRAPH_KIND_LABELS: Record<EssayParagraphKind, string> = {
   intro: "引言立論段（界定範圍＋立場＋量尺預告）",
   peel: "正方 PEEL 論證段（主題句＋史實＋扣題推論）",
   "rebuttal-comparison": "反方駁論＋相對重要性比較段（直攻 Level 5 得分點）",
+  "junior-short-4-7": "初中短論述快練（4–7 分：雙面向／因果要點闡述）",
+  "junior-structured-8-10": "初中結構化論述（8–10 分：引入＋兩大論點＋小結）",
+  "empathy-writing": "歷史代入與想像寫作（書信／演講辭：角色口吻＋時代史實）",
+};
+
+export const ESSAY_QUESTION_FORMATS = [
+  "standard",
+  "direct-discussion",
+  "two-part",
+  "junior-short",
+  "junior-structured",
+  "empathy-writing",
+] as const;
+export const essayQuestionFormatSchema = z.enum(ESSAY_QUESTION_FORMATS);
+export type EssayQuestionFormat = z.infer<typeof essayQuestionFormatSchema>;
+
+export const ESSAY_QUESTION_FORMAT_LABELS: Record<EssayQuestionFormat, string> = {
+  standard: "標準立場／比較／分水嶺論述",
+  "direct-discussion": "直述與追溯解釋題（多維度闡述＋史論結合）",
+  "two-part": "雙問題／互動因果題（兩部份必須均衡兼顧）",
+  "junior-short": "初中短論述（4–7 分）",
+  "junior-structured": "初中結構化完整論述（8–10 分）",
+  "empathy-writing": "初中歷史代入與想像寫作",
 };
 
 export const ESSAY_PROMPT_STAGES = ["junior", "senior"] as const;
@@ -375,6 +405,16 @@ export type EssayBlueprint = z.infer<typeof essayBlueprintSchema>;
 /* 題目、公開試參考樣本與教師審批                                      */
 /* ------------------------------------------------------------------ */
 
+/** 「由你做閱卷員」互動跨層級樣卷診斷（僅含待診斷段落與破綻線索，絕不含滿分範文） */
+export const essaySampleDiagnosisSchema = z.object({
+  label: z.string().min(1),
+  bandLabel: z.string().min(1),
+  excerpt: z.string().min(1),
+  flaws: z.array(z.string().min(1)).min(1),
+  upgradeKey: z.string().min(1),
+});
+export type EssaySampleDiagnosis = z.infer<typeof essaySampleDiagnosisSchema>;
+
 export const essayPromptPublicSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -385,8 +425,11 @@ export const essayPromptPublicSchema = z.object({
   topicIds: z.array(z.string()),
   sectionIds: z.array(z.string()),
   essayType: essayTypeSchema,
+  questionFormat: essayQuestionFormatSchema.optional(),
+  maxMarks: z.number().int().min(4).max(25).optional(),
   timeSpan: z.string(),
   studentHints: essayStudentHintsSchema,
+  sampleDiagnosis: essaySampleDiagnosisSchema.optional(),
   origin: essayPromptOriginSchema,
   status: essayPromptStatusSchema,
   isPersonalAi: z.boolean().optional(),
@@ -410,6 +453,7 @@ export type EssayPromptTeacher = z.infer<typeof essayPromptTeacherSchema>;
 
 export const essayReferenceSampleSchema = z.object({
   id: z.string(),
+  stage: essayPromptStageSchema.default("senior"),
   examYear: z.string(),
   paperLabel: z.string(),
   curriculumTheme: essayThemeScopeSchema,
@@ -417,10 +461,31 @@ export const essayReferenceSampleSchema = z.object({
   essayType: essayTypeSchema,
   promptText: z.string(),
   notes: z.string(),
+  originType: z.enum(["past-paper", "publisher", "school-authored"]).default("past-paper"),
+  rubricSummary: z.string().default(""),
   createdBy: z.string().nullable(),
   createdAt: z.string(),
 });
 export type EssayReferenceSample = z.infer<typeof essayReferenceSampleSchema>;
+
+/** 伺服器端 AI 批改黃金校準樣本（永不傳送給學生端） */
+export const gradingCalibrationSampleSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["dbq", "essay"]),
+  stage: essayPromptStageSchema,
+  topicId: z.string(),
+  promptId: z.string().nullable().default(null),
+  promptTitle: z.string(),
+  essayType: z.string().default(""),
+  targetBandOrScore: z.string(),
+  sampleText: z.string(),
+  teacherCommentary: z.string().default(""),
+  keyFlaws: z.array(z.string()).default([]),
+  originType: z.enum(["school-authored", "publisher", "past-paper"]).default("school-authored"),
+  sourceFile: z.string().default(""),
+  createdAt: z.string(),
+});
+export type GradingCalibrationSample = z.infer<typeof gradingCalibrationSampleSchema>;
 
 export const essayPromptReviewSchema = z.object({
   id: z.string(),

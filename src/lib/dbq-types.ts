@@ -61,19 +61,89 @@ export const DBQ_SKILL_META: Record<
   },
 };
 
+export const DBQ_SUB_SKILLS = [
+  "cartoon-reading",
+  "data-trend",
+  "multi-perspective",
+  "empathy-scenario",
+  "usefulness-limitation",
+] as const;
+export type DbqSubSkill = (typeof DBQ_SUB_SKILLS)[number];
+export const dbqSubSkillSchema = z.enum(DBQ_SUB_SKILLS);
+
+export const DBQ_SUB_SKILL_LABELS: Record<DbqSubSkill, string> = {
+  "cartoon-reading": "漫畫／圖像解讀",
+  "data-trend": "數據與趨勢分析",
+  "multi-perspective": "多元歷史詮釋",
+  "empathy-scenario": "情境代入與抉擇",
+  "usefulness-limitation": "史料用處與局限",
+};
+
+export const DBQ_EXAM_FORMATS = [
+  "junior-quick",
+  "junior-exam",
+  "senior-dse",
+  "inquiry-multi",
+] as const;
+export type DbqExamFormat = (typeof DBQ_EXAM_FORMATS)[number];
+export const dbqExamFormatSchema = z.enum(DBQ_EXAM_FORMATS);
+
+export const DBQ_EXAM_FORMAT_LABELS: Record<DbqExamFormat, string> = {
+  "junior-quick": "初中快練（6 分：2+4）",
+  "junior-exam": "初中測考標準（10–12 分）",
+  "senior-dse": "高中 DSE 卷一（15 分：3+4+8）",
+  "inquiry-multi": "多史料探究（4 史料＋綜合評論）",
+};
+
 export const DBQ_PROMPT_STATUSES = ["draft", "published", "disabled"] as const;
 export type DbqPromptStatus = (typeof DBQ_PROMPT_STATUSES)[number];
 export const dbqPromptStatusSchema = z.enum(DBQ_PROMPT_STATUSES);
+
+export const dbqSourceTableSchema = z.object({
+  headers: z.array(z.string()).min(1),
+  rows: z.array(z.array(z.string())).min(1),
+});
+export type DbqSourceTable = z.infer<typeof dbqSourceTableSchema>;
 
 export const dbqSourceSchema = z.object({
   label: z.string().min(1),
   title: z.string().min(1),
   provenance: z.string().min(1),
   content: z.string().min(1),
-  sourceType: z.enum(["text", "cartoon", "table", "speech"]).default("text"),
+  sourceType: z
+    .enum(["text", "cartoon", "table", "speech", "map", "photo", "chart", "dialogue"])
+    .default("text"),
   imageCaption: z.string().optional(),
+  imageUrl: z.string().optional(),
+  imageAlt: z.string().optional(),
+  tableData: dbqSourceTableSchema.optional(),
 });
 export type DbqSource = z.infer<typeof dbqSourceSchema>;
+
+/** 學生可用之微鷹架引導（只含思考追問、二選一提示與句式骨架，絕不含答案） */
+export const dbqScaffoldPromptSchema = z.object({
+  stepQuestions: z.array(z.string()).default([]),
+  binaryChoicePrompt: z.string().optional(),
+  sentenceStarters: z.array(z.string()).default([]),
+});
+export type DbqScaffoldPrompt = z.infer<typeof dbqScaffoldPromptSchema>;
+
+/** 伺服器端結構化評分點（對齊「資料線索 vs 個人所知」配分上限） */
+export const dbqStructuredMarkingPointSchema = z.object({
+  point: z.string().min(1),
+  maxMarks: z.number().min(0.5).max(15),
+  basis: z.enum(["source", "knowledge", "synthesis"]),
+  requiredSourceLabels: z.array(z.string()).optional(),
+});
+export type DbqStructuredMarkingPoint = z.infer<typeof dbqStructuredMarkingPointSchema>;
+
+/** HKDSE 卷一 L1 / L2 / L3 分層評分準則（僅伺服器端與教師端可見） */
+export const dbqLevelRubricItemSchema = z.object({
+  level: z.string().min(1),
+  maxMarks: z.number().min(0.5).max(15),
+  criteria: z.string().min(1),
+});
+export type DbqLevelRubricItem = z.infer<typeof dbqLevelRubricItemSchema>;
 
 export const dbqSubQuestionPublicSchema = z.object({
   id: z.string().min(1),
@@ -81,13 +151,23 @@ export const dbqSubQuestionPublicSchema = z.object({
   question: z.string().min(1),
   marks: z.number().int().min(1).max(15),
   skillHint: z.string().default(""),
+  scaffold: dbqScaffoldPromptSchema.optional(),
+  subSkills: z.array(dbqSubSkillSchema).optional(),
 });
 export type DbqSubQuestionPublic = z.infer<typeof dbqSubQuestionPublicSchema>;
 
 export const dbqSubQuestionTeacherSchema = dbqSubQuestionPublicSchema.extend({
   markingPoints: z.array(z.string().min(1)).min(1),
+  structuredMarkingPoints: z.array(dbqStructuredMarkingPointSchema).optional(),
+  levelRubric: z.array(dbqLevelRubricItemSchema).optional(),
+  commonPitfalls: z.array(z.string().min(1)).optional(),
 });
 export type DbqSubQuestionTeacher = z.infer<typeof dbqSubQuestionTeacherSchema>;
+
+export interface DbqInquiryStep {
+  sourceLabel: string;
+  question: string;
+}
 
 export interface DbqPromptPublic {
   id: string;
@@ -96,6 +176,10 @@ export interface DbqPromptPublic {
   topicId: string;
   sectionIds: string[];
   skillType: DbqSkill;
+  subSkills?: DbqSubSkill[];
+  examFormat?: DbqExamFormat;
+  difficulty?: 1 | 2 | 3;
+  inquirySteps?: DbqInquiryStep[];
   sources: DbqSource[];
   subQuestions: DbqSubQuestionPublic[];
   maxMarks: number;
@@ -123,8 +207,19 @@ export const dbqSubFeedbackSchema = z.object({
   gaps: z.array(z.string()).default([]),
   suggestion: z.string().default(""),
   referencePoints: z.array(z.string()).default([]),
+  capReasons: z.array(z.string()).optional(),
+  strategyTipKey: z.string().optional(),
+  verbatimCopyWarning: z.boolean().optional(),
 });
 export type DbqSubFeedback = z.infer<typeof dbqSubFeedbackSchema>;
+
+export const dbqGroundingSourceSchema = z.object({
+  topicTitle: z.string(),
+  sectionTitle: z.string(),
+  documentTitle: z.string(),
+  excerpt: z.string(),
+});
+export type DbqGroundingSource = z.infer<typeof dbqGroundingSourceSchema>;
 
 export const dbqFeedbackSchema = z.object({
   summary: z.string().min(1),
@@ -133,12 +228,34 @@ export const dbqFeedbackSchema = z.object({
   subFeedbacks: z.array(dbqSubFeedbackSchema),
   overallStrengths: z.array(z.string()).default([]),
   revisionTasks: z.array(z.string()).default([]),
+  groundingSources: z.array(dbqGroundingSourceSchema).optional(),
   gradingMode: z.enum(["ai", "fallback", "mock"]).optional(),
   disclaimer: z.string().default(
     "此評分與回饋由 AI 輔助生成，僅供校本自學參考，並非香港考評局正式評分。",
   ),
 });
 export type DbqFeedback = z.infer<typeof dbqFeedbackSchema>;
+
+/** 伺服器端與教師端專用之 DBQ 參考風格樣本（出版社題庫／模擬卷／歷屆試題，永不對學生公開） */
+export const dbqReferenceSampleSchema = z.object({
+  id: z.string(),
+  stage: dbqStageSchema,
+  topicId: z.string(),
+  sectionIds: z.array(z.string()).default([]),
+  skillType: dbqSkillSchema,
+  subSkills: z.array(dbqSubSkillSchema).default([]),
+  sourceTypes: z.array(z.string()).default([]),
+  markPattern: z.string().default(""),
+  title: z.string(),
+  sampleSummary: z.string().default(""),
+  structureNotes: z.string().default(""),
+  promptFingerprint: z.string().default(""),
+  originType: z.enum(["publisher", "past-paper", "school-authored"]).default("publisher"),
+  sourceFile: z.string().default(""),
+  createdBy: z.string().nullable().default(null),
+  createdAt: z.string(),
+});
+export type DbqReferenceSample = z.infer<typeof dbqReferenceSampleSchema>;
 
 export interface DbqAttemptRecord {
   id: string;

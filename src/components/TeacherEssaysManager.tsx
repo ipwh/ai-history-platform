@@ -55,6 +55,8 @@ export function TeacherEssaysManager() {
   const [generating, setGenerating] = useState(false);
 
   // 公開試樣本匯入狀態
+  const [refStage, setRefStage] = useState<EssayPromptStage>("senior");
+  const [refOriginType, setRefOriginType] = useState<"past-paper" | "publisher">("past-paper");
   const [refYear, setRefYear] = useState("2026");
   const [refRawText, setRefRawText] = useState("");
   const [refNotes, setRefNotes] = useState("");
@@ -178,7 +180,7 @@ export function TeacherEssaysManager() {
         stage: genStage,
         topicIds: genTopicIds,
         essayType: genType,
-        referenceSampleIds: genStage === "senior" ? genRefIds : [],
+        referenceSampleIds: genRefIds,
         customFocus: genCustomFocus.trim() || undefined,
       });
       const warningMsg = res.warnings.length > 0 ? ` 提醒：${res.warnings.join(" ")}` : "";
@@ -206,6 +208,8 @@ export function TeacherEssaysManager() {
         "/api/teacher/essays/references",
         {
           mode: "batch",
+          stage: refStage,
+          originType: refOriginType,
           examYear: refYear.trim(),
           rawText: refRawText,
           notes: refNotes.trim(),
@@ -232,6 +236,8 @@ export function TeacherEssaysManager() {
     try {
       const form = new FormData();
       form.append("file", file);
+      form.append("stage", refStage);
+      form.append("originType", refOriginType);
       form.append("examYear", refYear.trim());
       form.append("notes", refNotes.trim());
       const response = await fetch("/api/teacher/essays/references", {
@@ -639,18 +645,21 @@ export function TeacherEssaysManager() {
             </select>
           </label>
 
-          {genStage === "senior" ? (
-            <div className="flex flex-col gap-2">
-              <span className="text-sm font-semibold">
-                3. 勾選公開試參考樣本（選填，最多 4 條；只供結構參考）
-              </span>
-              {references.length === 0 ? (
-                <p className="text-xs text-gray-500">
-                  尚未匯入公開試樣本，你仍可直接按 HKDSE 25 分制標準生成，或先到「公開試參考樣本庫」匯入。
-                </p>
-              ) : (
-                <div className="flex flex-col gap-2 max-h-64 overflow-y-auto pr-1">
-                  {references.map((ref) => {
+          <div className="flex flex-col gap-2">
+            <span className="text-sm font-semibold">
+              3. 勾選參考樣本（選填，最多 4 條；僅作伺服器端結構參照）
+            </span>
+            {references.filter((ref) => (ref.stage ?? "senior") === genStage).length === 0 ? (
+              <p className="text-xs text-gray-500">
+                {genStage === "junior"
+                  ? "尚未匯入初中參考樣本，你仍可直接生成，或於「公開試／出版社參考樣本庫」匯入初中樣本。"
+                  : "尚未匯入公開試樣本，你仍可直接按 HKDSE 25 分制標準生成，或先到「參考樣本庫」匯入。"}
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2 max-h-64 overflow-y-auto pr-1">
+                {references
+                  .filter((ref) => (ref.stage ?? "senior") === genStage)
+                  .map((ref) => {
                     const checked = genRefIds.includes(ref.id);
                     return (
                       <label
@@ -678,15 +687,12 @@ export function TeacherEssaysManager() {
                       </label>
                     );
                   })}
-                </div>
-              )}
-            </div>
-          ) : null}
+              </div>
+            )}
+          </div>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-semibold">
-              {genStage === "junior" ? "3. 指定切入焦點或時期（選填）" : "4. 指定切入焦點或時期（選填）"}
-            </span>
+            <span className="font-semibold">4. 指定切入焦點或時期（選填）</span>
             <input
               className="input"
               placeholder={
@@ -721,7 +727,29 @@ export function TeacherEssaysManager() {
               匯入至此處的公開試題目僅保存在獨立隔離表（<code>essay_reference_samples</code>），學生端與 AI 學伴永不讀取；只供教師端 AI 生成原創校本論述題時參照命題結構及防照抄檢核。
             </Notice>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-semibold">適用階段</span>
+                <select
+                  className="input"
+                  value={refStage}
+                  onChange={(e) => setRefStage(e.target.value as EssayPromptStage)}
+                >
+                  <option value="senior">高中 DSE（25 分論述）</option>
+                  <option value="junior">初中論述（NJCLN 6–10 分）</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1 text-xs">
+                <span className="font-semibold">樣本來源性質</span>
+                <select
+                  className="input"
+                  value={refOriginType}
+                  onChange={(e) => setRefOriginType(e.target.value as "past-paper" | "publisher")}
+                >
+                  <option value="past-paper">歷屆公開試題</option>
+                  <option value="publisher">出版社題庫／模擬卷</option>
+                </select>
+              </label>
               <label className="flex flex-col gap-1 text-xs">
                 <span className="font-semibold">考試年份</span>
                 <input
@@ -732,7 +760,7 @@ export function TeacherEssaysManager() {
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs">
-                <span className="font-semibold">上載公開試 DOCX／PDF／TXT（掃描 PDF 會自動提示）</span>
+                <span className="font-semibold">上載 DOCX／PDF／TXT</span>
                 <input
                   type="file"
                   accept=".pdf,.docx,.txt,.md"
@@ -780,12 +808,19 @@ export function TeacherEssaysManager() {
               <div key={ref.id} className="card flex items-start justify-between gap-3 text-sm">
                 <div className="space-y-1">
                   <div className="flex flex-wrap gap-1.5 text-xs">
+                    <span className="badge">
+                      {ESSAY_PROMPT_STAGE_LABELS[ref.stage ?? "senior"]}
+                    </span>
                     <span className="badge badge-accent">
-                      {ref.examYear || "公開試"} {ref.paperLabel}
+                      {ref.examYear || (ref.originType === "publisher" ? "出版社題庫" : "公開試")}{" "}
+                      {ref.paperLabel}
                     </span>
                     <span className="badge">{ESSAY_TYPE_LABELS[ref.essayType]}</span>
                   </div>
                   <p>{ref.promptText}</p>
+                  {ref.rubricSummary ? (
+                    <p className="text-xs text-slate-600">評分指標：{ref.rubricSummary}</p>
+                  ) : null}
                   {ref.notes ? <p className="text-xs text-gray-500">備註：{ref.notes}</p> : null}
                 </div>
                 <button
