@@ -16,12 +16,32 @@
 
 ---
 
+## [未發布] — 2026-12-17（四十六）：考試日同樣不計（修訂四十五）
+
+### 變更
+
+- 使用者同日更新指示：**考試日不計算在內**。校曆上的考試日（校曆以紅色 E／e 標示）加入非上學日（`reason: "exam"`）：
+  - 第一學期考試：2026-11-02 至 2026-11-06、2026-11-09 至 2026-11-13（校曆 2E-6E、9E-13E）；
+  - 中六畢業試：2027-02-15 至 2027-02-19、2027-02-22 至 2027-02-26（15e-19e、22e-26e）；
+  - 第二學期考試：2027-03-08 至 2027-03-12、2027-03-15 至 2027-03-19（8E-12E、15E-19E）；
+  - 期終試：2027-06-07、06-08、06-10、06-11、06-14 至 06-18、06-21 至 06-23（7E-8E、10E-11E、14E-18E、21E-23E；06-09 端午節）。
+  - 學生活動日（[ ]）、家長日（{ }）、運動會、學校旅行、對卷日及試後活動日**仍屬上學日**（未標示 E）。
+  - 校曆備註列出的 DSE 日期（只影響中六，沒有 E 標記）沒有列入；需要時可再補。
+- 相關輸出文字（Excel「說明」、電郵正文、JPG 說明、日誌、README）改為「週末、公眾假期、學校假期、教師發展日、自決假期及考試日一律不計」。
+
+### 驗證
+
+- [tests/school-calendar.test.ts](tests/school-calendar.test.ts)：原「考試日仍屬上學日」改為「考試日不計」，新增四個考試期間的逐日斷言（`closedDayInfo().reason === "exam"`）及前後日子仍為上學日的斷言。
+- 已用 PDF 文字層逐格核對 E 標記（共 46 個 E／e 格），與上述日期完全對應。
+
+---
+
 ## [未發布] — 2026-12-17（四十五）：校曆上課日——每日匯出及欠交報告只計上學日
 
 ### 新增
 
-- **校曆上課日資料**（[school-calendar.ts](src/server/services/school-calendar.ts)）：依《School Calendar 2026-27_v9T.pdf》（Draft 9，13/7/2026）整理 2026-27 學年的上學日／非上學日（週末、公眾假期、學校假期、教師發展日、自決假期），提供 `isSchoolDay`、`listSchoolDays`、`countSchoolDays`、`closedDayInfo`。
-  - 考試日（E）、學生活動日（[ ]）、家長日（{ }）、運動會、學校旅行、對卷日及試後活動日仍屬**上學日**（學生須回校）。
+- **校曆上課日資料**（[school-calendar.ts](src/server/services/school-calendar.ts)）：依《School Calendar 2026-27_v9T.pdf》（Draft 9，13/7/2026）整理 2026-27 學年的非上學日（週末、公眾假期、學校假期、教師發展日、自決假期，另見四十六：考試日），提供 `isSchoolDay`、`listSchoolDays`、`countSchoolDays`、`closedDayInfo`。
+  - （初版曾把考試日當成上學日；同日已按使用者指示改為不計，見上一則。）
   - 2026-11-30 列入「自決假期」（依教師 2026-12-07 指示排除；校曆表未標示）。校曆標明全年有 3 天自決假期，其餘 2 天未能得知。
   - 校曆範圍以外（如 2027-28 學年）`isSchoolDay` 一律回傳 false。
 
@@ -31,6 +51,7 @@
   - [grade-practice-export.ts](src/server/services/grade-practice-export.ts)：交付期間改為「上學日」——星期一＝上星期一至日之間的上學日；星期二至五＝前一日（如為上學日）＋本週一至前一日之間的上學日累計；某期間沒有上學日則不出現。`buildGradePracticeExport` 新增 `days` 篩選。
   - [export-grade-practice-daily.ts](scripts/export-grade-practice-daily.ts)：執行日為非上學日，或當日沒有可交付的上學日，會印出「已略過匯出」並以成功（0）結束（不寄電郵、不寫檔）。Excel「說明」加列「上學日」「校曆來源」「非上學日」；電郵正文及 JPG 說明加註只計上學日。新增 `--school-days-only` 可將校曆規則套用到手動 `--date`／`--from`／`--to` 範圍。
   - [run-grade-practice-export.ps1](scripts/run-grade-practice-export.ps1)：把「已略過匯出」視為成功（離開碼 0）並寫入日誌；日誌訊息加註只計上學日。
+  - [schedule-grade-practice-export.ps1](scripts/schedule-grade-practice-export.ps1)：排程描述更新；另還原其 UTF-8 BOM（無 BOM 時 Windows PowerShell 5.1 無法解析中文而註冊失敗，commit `5be3d92`）。
 - **欠交及應補報告（`npm run report:grade-makeup`）**：上週只計上學日，**上週配額改為「上週上學日數 × 每日 10 題」**（5 個上學日即 50 題）；本週每日配額只計上學日（星期一仍不計入配額，星期一的作答仍計入本週已做）。Excel「說明」加列上週上學日、校曆來源及非上學日定義。
 
 ### 驗證

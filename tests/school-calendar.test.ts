@@ -32,8 +32,7 @@ describe("校曆上課日（2026-27）", () => {
     expect(closedDayInfo("2026-11-30")?.reason).toBe("school-decided");
   });
 
-  it("考試日、學生活動日、家長日、運動會仍屬上學日", () => {
-    expect(isSchoolDay("2026-11-05")).toBe(true); // 第一學期考試（E）
+  it("學生活動日、家長日、運動會仍屬上學日", () => {
     expect(isSchoolDay("2026-12-15")).toBe(true); // *15/12 星期一課堂
     expect(isSchoolDay("2026-12-21")).toBe(true); // 家長日(1)
     expect(isSchoolDay("2026-12-22")).toBe(true); // 學生活動日（聖誕聯歡）
@@ -41,10 +40,55 @@ describe("校曆上課日（2026-27）", () => {
     expect(isSchoolDay("2027-01-12")).toBe(false); // 運動會翌日（學校假期）
   });
 
+  it("考試日不計（2026-12-17 使用者指示）：第一學期考試 2-13/11", () => {
+    for (const day of [
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13",
+    ]) {
+      expect(isSchoolDay(day), day).toBe(false);
+      expect(closedDayInfo(day)?.reason).toBe("exam");
+    }
+    // 考試前後的日子仍為上學日
+    expect(isSchoolDay("2026-10-30")).toBe(true);
+    expect(isSchoolDay("2026-11-16")).toBe(true);
+  });
+
+  it("考試日不計：中六畢業試（15-26/2）、第二學期考試（8-19/3）、期終試（7-23/6）", () => {
+    for (const day of ["2027-02-15", "2027-02-19", "2027-02-22", "2027-02-26"]) {
+      expect(isSchoolDay(day), day).toBe(false);
+    }
+    for (const day of ["2027-03-08", "2027-03-12", "2027-03-15", "2027-03-19"]) {
+      expect(isSchoolDay(day), day).toBe(false);
+    }
+    for (const day of [
+      "2027-06-07",
+      "2027-06-08",
+      "2027-06-10",
+      "2027-06-11",
+      "2027-06-14",
+      "2027-06-18",
+      "2027-06-21",
+      "2027-06-23",
+    ]) {
+      expect(isSchoolDay(day), day).toBe(false);
+    }
+    // 期終試期間的考試日除外：6/6（考試前一日）及 6/24（試後活動首日）仍為上學日
+    expect(isSchoolDay("2027-06-24")).toBe(true);
+    expect(isSchoolDay("2027-06-30")).toBe(true);
+  });
+
   it("農曆新年、復活節及端午節假期不是上學日", () => {
     expect(isSchoolDay("2027-02-03")).toBe(false); // 農曆新年假期開始
     expect(isSchoolDay("2027-02-12")).toBe(false);
-    expect(isSchoolDay("2027-02-15")).toBe(true); // 假期後復課（中六畢業試 e，仍上學）
+    expect(isSchoolDay("2027-02-15")).toBe(false); // 中六畢業試首日（考試日不計）
     expect(isSchoolDay("2027-03-25")).toBe(false); // 教師發展日(2)
     expect(isSchoolDay("2027-03-26")).toBe(false); // 復活節假期
     expect(isSchoolDay("2027-04-05")).toBe(false); // 復活節假期／清明節

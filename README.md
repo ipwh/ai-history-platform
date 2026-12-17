@@ -148,7 +148,7 @@ node scripts/e2e-flow.mjs --start     # 或先 npm start，再另開視窗執行
   - **星期一**：上一個完整星期（上星期一至日）的**上學日**——07:45 時本週才開始，本週累計必然是 0；
   - **星期二至五**：前一日（如為上學日），以及本週一至前一日之間的**上學日**累計。
 
-  **只計上學日**：週末、公眾假期、學校假期、教師發展日及自決假期一律不計（校曆資料見 [school-calendar.ts](src/server/services/school-calendar.ts)，來源為《School Calendar 2026-27_v9T.pdf》Draft 9）。執行日如為非上學日，或當日沒有可交付的上學日，會寫入日誌「已略過匯出」並以成功結束。
+  **只計上學日**：週末、公眾假期、學校假期、教師發展日、自決假期及考試日一律不計（校曆資料見 [school-calendar.ts](src/server/services/school-calendar.ts)，來源為《School Calendar 2026-27_v9T.pdf》Draft 9）。執行日如為非上學日，或當日沒有可交付的上學日，會寫入日誌「已略過匯出」並以成功結束。
   星期六、日不派發。手動執行時可用 `--date`／`--from`／`--to`／`--week` 指定單一期間（加 `--school-days-only` 將校曆規則套用到自訂範圍），`--now` 可模擬執行日以核對交付內容。
 - **電郵正文為逐位學生表格**（TAB 分隔，可直接貼進 Excel），只列有練習紀錄的學生，每個統計期間一段：
 

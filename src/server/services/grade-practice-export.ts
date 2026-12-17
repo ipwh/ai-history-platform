@@ -287,7 +287,7 @@ function rangeLabelOf(from: string, to: string): string {
  *     （星期二的兩個期間相同，因此數字一樣，這是規則本身的結果，不是重複計算）。
  *
  * 校曆（2026-12-17 使用者指示）：**非上學日不計**——週末、公眾假期、學校假期、
- * 教師發展日及自決假期一律不計入任何統計期間；上學日的定義見 `school-calendar.ts`。
+ * 教師發展日、自決假期及考試日一律不計入任何統計期間；上學日的定義見 `school-calendar.ts`。
  * 若某期間沒有任何上學日（例如長假期），該期間不會出現；若全日都沒有可交付的期間，
  * 呼叫端應略過當日的匯出（見 `scripts/export-grade-practice-daily.ts`）。
  */
