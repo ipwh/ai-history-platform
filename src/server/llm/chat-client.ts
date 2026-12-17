@@ -70,6 +70,8 @@ export interface ChatCompletionOptions {
   baseUrl: string;
   model: string;
   timeoutMs: number;
+  /** 認證模式：一般 API key（預設）或 Cloud Run / GCE Metadata ADC token */
+  authMode?: "api-key" | "vertex-adc";
   /** 單次回應的 token 上限（null = 不傳送） */
   maxTokens?: number | null;
   /** 思考模式；null = 不傳送此參數（由 API 使用預設值） */
@@ -88,7 +90,7 @@ interface ChatCompletionResponse {
 }
 
 interface GeminiResponse {
-  candidates?: { content?: { parts?: { text?: string }[] } }[];
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] } }[];
   usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
   error?: { message?: string };
 }
@@ -252,12 +254,66 @@ export async function requestJsonCompletion(
   }
 }
 
-/** 呼叫 Google Gemini 的 generateContent，並把回應內容解析成 JSON */
+const GCP_METADATA_TOKEN_URL =
+  "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token";
+
+let cachedMetadataToken: { token: string; expiresAtMs: number } | null = null;
+
+/** 讀取本機覆寫或 Cloud Run / GCE Metadata Server 的 ADC access token（附記憶體快取） */
+export async function fetchGcpMetadataAccessToken(signal?: AbortSignal): Promise<string> {
+  const overrideToken = process.env.VERTEX_ACCESS_TOKEN?.trim();
+  if (overrideToken) return overrideToken;
+
+  const now = Date.now();
+  if (cachedMetadataToken && now < cachedMetadataToken.expiresAtMs - 60_000) {
+    return cachedMetadataToken.token;
+  }
+
+  const metaController = new AbortController();
+  const metaTimer = setTimeout(() => metaController.abort(), 5_000);
+  const forwardAbort = () => metaController.abort();
+  signal?.addEventListener("abort", forwardAbort, { once: true });
+
+  try {
+    const response = await fetch(GCP_METADATA_TOKEN_URL, {
+      method: "GET",
+      headers: { "Metadata-Flavor": "Google" },
+      signal: metaController.signal,
+    });
+    if (!response.ok) {
+      throw new LlmProviderError(`無法取得 Cloud Run ADC 憑證（HTTP ${response.status}）`, {
+        retryable: response.status >= 500,
+      });
+    }
+    const payload = (await response.json()) as { access_token?: string; expires_in?: number };
+    const token = payload.access_token?.trim();
+    if (!token) {
+      throw new LlmProviderError("Cloud Run Metadata Server 未回傳有效 access_token", {
+        retryable: true,
+      });
+    }
+    const expiresInSeconds =
+      typeof payload.expires_in === "number" && payload.expires_in > 0
+        ? payload.expires_in
+        : 3600;
+    cachedMetadataToken = {
+      token,
+      expiresAtMs: Date.now() + expiresInSeconds * 1000,
+    };
+    return token;
+  } finally {
+    clearTimeout(metaTimer);
+    signal?.removeEventListener("abort", forwardAbort);
+  }
+}
+
+/** 呼叫 Google Gemini（或 Vertex AI Gemini）的 generateContent，並把回應內容解析成 JSON */
 export async function requestGeminiJsonCompletion(
   options: ChatCompletionOptions,
   messages: ChatMessage[],
 ): Promise<JsonCompletionResult> {
-  const label = "Gemini API";
+  const useVertexAdc = options.authMode === "vertex-adc";
+  const label = useVertexAdc ? "Vertex Gemini API" : "Gemini API";
   const url = `${options.baseUrl.replace(/\/$/, "")}/models/${encodeURIComponent(
     options.model,
   )}:generateContent`;
@@ -269,12 +325,19 @@ export async function requestGeminiJsonCompletion(
   const timer = setTimeout(() => controller.abort(), options.timeoutMs);
 
   try {
+    const authHeaders: Record<string, string> = {
+      "content-type": "application/json",
+    };
+    if (useVertexAdc) {
+      const token = await fetchGcpMetadataAccessToken(controller.signal);
+      authHeaders.authorization = ["Bearer", token].join(" ");
+    } else {
+      authHeaders["x-goog-api-key"] = options.apiKey;
+    }
+
     const response = await fetch(url, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-goog-api-key": options.apiKey,
-      },
+      headers: authHeaders,
       body: JSON.stringify({
         systemInstruction: {
           parts: systemMessages.map((message) => ({ text: message.content })),
@@ -307,7 +370,10 @@ export async function requestGeminiJsonCompletion(
     }
 
     const text =
-      payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
+      payload.candidates?.[0]?.content?.parts
+        ?.filter((part) => !part.thought)
+        .map((part) => part.text ?? "")
+        .join("") ?? "";
     if (text.trim().length === 0) {
       throw new LlmProviderError(`${label} 沒有回傳任何內容`, { retryable: true });
     }

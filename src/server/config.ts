@@ -37,6 +37,7 @@ export const MATERIAL_AUTO_OPEN_POLICIES = ["lesson-content", "off"] as const;
 export type MaterialAutoOpenPolicy = (typeof MATERIAL_AUTO_OPEN_POLICIES)[number];
 
 export type LlmProviderName = "mock" | "openai-compatible" | "deepseek" | "gemini";
+export type VisionLlmProviderName = "gemini" | "vertex-gemini" | "openai-compatible" | "none";
 export type OcrProviderName = "none" | "tesseract" | "google-vision";
 
 export interface ServerConfig {
@@ -69,6 +70,14 @@ export interface ServerConfig {
     emptyContentRetries: number;
     /** 是否以 AI 按語意批改填充題及短答題（沒有真實 provider 時自動停用） */
     gradingEnabled: boolean;
+  };
+  /** 專責處理手寫 OCR 與 DBQ 睇圖出題／批改之多模態視覺副引擎 */
+  visionLlm: {
+    configured: boolean;
+    provider: VisionLlmProviderName;
+    apiKey: string | null;
+    baseUrl: string | null;
+    model: string | null;
   };
   /** 學生名冊（Google Sheet／CSV）設定 */
   roster: RosterConfig;
@@ -474,6 +483,75 @@ const DEFAULT_MODELS: Record<Exclude<LlmProviderName, "mock">, string> = {
   "openai-compatible": "gpt-4o-mini",
 };
 
+const DEFAULT_VERTEX_VISION_MODEL = "gemini-3.8-flash";
+
+function readVisionLlmConfig(primary: {
+  provider: LlmProviderName;
+  apiKey: string | null;
+  baseUrl: string | null;
+  model: string | null;
+}): ServerConfig["visionLlm"] {
+  if (primary.provider === "gemini" && primary.apiKey !== null) {
+    return {
+      configured: true,
+      provider: "gemini",
+      apiKey: primary.apiKey,
+      baseUrl: primary.baseUrl,
+      model: primary.model,
+    };
+  }
+  if (primary.provider === "openai-compatible" && primary.apiKey !== null) {
+    return {
+      configured: true,
+      provider: "openai-compatible",
+      apiKey: primary.apiKey,
+      baseUrl: primary.baseUrl,
+      model: primary.model,
+    };
+  }
+
+  const visionProvider = readEnv("VISION_LLM_PROVIDER")?.toLowerCase();
+  const vertexProject = readEnv("VERTEX_PROJECT_ID") ?? readEnv("GOOGLE_CLOUD_PROJECT");
+  if (visionProvider === "vertex" || vertexProject !== null) {
+    const project = vertexProject;
+    const location = readEnv("VERTEX_LOCATION") ?? "global";
+    const host =
+      location === "global"
+        ? "https://aiplatform.googleapis.com"
+        : `https://${location}-aiplatform.googleapis.com`;
+    const baseUrl = project
+      ? `${host}/v1/projects/${encodeURIComponent(project)}/locations/${encodeURIComponent(location)}/publishers/google`
+      : null;
+    const model = readEnv("VISION_LLM_MODEL") ?? DEFAULT_VERTEX_VISION_MODEL;
+    return {
+      configured: Boolean(project && baseUrl),
+      provider: "vertex-gemini",
+      apiKey: null,
+      baseUrl,
+      model,
+    };
+  }
+
+  const geminiSidecarKey = readEnv("GEMINI_API_KEY");
+  if (geminiSidecarKey !== null) {
+    return {
+      configured: true,
+      provider: "gemini",
+      apiKey: geminiSidecarKey,
+      baseUrl: readEnv("VISION_LLM_BASE_URL") ?? DEFAULT_BASE_URLS.gemini,
+      model: readEnv("VISION_LLM_MODEL") ?? DEFAULT_VERTEX_VISION_MODEL,
+    };
+  }
+
+  return {
+    configured: false,
+    provider: "none",
+    apiKey: null,
+    baseUrl: null,
+    model: null,
+  };
+}
+
 /** 未有設定時，DeepSeek 單次回應的 token 上限（充足而不會浪費；可用 LLM_MAX_TOKENS 調整） */
 const DEFAULT_MAX_TOKENS = 8_192;
 
@@ -796,6 +874,7 @@ export function getServerConfig(): ServerConfig {
       emptyContentRetries: readPositiveInt("LLM_EMPTY_RETRIES", 1),
       gradingEnabled: provider !== "mock" && readBoolean("LLM_GRADING_ENABLED", true),
     },
+    visionLlm: readVisionLlmConfig({ provider, apiKey, baseUrl, model }),
     roster: readRosterConfig(),
     auth: {
       enabled: googleClientId !== null && googleClientSecret !== null,

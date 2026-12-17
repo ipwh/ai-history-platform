@@ -16,6 +16,18 @@
 
 ---
 
+## [未發布] — 2026-12-17（四十三）：Vertex AI Gemini 視覺副引擎（雙模型架構）與 Cloud Run 部署對齊
+
+### 新增
+
+- **DeepSeek 主文字 ＋ Vertex AI Gemini 3.8 Flash 視覺副引擎雙模型架構**：
+  - [chat-client.ts](src/server/llm/chat-client.ts) 新增 `authMode: "vertex-adc"`、`fetchGcpMetadataAccessToken`（Cloud Run Metadata ADC 權杖快取）及 `thought` 思考片段過濾。
+  - [config.ts](src/server/config.ts) 新增 `ServerConfig.visionLlm`，支援以 `VISION_LLM_PROVIDER=vertex`（`VERTEX_PROJECT_ID`、`VERTEX_LOCATION=global`、`VISION_LLM_MODEL=gemini-3.8-flash`）或 `GEMINI_API_KEY` 獨立掛載多模態視覺副引擎。
+  - [handwriting-ocr.ts](src/server/services/handwriting-ocr.ts)、[dbq-generator.ts](src/server/services/dbq-generator.ts) 與 [dbq-feedback.ts](src/server/services/dbq-feedback.ts) 於純文字工作負載保留 DeepSeek 低成本主引擎，遇紙筆拍照 OCR 或 DBQ 附圖時自動路由至 `visionLlm`（Vertex AI Gemini 3.8 Flash），不影響原有 `OCR_API_KEY` 後備。
+  - [cloudbuild.yaml](cloudbuild.yaml) 於正式 Cloud Run 部署加入 `VISION_LLM_PROVIDER=vertex,VERTEX_PROJECT_ID=$PROJECT_ID,VERTEX_LOCATION=global,VISION_LLM_MODEL=gemini-3.8-flash`（免 AI Studio 預付額度、直接使用同專案 GCP Cloud Billing 與 `history-run` 執行身分 `roles/aiplatform.user`）。
+
+---
+
 ## [未發布] — 2026-12-17（四十二）：事件脈絡卡擴充、進階題庫主體化、論述直接作答、手寫 OCR 轉錄與分階段 MCQ 引導
 
 ### 新增

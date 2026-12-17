@@ -941,14 +941,14 @@ export async function generateDbqPromptDraft(
   let usedDemoFallback = false;
 
   const nonTextDirectives = collectNonTextDirectives(input, topic.id);
-  const canAttachVision = config.llm.provider !== "deepseek";
+  const canAttachVision = config.visionLlm.configured;
   const imageAssetsToLoad = nonTextDirectives
     .filter((d): d is NonTextDirective & { assetId: string } => Boolean(d.assetId))
     .map((d) => ({ label: `${d.slotLabel}：${d.title}`, assetId: d.assetId }));
 
   if (!canAttachVision && imageAssetsToLoad.length > 0) {
     warnings.push(
-      "目前 AI 引擎（DeepSeek）為純文字模式，出題僅能參照圖像標題與描述；建議切換至 Gemini 視覺模型以直接讀圖命題。",
+      "目前 AI 引擎為純文字模式，出題僅能參照圖像標題與描述；建議設定 Vertex AI／Gemini 視覺副引擎（VISION_LLM_PROVIDER=vertex 或 GEMINI_API_KEY）以直接讀圖命題。",
     );
   }
 
@@ -1055,6 +1055,12 @@ export async function generateDbqPromptDraft(
       return parsed.data;
     };
 
+    const hasVisionImages =
+      visionImages.length > 0 &&
+      config.visionLlm.configured &&
+      Boolean(config.visionLlm.baseUrl && config.visionLlm.model);
+    let usedVision = hasVisionImages;
+
     try {
       const llmOptions = {
         apiKey: config.llm.apiKey,
@@ -1067,7 +1073,26 @@ export async function generateDbqPromptDraft(
         emptyContentRetries: config.llm.emptyContentRetries,
         temperature: 0.4,
       };
-      const callLlm = async (msgs: ChatMessage[], temp: number) => {
+      const callLlm = async (msgs: ChatMessage[], temp: number, withVision: boolean) => {
+        if (withVision && hasVisionImages) {
+          const v = config.visionLlm;
+          const vOpts = {
+            apiKey: v.apiKey ?? "",
+            baseUrl: v.baseUrl!,
+            model: v.model!,
+            authMode:
+              v.provider === "vertex-gemini" ? ("vertex-adc" as const) : ("api-key" as const),
+            timeoutMs: Math.max(config.llm.requestTimeoutMs, 60_000),
+            maxTokens: 4096,
+            thinking: null,
+            reasoningEffort: null,
+            emptyContentRetries: config.llm.emptyContentRetries,
+            temperature: temp,
+          };
+          return v.provider === "openai-compatible"
+            ? requestJsonCompletion(vOpts, msgs, "dbq-generation-vision")
+            : requestGeminiJsonCompletion(vOpts, msgs);
+        }
         const opts = { ...llmOptions, temperature: temp };
         return config.llm.provider === "gemini"
           ? requestGeminiJsonCompletion(opts, msgs)
@@ -1076,12 +1101,13 @@ export async function generateDbqPromptDraft(
 
       let result;
       try {
-        result = await callLlm(messages, 0.4);
+        result = await callLlm(messages, 0.4, hasVisionImages);
       } catch (visionErr) {
         if (visionImages.length > 0) {
           console.warn("[dbq-generator] Vision call failed, retrying text-only:", visionErr);
+          usedVision = false;
           const textOnlyMessages = messages.map((m) => ({ role: m.role, content: m.content }));
-          result = await callLlm(textOnlyMessages, 0.4);
+          result = await callLlm(textOnlyMessages, 0.4, false);
         } else {
           throw visionErr;
         }
@@ -1091,21 +1117,24 @@ export async function generateDbqPromptDraft(
         validatedData = validateParsedDbq(result.data);
       } catch (validationErr) {
         const reason = validationErr instanceof Error ? validationErr.message : String(validationErr);
+        const baseRetryMessages = usedVision
+          ? messages
+          : messages.map((m) => ({ role: m.role, content: m.content }));
         const retryMessages: ChatMessage[] = [
-          ...messages,
+          ...baseRetryMessages,
           {
             role: "user",
             content: `上一次輸出未通過結構檢查（${reason}）。請修正並只輸出完全符合上述 JSON 規格的題組。`,
           },
         ];
-        result = await callLlm(retryMessages, 0.3);
+        result = await callLlm(retryMessages, 0.3, usedVision);
         validatedData = validateParsedDbq(result.data);
       }
 
       logLlmUsage({
         requestType: "essay-generation",
-        provider: config.llm.provider,
-        model: config.llm.model,
+        provider: usedVision ? config.visionLlm.provider : config.llm.provider,
+        model: usedVision ? config.visionLlm.model : config.llm.model,
         topicId: topic.id,
         success: true,
         durationMs: Math.max(0, Date.now() - startedAt),
@@ -1118,8 +1147,8 @@ export async function generateDbqPromptDraft(
       console.warn("[dbq-generator] LLM generation failed, falling back to deterministic:", error);
       logLlmUsage({
         requestType: "essay-generation",
-        provider: config.llm.provider,
-        model: config.llm.model,
+        provider: usedVision ? config.visionLlm.provider : config.llm.provider,
+        model: usedVision ? config.visionLlm.model : config.llm.model,
         topicId: topic.id,
         success: false,
         durationMs: Math.max(0, Date.now() - startedAt),

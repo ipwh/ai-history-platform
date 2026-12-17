@@ -85,6 +85,10 @@ async function transcribeViaVisionLlm(
   contextHint: "essay" | "dbq",
 ): Promise<HandwritingOcrResult> {
   const config = getServerConfig();
+  const vision = config.visionLlm;
+  if (!vision.configured || !vision.baseUrl || !vision.model) {
+    throw new Error("尚未設定可用的多模態視覺模型。");
+  }
   const attachments: ChatImageAttachment[] = images.map((img, idx) => ({
     mimeType: img.mimeType,
     base64: img.buffer.toString("base64"),
@@ -111,24 +115,26 @@ async function transcribeViaVisionLlm(
     },
   ];
 
+  const isGeminiFamily = vision.provider === "gemini" || vision.provider === "vertex-gemini";
   const llmOptions = {
-    apiKey: config.llm.apiKey!,
-    baseUrl: config.llm.baseUrl!,
-    model: config.llm.model!,
+    apiKey: vision.apiKey ?? "",
+    baseUrl: vision.baseUrl,
+    model: vision.model,
+    authMode:
+      vision.provider === "vertex-gemini" ? ("vertex-adc" as const) : ("api-key" as const),
     timeoutMs: Math.max(config.llm.requestTimeoutMs, 60_000),
-    maxTokens: Math.min(config.llm.maxTokens ?? 4096, 4096),
-    thinking: config.llm.thinking,
-    reasoningEffort: config.llm.reasoningEffort,
+    maxTokens: 4096,
+    thinking: isGeminiFamily ? null : config.llm.thinking,
+    reasoningEffort: isGeminiFamily ? null : config.llm.reasoningEffort,
     emptyContentRetries: config.llm.emptyContentRetries,
     temperature: 0.1,
   };
 
   const startedAt = Date.now();
   try {
-    const res =
-      config.llm.provider === "gemini"
-        ? await requestGeminiJsonCompletion(llmOptions, messages)
-        : await requestJsonCompletion(llmOptions, messages, "handwriting-ocr");
+    const res = isGeminiFamily
+      ? await requestGeminiJsonCompletion(llmOptions, messages)
+      : await requestJsonCompletion(llmOptions, messages, "handwriting-ocr");
 
     const parsed = visionOcrResponseSchema.safeParse(res.data);
     if (!parsed.success) {
@@ -137,8 +143,8 @@ async function transcribeViaVisionLlm(
 
     logLlmUsage({
       requestType: "essay-feedback",
-      provider: config.llm.provider,
-      model: config.llm.model,
+      provider: vision.provider,
+      model: vision.model,
       topicId: null,
       success: true,
       durationMs: Math.max(0, Date.now() - startedAt),
@@ -155,8 +161,8 @@ async function transcribeViaVisionLlm(
   } catch (error) {
     logLlmUsage({
       requestType: "essay-feedback",
-      provider: config.llm.provider,
-      model: config.llm.model,
+      provider: vision.provider,
+      model: vision.model,
       topicId: null,
       success: false,
       durationMs: Math.max(0, Date.now() - startedAt),
@@ -233,8 +239,12 @@ export async function transcribeHandwrittenImages(input: {
   }
 
   const canUseVisionLlm =
-    config.llm.provider !== "deepseek" &&
-    Boolean(config.llm.apiKey && config.llm.baseUrl && config.llm.model);
+    config.visionLlm.configured &&
+    Boolean(
+      config.visionLlm.baseUrl &&
+        config.visionLlm.model &&
+        (config.visionLlm.provider === "vertex-gemini" || config.visionLlm.apiKey),
+    );
 
   if (canUseVisionLlm) {
     try {
@@ -252,6 +262,6 @@ export async function transcribeHandwrittenImages(input: {
   }
 
   throw new Error(
-    "目前 AI 引擎為純文字模式（DeepSeek）且未設定 Google Cloud Vision OCR，暫未能辨識手寫圖片。",
+    "目前 AI 引擎為純文字模式（DeepSeek）且未設定 Vertex AI／Gemini 視覺副引擎或 Google Cloud Vision OCR，暫未能辨識手寫圖片。",
   );
 }

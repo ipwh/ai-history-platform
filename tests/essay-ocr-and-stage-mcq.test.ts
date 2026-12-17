@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET as getEssayStageMcq } from "@/app/api/essay/prompts/[promptId]/stage-mcq/route";
 import { POST as postHandwritingOcr } from "@/app/api/handwriting/ocr/route";
+import { getServerConfig } from "@/server/config";
 import { closeDefaultDatabase, getDb } from "@/server/db/connection";
 import {
   ensureStarterEssayPrompts,
@@ -25,6 +26,13 @@ describe("論述／DBQ 紙筆拍照 OCR 與分階段審題／大綱 MCQ 引導",
   const originalLlmApiKey = process.env.LLM_API_KEY;
   const originalLlmBaseUrl = process.env.LLM_BASE_URL;
   const originalLlmModel = process.env.LLM_MODEL;
+  const originalDeepseekApiKey = process.env.DEEPSEEK_API_KEY;
+  const originalGeminiApiKey = process.env.GEMINI_API_KEY;
+  const originalVisionLlmProvider = process.env.VISION_LLM_PROVIDER;
+  const originalVertexProjectId = process.env.VERTEX_PROJECT_ID;
+  const originalVertexLocation = process.env.VERTEX_LOCATION;
+  const originalVisionLlmModel = process.env.VISION_LLM_MODEL;
+  const originalVertexAccessToken = process.env.VERTEX_ACCESS_TOKEN;
   const originalOcrKey = process.env.OCR_API_KEY;
   const originalAuthSecret = process.env.AUTH_SECRET;
   const originalGoogleClientId = process.env.GOOGLE_CLIENT_ID;
@@ -36,6 +44,13 @@ describe("論述／DBQ 紙筆拍照 OCR 與分階段審題／大綱 MCQ 引導",
     delete process.env.LLM_API_KEY;
     delete process.env.LLM_BASE_URL;
     delete process.env.LLM_MODEL;
+    delete process.env.DEEPSEEK_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.VISION_LLM_PROVIDER;
+    delete process.env.VERTEX_PROJECT_ID;
+    delete process.env.VERTEX_LOCATION;
+    delete process.env.VISION_LLM_MODEL;
+    delete process.env.VERTEX_ACCESS_TOKEN;
     delete process.env.OCR_API_KEY;
     delete process.env.AUTH_SECRET;
     delete process.env.GOOGLE_CLIENT_ID;
@@ -57,6 +72,20 @@ describe("論述／DBQ 紙筆拍照 OCR 與分階段審題／大綱 MCQ 引導",
     else process.env.LLM_BASE_URL = originalLlmBaseUrl;
     if (originalLlmModel === undefined) delete process.env.LLM_MODEL;
     else process.env.LLM_MODEL = originalLlmModel;
+    if (originalDeepseekApiKey === undefined) delete process.env.DEEPSEEK_API_KEY;
+    else process.env.DEEPSEEK_API_KEY = originalDeepseekApiKey;
+    if (originalGeminiApiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalGeminiApiKey;
+    if (originalVisionLlmProvider === undefined) delete process.env.VISION_LLM_PROVIDER;
+    else process.env.VISION_LLM_PROVIDER = originalVisionLlmProvider;
+    if (originalVertexProjectId === undefined) delete process.env.VERTEX_PROJECT_ID;
+    else process.env.VERTEX_PROJECT_ID = originalVertexProjectId;
+    if (originalVertexLocation === undefined) delete process.env.VERTEX_LOCATION;
+    else process.env.VERTEX_LOCATION = originalVertexLocation;
+    if (originalVisionLlmModel === undefined) delete process.env.VISION_LLM_MODEL;
+    else process.env.VISION_LLM_MODEL = originalVisionLlmModel;
+    if (originalVertexAccessToken === undefined) delete process.env.VERTEX_ACCESS_TOKEN;
+    else process.env.VERTEX_ACCESS_TOKEN = originalVertexAccessToken;
     if (originalOcrKey === undefined) delete process.env.OCR_API_KEY;
     else process.env.OCR_API_KEY = originalOcrKey;
     if (originalAuthSecret === undefined) delete process.env.AUTH_SECRET;
@@ -149,6 +178,86 @@ describe("論述／DBQ 紙筆拍照 OCR 與分階段審題／大綱 MCQ 引導",
     });
     expect(cvRes.provider).toBe("google-vision");
     expect(cvRes.text).toContain("資料 A 顯示工業產值大幅上升");
+
+    // 4. DeepSeek 主模型 + Vertex AI Gemini 3.8 Flash 視覺副引擎（過濾 thought 片段）
+    delete process.env.OCR_API_KEY;
+    process.env.LLM_PROVIDER = "deepseek";
+    process.env.DEEPSEEK_API_KEY = "test-ds-key";
+    process.env.VISION_LLM_PROVIDER = "vertex";
+    process.env.VERTEX_PROJECT_ID = "pccss-ai-history";
+    process.env.VERTEX_LOCATION = "global";
+    process.env.VISION_LLM_MODEL = "gemini-3.8-flash";
+    process.env.VERTEX_ACCESS_TOKEN = "test-vertex-adc-token";
+
+    const vertexFetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      expect(String(input)).toBe(
+        "https://aiplatform.googleapis.com/v1/projects/pccss-ai-history/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
+      );
+      expect(headers.get("authorization")).toBe("Bearer test-vertex-adc-token");
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { thought: true, text: "先分析筆跡..." },
+                  {
+                    text: JSON.stringify({
+                      text: "1945 年後美蘇冷戰對峙逐步加劇。",
+                      warnings: [],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", vertexFetchMock);
+
+    const vertexRes = await transcribeHandwrittenImages({
+      images: [{ buffer: jpg, mimeType: "image/jpeg" }],
+      contextHint: "dbq",
+    });
+    expect(vertexRes.provider).toBe("vision-llm");
+    expect(vertexRes.text).toContain("1945 年後美蘇冷戰對峙逐步加劇");
+  });
+
+  it("getServerConfig 正確解析 DeepSeek＋Vertex AI／Gemini 視覺副引擎與無視覺設定情境", () => {
+    process.env.LLM_PROVIDER = "deepseek";
+    process.env.DEEPSEEK_API_KEY = "test-ds-key";
+
+    // 未設視覺副引擎
+    expect(getServerConfig().visionLlm.configured).toBe(false);
+    expect(getServerConfig().visionLlm.provider).toBe("none");
+
+    // DeepSeek + Vertex AI sidecar
+    process.env.VISION_LLM_PROVIDER = "vertex";
+    process.env.VERTEX_PROJECT_ID = "pccss-ai-history";
+    process.env.VERTEX_LOCATION = "global";
+    process.env.VISION_LLM_MODEL = "gemini-3.8-flash";
+    const vertexCfg = getServerConfig().visionLlm;
+    expect(vertexCfg).toEqual({
+      configured: true,
+      provider: "vertex-gemini",
+      apiKey: null,
+      baseUrl: "https://aiplatform.googleapis.com/v1/projects/pccss-ai-history/locations/global/publishers/google",
+      model: "gemini-3.8-flash",
+    });
+
+    // DeepSeek + GEMINI_API_KEY sidecar
+    delete process.env.VISION_LLM_PROVIDER;
+    delete process.env.VERTEX_PROJECT_ID;
+    delete process.env.VERTEX_LOCATION;
+    delete process.env.VISION_LLM_MODEL;
+    process.env.GEMINI_API_KEY = "test-gemini-sidecar-key";
+    const geminiCfg = getServerConfig().visionLlm;
+    expect(geminiCfg.configured).toBe(true);
+    expect(geminiCfg.provider).toBe("gemini");
+    expect(geminiCfg.model).toBe("gemini-3.8-flash");
   });
 
   it("POST /api/handwriting/ocr 在啟用登入時拒絕未授權呼叫（401），並於合法上傳後回傳轉錄文字", async () => {

@@ -1879,8 +1879,8 @@ npm run generate:questions -- --draft-only     # 只建立草稿，不自動發�
 
 | Provider | 環境變數 | 預設端點／模型 |
 | --- | --- | --- |
-| `deepseek` | `DEEPSEEK_API_KEY` | `https://api.deepseek.com`／`deepseek-flash`（可用 `LLM_MODEL=deepseek-v4-pro` 提高準確度） |
-| `gemini` | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com/v1beta`／`gemini-2.5-flash` |
+| `deepseek` | `DEEPSEEK_API_KEY` | `https://api.deepseek.com`／`deepseek-flash`（可用 `LLM_MODEL=deepseek-v4-pro` 提高準確度；正式 Cloud Run 環境另配 `VISION_LLM_PROVIDER=vertex` + `VISION_LLM_MODEL=gemini-3.8-flash` 作為視覺副引擎） |
+| `gemini` | `GEMINI_API_KEY` | `https://generativelanguage.googleapis.com/v1beta`／`gemini-2.5-flash`（或於 DeepSeek 模式下作為視覺副引擎金鑰） |
 | `openai-compatible` | `LLM_API_KEY` | `https://api.openai.com/v1`／`gpt-4o-mini`（可用 `LLM_BASE_URL`、`LLM_MODEL` 指向其他相容服務） |
 
 #### DeepSeek 相關參數（依 [DeepSeek API 文件](https://api-docs.deepseek.com/zh-cn/)）
@@ -2756,6 +2756,7 @@ docker run --rm -p 8080:8080 -e LLM_PROVIDER=mock -e APP_DATABASE_PATH=/tmp/data
 | `LLM_PROVIDER` | `mock` | `mock`／`deepseek`／`openai-compatible`／`gemini`；未設定憑證時自動回退本地示範生成 |
 | `DEEPSEEK_API_KEY`／`LLM_API_KEY`／`GEMINI_API_KEY` | 無 | LLM 憑證（只由伺服器端讀取，不會進入前端） |
 | `LLM_MODEL`／`LLM_BASE_URL` | 依 provider | 模型及端點 |
+| `VISION_LLM_PROVIDER`／`VERTEX_PROJECT_ID`／`VERTEX_LOCATION`／`VISION_LLM_MODEL` | 無（Cloud Run：`vertex`／`$PROJECT_ID`／`global`／`gemini-3.8-flash`） | 視覺副引擎設定：保留 DeepSeek 處理純文字，另以 Vertex AI ADC（免額外密鑰）或 `GEMINI_API_KEY` 專責「手寫拍照 OCR ＋ DBQ 睇圖出題／批改」 |
 | `LLM_TIMEOUT_MS`／`LLM_MAX_TOKENS`／`LLM_THINKING`／`LLM_EMPTY_RETRIES` | `45000`／`8192`／`disabled`／`1` | 逾時、token 上限、思考模式、空白回應重試 |
 | `LLM_GRADING_ENABLED` | `true` | 是否以 AI 按語意批改填充題 |
 | `GOOGLE_CLIENT_ID`／`GOOGLE_CLIENT_SECRET` | 無 | 未設定＝不啟用登入（匿名示範模式） |

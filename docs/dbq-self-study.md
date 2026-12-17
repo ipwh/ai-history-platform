@@ -68,8 +68,8 @@
 - `GET / POST /api/teacher/dbq/media` & `PATCH / DELETE /api/teacher/dbq/media/[mediaId]`：教師專用校本非文字史料庫管理及核實狀態切換。
 - `GET / POST /api/teacher/dbq/web-images`：教師專用美國國會圖書館（`loc.gov`）公有領域歷史圖像檢索與防 SSRF 下載匯入（預設待核實）。
 - `GET /api/dbq/assets/[assetId]`：圖片資產權限守門與串流端點。
-- `POST /api/handwriting/ocr`：學生與教職員紙筆拍照手寫 OCR 轉錄端點（計入 AI 配額，相片不寫入永久儲存）。
-- `POST /api/teacher/dbq/generate` & `POST /api/dbq/generate`：支援可選 `examFormat`、`subSkills`、`useWebSources`、`preferNonTextFromLibrary`（教師端另支援 `attachedMediaIds`、`inlineAssets`、`pastedTableData`）；生成器（[dbq-generator.ts](../src/server/services/dbq-generator.ts)）優先透過 `findTutorGrounding` 檢索校本教材、參照 `listDbqReferenceSamples` 的配分結構（不複製原文），並執行 `checkDbqAnswerability` 與相似度檢核。
+- `POST /api/handwriting/ocr`：學生與教職員紙筆拍照手寫 OCR 轉錄端點（優先使用 `visionLlm` 多模態視覺副引擎——Cloud Run 正式環境為 `VISION_LLM_PROVIDER=vertex` + `gemini-3.8-flash` 經 ADC 認證，亦支援 `GEMINI_API_KEY` 或 `OCR_API_KEY` Google Cloud Vision 後備；計入 AI 配額，相片不寫入永久儲存）。
+- `POST /api/teacher/dbq/generate` & `POST /api/dbq/generate`：支援可選 `examFormat`、`subSkills`、`useWebSources`、`preferNonTextFromLibrary`（教師端另支援 `attachedMediaIds`、`inlineAssets`、`pastedTableData`）；生成器（[dbq-generator.ts](../src/server/services/dbq-generator.ts)）優先透過 `findTutorGrounding` 檢索校本教材、參照 `listDbqReferenceSamples` 的配分結構（不複製原文），純文字請求續用 DeepSeek 低成本主引擎，附帶非文字圖像時自動路由至 `visionLlm`（Vertex AI Gemini 3.8 Flash）讀圖命題與批改，並執行 `checkDbqAnswerability` 與相似度檢核。
 
 ---
 

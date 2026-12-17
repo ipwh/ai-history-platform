@@ -1001,8 +1001,11 @@ export async function evaluateDbqSubmission(input: {
     .join("\n");
 
   const startedAt = Date.now();
+  let usedVision = false;
   try {
-    const canAttachVision = config.llm.provider !== "deepseek";
+    const canAttachVision =
+      config.visionLlm.configured &&
+      Boolean(config.visionLlm.baseUrl && config.visionLlm.model);
     const assetEntries = canAttachVision
       ? input.prompt.sources
           .map((s) => {
@@ -1013,16 +1016,38 @@ export async function evaluateDbqSubmission(input: {
       : [];
     const visionImages =
       assetEntries.length > 0 ? await loadChatImagesForAssets(assetEntries) : [];
+    const hasVisionImages = visionImages.length > 0 && canAttachVision;
+    usedVision = hasVisionImages;
 
     const callFeedbackLlm = async (withImages: boolean) => {
+      const attachImages = withImages && hasVisionImages;
       const messages: ChatMessage[] = [
         { role: "system", content: systemPrompt },
         {
           role: "user",
           content: userPrompt,
-          ...(withImages && visionImages.length > 0 ? { images: visionImages } : {}),
+          ...(attachImages ? { images: visionImages } : {}),
         },
       ];
+      if (attachImages) {
+        const v = config.visionLlm;
+        const vOpts = {
+          apiKey: v.apiKey ?? "",
+          baseUrl: v.baseUrl!,
+          model: v.model!,
+          authMode:
+            v.provider === "vertex-gemini" ? ("vertex-adc" as const) : ("api-key" as const),
+          timeoutMs: Math.max(config.llm.requestTimeoutMs, 65_000),
+          maxTokens: 3072,
+          thinking: null,
+          reasoningEffort: null,
+          emptyContentRetries: config.llm.emptyContentRetries,
+          temperature: 0.2,
+        };
+        return v.provider === "openai-compatible"
+          ? await requestJsonCompletion(vOpts, messages, "dbq-feedback-vision")
+          : await requestGeminiJsonCompletion(vOpts, messages);
+      }
       return config.llm.provider === "gemini"
         ? await requestGeminiJsonCompletion(llmOptions, messages)
         : await requestJsonCompletion(llmOptions, messages, "dbq-feedback");
@@ -1034,6 +1059,7 @@ export async function evaluateDbqSubmission(input: {
     } catch (visionErr) {
       if (visionImages.length > 0) {
         console.warn("[dbq-feedback] Vision grading failed, retrying text-only:", visionErr);
+        usedVision = false;
         result = await callFeedbackLlm(false);
       } else {
         throw visionErr;
@@ -1049,8 +1075,8 @@ export async function evaluateDbqSubmission(input: {
       console.warn("[dbq-feedback] LLM JSON schema validation failed:", issueSummary);
       logLlmUsage({
         requestType: "essay-feedback",
-        provider: config.llm.provider,
-        model: config.llm.model,
+        provider: usedVision ? config.visionLlm.provider : config.llm.provider,
+        model: usedVision ? config.visionLlm.model : config.llm.model,
         topicId: input.prompt.topicId,
         success: false,
         durationMs: Math.max(0, Date.now() - startedAt),
@@ -1077,8 +1103,8 @@ export async function evaluateDbqSubmission(input: {
 
     logLlmUsage({
       requestType: "essay-feedback",
-      provider: config.llm.provider,
-      model: config.llm.model,
+      provider: usedVision ? config.visionLlm.provider : config.llm.provider,
+      model: usedVision ? config.visionLlm.model : config.llm.model,
       topicId: input.prompt.topicId,
       success: true,
       durationMs: Math.max(0, Date.now() - startedAt),
@@ -1103,8 +1129,8 @@ export async function evaluateDbqSubmission(input: {
     console.warn("[dbq-feedback] LLM evaluation failed, falling back to deterministic:", err);
     logLlmUsage({
       requestType: "essay-feedback",
-      provider: config.llm.provider,
-      model: config.llm.model,
+      provider: usedVision ? config.visionLlm.provider : config.llm.provider,
+      model: usedVision ? config.visionLlm.model : config.llm.model,
       topicId: input.prompt.topicId,
       success: false,
       durationMs: Math.max(0, Date.now() - startedAt),
