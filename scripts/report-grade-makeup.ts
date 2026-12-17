@@ -28,6 +28,11 @@ import {
   hongKongWeekStart,
 } from "../src/server/services/grade-practice-export";
 import { buildGradeMakeupReport } from "../src/server/services/grade-makeup-report";
+import {
+  isSchoolDay,
+  listSchoolDays,
+  SCHOOL_CALENDAR_2026_27,
+} from "../src/server/services/school-calendar";
 import { downloadGcsObject } from "./lib/gcs-service-account";
 
 const PRODUCTION_BACKUP = "gs://pccss-ai-history-history-backup/history/data/app.db";
@@ -57,22 +62,27 @@ async function main(): Promise<void> {
   const today = hongKongDate(now);
   const weekStart = hongKongWeekStart(now);
   const mondayDate = includeMonday ? null : weekStart;
+  const dailyTarget = 10;
 
-  // 上週＝上一個日曆週的星期一至五
-  const lastWeekFrom = addHongKongDays(weekStart, -7);
-  const lastWeekTo = addHongKongDays(lastWeekFrom, 4);
+  // 上週＝上一個曆週（星期一至日）之間的上學日（校曆，2026-12-17）
+  const lastWeekMonday = addHongKongDays(weekStart, -7);
+  const lastWeekDays = listSchoolDays(lastWeekMonday, addHongKongDays(lastWeekMonday, 6));
+  const lastWeekFrom = lastWeekDays[0] ?? lastWeekMonday;
+  const lastWeekTo = lastWeekDays[lastWeekDays.length - 1] ?? addHongKongDays(lastWeekMonday, 6);
+  // 上週配額＝上週上學日數 × 每日 10 題（5 個上學日即 50 題）
+  const weeklyQuota = lastWeekDays.length * dailyTarget;
 
-  // 本週每日配額的日子：星期二起（星期一不計），預設只計已完結的日子
-  const weekDays = Array.from({ length: 7 }, (_, index) => addHongKongDays(weekStart, index));
-  const countedDays = weekDays.filter((day) => {
+  // 本週每日配額的日子：只計上學日，星期二起（星期一不計），預設只計已完結的日子
+  const schoolWeekDays = listSchoolDays(weekStart, addHongKongDays(weekStart, 6));
+  const countedDays = schoolWeekDays.filter((day) => {
     if (day === weekStart && !includeMonday) return false;
     return includeToday ? day <= today : day < today;
   });
-  // 本週已做總數：由星期一（或本週第一天）至最後一個計入日
+  // 本週已做總數：由本週一至最後一個計入日之間的上學日
   const lastCounted = countedDays.at(-1) ?? addHongKongDays(weekStart, -1);
-  const creditedDays = weekDays.filter((day) => day <= lastCounted);
-  if (creditedDays.length === 0 && !includeToday) {
-    // 星期一當日執行：本週還沒有任何已完結的日子，仍以星期一作抵銷來源
+  const creditedDays = schoolWeekDays.filter((day) => day <= lastCounted);
+  if (creditedDays.length === 0 && !includeToday && isSchoolDay(weekStart)) {
+    // 星期一當日執行：本週還沒有任何已完結的日子，仍以上學的星期一作抵銷來源
     creditedDays.push(weekStart);
   }
 
@@ -104,9 +114,12 @@ async function main(): Promise<void> {
         formLevel,
         lastWeekFrom,
         lastWeekTo,
+        lastWeekDays,
         countedDays,
         creditedDays,
         mondayDate,
+        weeklyQuota,
+        dailyTarget,
         activeOnly: !process.argv.includes("--all"),
       });
     } finally {
@@ -189,17 +202,26 @@ async function main(): Promise<void> {
         rows: [
           ["產生時間（香港時間）", hongKongDateTime(new Date().toISOString())],
           ["年級", `中${numeral}（${formLevel}A–${formLevel}Z）`],
-          ["上週統計期間", `${report.lastWeek.from} 至 ${report.lastWeek.to}（星期一至五）`],
-          ["上週配額", `每人 ${report.weeklyQuota} 題（星期一至五）；不足的差額 ×2 計`],
+          ["上週統計期間", `${report.lastWeek.from} 至 ${report.lastWeek.to}（只計上學日 ${report.lastWeekDays.length} 日）`],
+          [
+            "上週配額",
+            `每人 ${report.weeklyQuota} 題（上週上學日 ${report.lastWeekDays.length} 日 × 每日 ${report.dailyTarget} 題；5 個上學日即 50 題）；不足的差額 ×2 計`,
+          ],
+          ["上週上學日", report.lastWeekDays.length === 0 ? "（上週沒有上學日）" : report.lastWeekDays.join("、")],
           [
             "本週計入配額的日子",
             report.countedDays.length === 0
-              ? "（尚未有已完結的日子）"
+              ? "（尚未有已完結的上學日）"
               : report.countedDays.join("、"),
           ],
           [
             "本週每日配額",
-            `每個計入日 ${report.dailyTarget} 題（共 ${report.countedDays.length * report.dailyTarget} 題）；星期一不計入配額，但星期一的作答仍計入本週已做總數`,
+            `每個計入的上學日 ${report.dailyTarget} 題（共 ${report.countedDays.length * report.dailyTarget} 題）；星期一不計入配額，但星期一的作答仍計入本週已做總數`,
+          ],
+          ["校曆來源", SCHOOL_CALENDAR_2026_27.source],
+          [
+            "非上學日",
+            "週末、公眾假期、學校假期、教師發展日及自決假期一律不計；上學日包含考試日、學生活動日、家長日及運動會等學生須回校的日子",
           ],
           ["抵銷規則", "本週已做先滿足本週應做，超出部分才抵銷上週雙計欠數；抵銷後多出的不累積"],
           ["應補次數", "尚欠題數 ÷ 10，向上取整（0 表示已清零）"],

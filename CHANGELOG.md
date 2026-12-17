@@ -16,6 +16,30 @@
 
 ---
 
+## [未發布] — 2026-12-17（四十五）：校曆上課日——每日匯出及欠交報告只計上學日
+
+### 新增
+
+- **校曆上課日資料**（[school-calendar.ts](src/server/services/school-calendar.ts)）：依《School Calendar 2026-27_v9T.pdf》（Draft 9，13/7/2026）整理 2026-27 學年的上學日／非上學日（週末、公眾假期、學校假期、教師發展日、自決假期），提供 `isSchoolDay`、`listSchoolDays`、`countSchoolDays`、`closedDayInfo`。
+  - 考試日（E）、學生活動日（[ ]）、家長日（{ }）、運動會、學校旅行、對卷日及試後活動日仍屬**上學日**（學生須回校）。
+  - 2026-11-30 列入「自決假期」（依教師 2026-12-07 指示排除；校曆表未標示）。校曆標明全年有 3 天自決假期，其餘 2 天未能得知。
+  - 校曆範圍以外（如 2027-28 學年）`isSchoolDay` 一律回傳 false。
+
+### 變更
+
+- **每日自動匯出只計上學日**（2026-12-17 使用者指示）：
+  - [grade-practice-export.ts](src/server/services/grade-practice-export.ts)：交付期間改為「上學日」——星期一＝上星期一至日之間的上學日；星期二至五＝前一日（如為上學日）＋本週一至前一日之間的上學日累計；某期間沒有上學日則不出現。`buildGradePracticeExport` 新增 `days` 篩選。
+  - [export-grade-practice-daily.ts](scripts/export-grade-practice-daily.ts)：執行日為非上學日，或當日沒有可交付的上學日，會印出「已略過匯出」並以成功（0）結束（不寄電郵、不寫檔）。Excel「說明」加列「上學日」「校曆來源」「非上學日」；電郵正文及 JPG 說明加註只計上學日。新增 `--school-days-only` 可將校曆規則套用到手動 `--date`／`--from`／`--to` 範圍。
+  - [run-grade-practice-export.ps1](scripts/run-grade-practice-export.ps1)：把「已略過匯出」視為成功（離開碼 0）並寫入日誌；日誌訊息加註只計上學日。
+- **欠交及應補報告（`npm run report:grade-makeup`）**：上週只計上學日，**上週配額改為「上週上學日數 × 每日 10 題」**（5 個上學日即 50 題）；本週每日配額只計上學日（星期一仍不計入配額，星期一的作答仍計入本週已做）。Excel「說明」加列上週上學日、校曆來源及非上學日定義。
+
+### 驗證
+
+- 新增 [tests/school-calendar.test.ts](tests/school-calendar.test.ts)（上學日判斷、假期、`listSchoolDays` 共 19 日）；更新 [tests/grade-practice-export.test.ts](tests/grade-practice-export.test.ts) 的交付期間個案（11-23 教師發展日、12-14 學校假期、12-15 沒有前一日等）及 [tests/grade-makeup-report.test.ts](tests/grade-makeup-report.test.ts)（可指定上週上學日）。
+- 以 `--schedule --now` 模擬：2026-11-23（教師發展日）→「非上學日……已略過匯出」；2026-11-24 →「期內沒有上學日，已略過匯出」；2026-12-14（學校假期）→「非上學日（……學校假期），已略過匯出」；2026-12-15 →「期內沒有上學日，已略過匯出」；2026-12-08 → 正常匯出 2 個期間（前一日及本週累計均為 12-07）。
+
+---
+
 ## [未發布] — 2026-12-17（四十四）：初中 DBQ 全面擴充 (a)(b)(c) 12 分、DBQ 漫畫與統計圖表自動生成／推斷、論述階段三 PEEL／駁論教學與階段四自動轉移分段
 
 ### 新增

@@ -12,6 +12,8 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 
+import { isSchoolDay, listSchoolDays } from "./school-calendar";
+
 export interface GradePracticeRow {
   className: string;
   studentNumber: string;
@@ -83,16 +85,45 @@ function studentNumberKey(value: string): number {
 
 export function buildGradePracticeExport(
   database: DatabaseSync,
-  options: { formLevel: string; from: string; to: string },
+  options: {
+    formLevel: string;
+    from: string;
+    to: string;
+    /**
+     * 只計這些香港日期（例如只計上學日）。省略時計 from–to 之間全部日子。
+     *
+     * 2026-12-17：校曆的「非上學日不計」規則透過此欄傳入（見 `periods` 的 `days`）。
+     */
+    days?: readonly string[];
+  },
 ): GradePracticeExport {
   const { formLevel, from, to } = options;
+  const dayList = options.days === undefined ? null : [...new Set(options.days)].sort();
+  const dayCondition =
+    dayList === null
+      ? "substr(datetime(s.created_at, '+8 hours'), 1, 10) BETWEEN @from AND @to"
+      : dayList.length === 0
+        ? "0"
+        : `substr(datetime(s.created_at, '+8 hours'), 1, 10) IN (${dayList
+            .map((_, index) => `@d${index}`)
+            .join(", ")})`;
+  const parameters: Record<string, string> = { classPattern: `${formLevel}[A-Z]` };
+  if (dayList === null) {
+    parameters.from = from;
+    parameters.to = to;
+  } else {
+    dayList.forEach((day, index) => {
+      parameters[`d${index}`] = day;
+    });
+  }
+
   const rows = database
     .prepare(
       `WITH standard_sessions AS (
          SELECT s.id, s.learner_id, s.question_count, s.created_at
          FROM practice_sessions s
          WHERE s.mode = 'standard'
-           AND substr(datetime(s.created_at, '+8 hours'), 1, 10) BETWEEN ? AND ?
+           AND ${dayCondition}
        ),
        session_totals AS (
          SELECT learner_id,
@@ -124,9 +155,9 @@ export function buildGradePracticeExport(
        FROM roster_students r
        LEFT JOIN session_totals st ON lower(st.learner_id) = 'school:' || lower(r.email)
        LEFT JOIN answer_totals at ON lower(at.learner_id) = 'school:' || lower(r.email)
-       WHERE r.in_scope = 1 AND r.class_name GLOB ?`,
+       WHERE r.in_scope = 1 AND r.class_name GLOB @classPattern`,
     )
-    .all(from, to, `${formLevel}[A-Z]`) as unknown as RawRow[];
+    .all(parameters) as unknown as RawRow[];
 
   const mapped: GradePracticeRow[] = rows
     .map((row) => {
@@ -249,13 +280,16 @@ function rangeLabelOf(from: string, to: string): string {
 /**
  * 一次交付包含哪些統計期間。
  *
- * 交付規則（2026-11-23 使用者指示）：
- *   - **星期一**：上一個完整星期（上星期一至**日**）。07:45 時本週才剛開始，本週累計
- *     必然是 0——當日實際派出的正是「0 位有練習」的空白檔案；
- *   - **星期二至五**：前一日，以及本週一至前一日的累計（星期二的兩個期間相同，
- *     因此數字一樣，這是規則本身的結果，不是重複計算）。
+ * 交付規則（2026-11-23 使用者指示，2026-12-17 加入校曆）：
+ *   - **星期一**：上一個完整星期（上星期一至**日**）的**上學日**。07:45 時本週才剛開始，
+ *     本週累計必然是 0——當日實際派出的正是「0 位有練習」的空白檔案；
+ *   - **星期二至五**：前一日（如為上學日），以及本週一至前一日之間的**上學日**累計
+ *     （星期二的兩個期間相同，因此數字一樣，這是規則本身的結果，不是重複計算）。
  *
- * 星期六、日排程不會執行；手動執行時沿用「前一日＋本週累計」的寫法。
+ * 校曆（2026-12-17 使用者指示）：**非上學日不計**——週末、公眾假期、學校假期、
+ * 教師發展日及自決假期一律不計入任何統計期間；上學日的定義見 `school-calendar.ts`。
+ * 若某期間沒有任何上學日（例如長假期），該期間不會出現；若全日都沒有可交付的期間，
+ * 呼叫端應略過當日的匯出（見 `scripts/export-grade-practice-daily.ts`）。
  */
 export interface GradePracticeDeliveryPeriod {
   key: "last-week" | "previous-day" | "week-to-date";
@@ -263,39 +297,39 @@ export interface GradePracticeDeliveryPeriod {
   label: string;
   from: string;
   to: string;
-  /** 日期範圍的簡短寫法，例如「11-22」或「11-23 至 11-24」 */
+  /** 日期範圍的簡短寫法，例如「11-24」或「11-24 至 11-26」 */
   rangeLabel: string;
+  /** 期內實際計算的上學日（已排除週末及校曆上的非上學日） */
+  days: string[];
 }
 
 export function gradePracticeDeliveryPeriods(now: Date = new Date()): GradePracticeDeliveryPeriod[] {
   const today = hongKongDate(now);
   const weekday = new Date(`${today}T00:00:00Z`).getUTCDay(); // 0 = 星期日
+  const period = (
+    key: GradePracticeDeliveryPeriod["key"],
+    label: string,
+    days: string[],
+  ): GradePracticeDeliveryPeriod => {
+    const from = days[0]!;
+    const to = days[days.length - 1]!;
+    return { key, label, from, to, rangeLabel: rangeLabelOf(from, to), days };
+  };
+
   if (weekday === 1) {
-    const from = addHongKongDays(hongKongWeekStart(now), -7);
-    // 上星期一至星期日（2026-11-23 使用者指示：由「一至五」改為「一至日」）
-    const to = addHongKongDays(from, 6);
-    return [{ key: "last-week", label: "上週", from, to, rangeLabel: rangeLabelOf(from, to) }];
+    const monday = addHongKongDays(hongKongWeekStart(now), -7);
+    const days = listSchoolDays(monday, addHongKongDays(monday, 6));
+    return days.length === 0 ? [] : [period("last-week", "上週", days)];
   }
-  const yesterday = addHongKongDays(today, -1);
+
   const weekStart = hongKongWeekStart(now);
+  const yesterday = addHongKongDays(today, -1);
+  const periods: GradePracticeDeliveryPeriod[] = [];
+  if (isSchoolDay(yesterday)) periods.push(period("previous-day", "前一日", [yesterday]));
   // 防禦：若執行時間早於本週一（時鐘異常），不要做出 from > to 的期間
-  const from = weekStart <= yesterday ? weekStart : yesterday;
-  return [
-    {
-      key: "previous-day",
-      label: "前一日",
-      from: yesterday,
-      to: yesterday,
-      rangeLabel: rangeLabelOf(yesterday, yesterday),
-    },
-    {
-      key: "week-to-date",
-      label: "本週累計",
-      from,
-      to: yesterday,
-      rangeLabel: rangeLabelOf(from, yesterday),
-    },
-  ];
+  const weekDays = listSchoolDays(weekStart, yesterday);
+  if (weekDays.length > 0) periods.push(period("week-to-date", "本週累計", weekDays));
+  return periods;
 }
 
 export interface GradePracticeSection {
@@ -313,6 +347,7 @@ export function buildGradePracticeSections(
       formLevel: options.formLevel,
       from: period.from,
       to: period.to,
+      days: period.days,
     }),
   }));
 }

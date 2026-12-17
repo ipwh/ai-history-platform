@@ -1,8 +1,9 @@
 /**
  * 每週練習欠交及應補報告（教師查詢用）。
  *
- * 口徑（2026-11-27 使用者決定）：
+ * 口徑（2026-11-27 使用者決定，2026-12-17 加入校曆）：
  *   1. **上週**（星期一至五）每人應完成 50 題；不足的差額 **×2** 計（`weeklyShortfall`）；
+ *      2026-12-17 起只計上學日（校曆），上週配額＝上週上學日數 × 每日 10 題；
  *   2. **本週**每工作日應完成 10 題。星期一的那 10 題**不計**（星期一本來就是補上週
  *      的時間），但學生在星期一的作答仍計入本週已做總數；
  *   3. 本週已做先滿足本週應做（`currentWeekDue`），**超出部分**才抵銷上週雙計欠數；
@@ -45,6 +46,8 @@ export interface GradeMakeupReport {
   formLevel: string;
   /** 上週統計期間（星期一至五） */
   lastWeek: { from: string; to: string };
+  /** 上週實際計算的上學日（校曆；沒有傳入時為 []） */
+  lastWeekDays: string[];
   /** 本週計入每日配額的日期（不含星期一） */
   countedDays: string[];
   /** 已扣除每日配額的星期一（顯示用） */
@@ -73,9 +76,15 @@ export interface GradeMakeupQuery {
   formLevel: string;
   lastWeekFrom: string;
   lastWeekTo: string;
-  /** 本週計入每日配額的日期（已按「星期一不計」及「今日未結束不計」篩選） */
+  /**
+   * 上週實際計算的上學日（校曆，2026-12-17）。
+   *
+   * 提供時只計這些日期（例如 11-23 教師發展日不計）；省略時計 lastWeekFrom–lastWeekTo 全部日子。
+   */
+  lastWeekDays?: string[];
+  /** 本週計入每日配額的日期（已按「星期一不計」、「今日未結束不計」及校曆上學日篩選） */
   countedDays: string[];
-  /** 計入本週已做總數的日期（通常為本週一至最後一個計入日） */
+  /** 計入本週已做總數的日期（通常為本週一至最後一個計入日的上學日） */
   creditedDays: string[];
   /** 已扣除的星期一（沒有則 null） */
   mondayDate: string | null;
@@ -131,11 +140,27 @@ export function buildGradeMakeupReport(
     )
     .join(",\n      ");
 
+  const lastWeekDayList =
+    query.lastWeekDays === undefined ? null : [...new Set(query.lastWeekDays)].sort();
+  const lastWeekCondition =
+    lastWeekDayList === null
+      ? "substr(datetime(s.created_at, '+8 hours'), 1, 10) BETWEEN @lastFrom AND @lastTo"
+      : lastWeekDayList.length === 0
+        ? "0"
+        : `substr(datetime(s.created_at, '+8 hours'), 1, 10) IN (${lastWeekDayList
+            .map((_, index) => `@lw${index}`)
+            .join(", ")})`;
   const parameters: Record<string, string> = {
-    lastFrom: query.lastWeekFrom,
-    lastTo: query.lastWeekTo,
     classPattern: `${query.formLevel}[A-Z]`,
   };
+  if (lastWeekDayList === null) {
+    parameters.lastFrom = query.lastWeekFrom;
+    parameters.lastTo = query.lastWeekTo;
+  } else {
+    lastWeekDayList.forEach((day, index) => {
+      parameters[`lw${index}`] = day;
+    });
+  }
   for (const day of query.creditedDays) parameters[dayColumn(day)] = day;
 
   const rows = database
@@ -148,15 +173,13 @@ export function buildGradeMakeupReport(
                  FROM practice_sessions s
                 WHERE lower(s.learner_id) = 'school:' || lower(r.email)
                   AND s.mode = 'standard'
-                  AND substr(datetime(s.created_at, '+8 hours'), 1, 10)
-                      BETWEEN @lastFrom AND @lastTo) AS lastWeekAssigned,
+                  AND ${lastWeekCondition}) AS lastWeekAssigned,
               (SELECT COUNT(*)
                  FROM practice_sessions s
                  JOIN attempts a ON a.session_id = s.id
                 WHERE lower(s.learner_id) = 'school:' || lower(r.email)
                   AND s.mode = 'standard'
-                  AND substr(datetime(s.created_at, '+8 hours'), 1, 10)
-                      BETWEEN @lastFrom AND @lastTo
+                  AND ${lastWeekCondition}
                   AND trim(a.answer) <> '') AS lastWeekAnswered,
       ${creditColumns}
          FROM roster_students r
@@ -216,6 +239,7 @@ export function buildGradeMakeupReport(
   return {
     formLevel: query.formLevel,
     lastWeek: { from: query.lastWeekFrom, to: query.lastWeekTo },
+    lastWeekDays: lastWeekDayList ?? [],
     countedDays: [...query.countedDays],
     mondayDate: query.mondayDate,
     weeklyQuota,

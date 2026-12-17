@@ -8,9 +8,13 @@
  *   npm run export:grade-daily -- --database <本機快照> --date 2026-11-19 --out <資料夾>
  *
  * `--schedule` 是排程（逢星期一至五 07:45）使用的交付規則，由執行日決定統計期間：
- *   - 星期一：上一個完整星期（上星期一至日）；
- *   - 星期二至五：前一日，以及本週一至前一日的累計。
- * 只給 `--date`／`--from`／`--to`／`--week` 時，則匯出單一自訂期間（手動或診斷用）。
+ *   - 星期一：上一個完整星期（上星期一至日）的**上學日**；
+ *   - 星期二至五：前一日（如為上學日），以及本週一至前一日之間的**上學日**累計。
+ * 校曆（2026-12-17 使用者指示）：**非上學日不計**——週末、公眾假期、學校假期、教師發展日、
+ * 自決假期一律不計（見 `src/server/services/school-calendar.ts`）。執行日如為非上學日，
+ * 或當日沒有任何可交付的上學日，本指令會印出「已略過匯出」並以成功（0）結束。
+ * 只給 `--date`／`--from`／`--to`／`--week` 時，則匯出單一自訂期間（手動或診斷用）；
+ * 加 `--school-days-only` 可將同一「非上學日不計」規則套用到自訂期間。
  *
  * 預設由正式環境備份 bucket 以**服務帳戶金鑰**下載最新 SQLite 快照（不需要
  * `gcloud auth login`）；分析及寫檔後即刪除暫存快照。加 `--use-gcloud` 只為診斷用途。
@@ -50,6 +54,13 @@ import {
   type GradePracticeExport,
   type GradePracticeRow,
 } from "../src/server/services/grade-practice-export";
+import {
+  closedDayInfo,
+  isSchoolDay,
+  listSchoolDays,
+  SCHOOL_CALENDAR_2026_27,
+  weekdayOf,
+} from "../src/server/services/school-calendar";
 import { renderPracticeTableJpeg } from "./lib/table-image";
 import { downloadGcsObject } from "./lib/gcs-service-account";
 import {
@@ -70,6 +81,8 @@ interface ExportSection {
   rangeLabel: string;
   from: string;
   to: string;
+  /** 期內實際計算的上學日（自訂期間未套用校曆時為 null） */
+  days: string[] | null;
   report: GradePracticeExport;
 }
 
@@ -152,6 +165,16 @@ async function main(): Promise<void> {
   if (scheduled && (date !== null || argument("--from") !== null || argument("--to") !== null)) {
     fail("--schedule 會按執行日自動決定統計期間，不可同時指定 --date／--from／--to。");
   }
+  const schoolDaysOnly = process.argv.includes("--school-days-only");
+
+  // 校曆（2026-12-17 使用者指示）：非上學日不計。執行日為非上學日 → 略過整日（不寄電郵）。
+  if (scheduled && !isSchoolDay(runDate)) {
+    const closed = closedDayInfo(runDate);
+    const weekday = weekdayOf(runDate);
+    const reason = closed !== null ? closed.label : weekday === 0 || weekday === 6 ? "週末" : "非上學日";
+    console.log(`非上學日（${runDate}，${reason}），已略過匯出。`);
+    return;
+  }
 
   const outDir = path.resolve(argument("--out") ?? path.join("data", "exports"));
   fs.mkdirSync(outDir, { recursive: true });
@@ -206,23 +229,50 @@ async function main(): Promise<void> {
       sections = scheduled
         ? buildGradePracticeSections(database, { formLevel, now: simulatedNow ?? undefined }).map(
             (section) => ({
-            label: section.period.label,
-            rangeLabel: section.period.rangeLabel,
-            from: section.period.from,
-            to: section.period.to,
-            report: section.report,
-          }))
-        : [
-            {
-              label: weekToDate ? "本週累計" : "每日作答情況",
-              rangeLabel: from === to ? from.slice(5) : `${from.slice(5)} 至 ${to.slice(5)}`,
-              from,
-              to,
-              report: buildGradePracticeExport(database, { formLevel, from, to }),
-            },
-          ];
+              label: section.period.label,
+              rangeLabel: section.period.rangeLabel,
+              from: section.period.from,
+              to: section.period.to,
+              days: section.period.days,
+              report: section.report,
+            }),
+          )
+        : (() => {
+            let days: string[] | undefined;
+            if (weekToDate) {
+              days = listSchoolDays(hongKongWeekStart(), today);
+            } else if (schoolDaysOnly) {
+              days = listSchoolDays(from, to);
+            }
+            if (days !== undefined && days.length === 0) return [];
+            const reportFrom = days !== undefined && days.length > 0 ? days[0]! : from;
+            const reportTo = days !== undefined && days.length > 0 ? days[days.length - 1]! : to;
+            return [
+              {
+                label: weekToDate ? "本週累計" : "每日作答情況",
+                rangeLabel:
+                  reportFrom === reportTo
+                    ? reportFrom.slice(5)
+                    : `${reportFrom.slice(5)} 至 ${reportTo.slice(5)}`,
+                from: reportFrom,
+                to: reportTo,
+                days: days ?? null,
+                report: buildGradePracticeExport(database, {
+                  formLevel,
+                  from: reportFrom,
+                  to: reportTo,
+                  days,
+                }),
+              },
+            ];
+          })();
     } finally {
       database.close();
+    }
+
+    if (sections.length === 0) {
+      console.log("期內沒有上學日，已略過匯出。");
+      return;
     }
 
     if (sections.some((section) => section.report.rows.length === 0)) {
@@ -240,6 +290,7 @@ async function main(): Promise<void> {
               label: section.label,
               from: section.from,
               to: section.to,
+              days: section.days,
               report: section.report,
             })),
           },
@@ -283,10 +334,12 @@ async function main(): Promise<void> {
       ]);
     }
 
-    const describeSection = (section: ExportSection): string =>
-      `${section.label}：${
-        section.from === section.to ? section.from : `${section.from} 至 ${section.to}`
-      }`;
+    const describeSection = (section: ExportSection): string => {
+      const range = section.from === section.to ? section.from : `${section.from} 至 ${section.to}`;
+      return section.days === null
+        ? `${section.label}：${range}`
+        : `${section.label}：${range}（${section.days.length} 個上學日）`;
+    };
 
     const infoRows: CellValue[][] = [
       ["交付日（香港時間）", runDate],
@@ -296,10 +349,30 @@ async function main(): Promise<void> {
         ? [
             [
               "交付規則",
-              "星期一：上星期一至日；星期二至五：前一日＋本週一至前一日的累計",
+              "星期一：上星期一至日；星期二至五：前一日＋本週一至前一日的累計（只計上學日；非上學日不計）",
             ] as CellValue[],
           ]
         : []),
+      [
+        "上學日",
+        sections
+          .map(
+            (section) =>
+              `${section.label}：${
+                section.days === null
+                  ? "（未套用校曆）"
+                  : section.days.length === 0
+                    ? "（沒有上學日）"
+                    : section.days.join("、")
+              }`,
+          )
+          .join("；"),
+      ],
+      ["校曆來源", SCHOOL_CALENDAR_2026_27.source],
+      [
+        "非上學日",
+        "週末、公眾假期、學校假期、教師發展日及自決假期一律不計；上學日包含考試日、學生活動日、家長日及運動會等學生須回校的日子",
+      ],
       ["口徑", "只計一般練習；重溫錯題（wrong-only）不計入練習次數、作答題數及準確率"],
       ...sections.flatMap((section) => [
         [
@@ -400,6 +473,7 @@ async function main(): Promise<void> {
                 : []),
               "只列有練習紀錄的學生；完整名冊（含 0 次）見附件 Excel。",
               "口徑：只計一般練習；重溫錯題不計入練習次數、作答題數及準確率。",
+              "只計上學日（週末、公眾假期、學校假期、教師發展日及自決假期不計）。",
               `準確率低於 60% 以紅色顯示（共 ${sections.reduce(
                 (sum, section) =>
                   sum +
@@ -443,7 +517,10 @@ async function main(): Promise<void> {
       const body = [
         `中${numeral}一般練習情況（交付日 ${runDate}，香港時間）`,
         ...(scheduled
-          ? ["交付規則：星期一為上星期一至日；星期二至五為前一日及本週一至前一日的累計。"]
+          ? [
+              "交付規則：星期一為上星期一至日；星期二至五為前一日及本週一至前一日的累計。",
+              "只計上學日：週末、公眾假期、學校假期、教師發展日及自決假期不計。",
+            ]
           : []),
         "",
         digest,

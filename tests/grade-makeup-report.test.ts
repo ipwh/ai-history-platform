@@ -164,4 +164,18 @@ describe("上週欠交＋本週每日配額", () => {
       "4B-2",
     ]);
   });
+
+  it("可指定上週上學日（剔除假期）並套用相應配額", () => {
+    const report = service.buildGradeMakeupReport(database, {
+      ...query,
+      lastWeekDays: ["2026-11-18", "2026-11-20"],
+      weeklyQuota: 20,
+      activeOnly: false,
+    });
+    expect(report.lastWeekDays).toEqual(["2026-11-18", "2026-11-20"]);
+    const first = report.rows.find((row) => row.name === "甲同學")!;
+    // 甲：11-18、11-19、11-20 各 10 題；只計 11-18 及 11-20 → 20 題，達到配額 20
+    expect(first.lastWeekAnswered).toBe(20);
+    expect(first.weeklyMakeup).toBe(0);
+  });
 });

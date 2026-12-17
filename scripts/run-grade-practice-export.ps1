@@ -10,12 +10,14 @@
         ./scripts/run-grade-practice-export.ps1 -OutDir "D:\匯出" -PreviousDay
 
     預設（不使用任何日期參數）按交付規則統計：
-      - **星期一**：上一個完整星期（上星期一至**日**）；
-      - **星期二至五**：前一日，以及本週一至前一日的累計。
+      - **星期一**：上一個完整星期（上星期一至**日**）的上學日；
+      - **星期二至五**：前一日，以及本週一至前一日之間的**上學日**累計。
+    校曆（2026-12-17）：非上學日（週末、公眾假期、學校假期、教師發展日、自決假期）不計。
+    執行日如為非上學日，或當日沒有任何可交付的上學日，會記錄「已略過匯出」並以成功（0）結束。
     `-Date`／`-PreviousDay`／`-Week` 只供手動或診斷使用。
 
     日誌檔：`<OutDir>\logs\export-<YYYY-MM-DD>.log`（每次執行附加，失敗時保留完整輸出）。
-    離開碼：0 = 成功；1 = 失敗（排程的「上次執行結果」會顯示）。
+    離開碼：0 = 成功（包括「已略過匯出」）；1 = 失敗（排程的「上次執行結果」會顯示）。
 #>
 [CmdletBinding()]
 param(
@@ -73,9 +75,9 @@ if (-not [string]::IsNullOrWhiteSpace($Date)) {
     $rangeArgs = @("--schedule")
     $weekday = (Get-Date).DayOfWeek
     if ($weekday -eq [System.DayOfWeek]::Monday) {
-        Write-Log "統計範圍：上星期一至日（星期一交付規則）"
+        Write-Log "統計範圍：上星期一至日之間的上學日（星期一交付規則；非上學日不計）"
     } else {
-        Write-Log "統計範圍：前一日＋本週一至前一日累計（交付規則）"
+        Write-Log "統計範圍：前一日＋本週一至前一日之間的上學日（交付規則；非上學日不計）"
     }
 }
 
@@ -100,6 +102,11 @@ try {
         exit 1
     }
     $delivered = @($output | Where-Object { "$_" -match "已以電郵派發" }).Count -gt 0
+    $skipped = @($output | Where-Object { "$_" -match "已略過匯出" }).Count -gt 0
+    if (-not $delivered -and $skipped -and -not $NoEmail) {
+        Write-Log "已略過匯出（非上學日或期內沒有上學日）。"
+        exit 0
+    }
     if (-not $delivered -and -not $NoEmail) {
         if ($AllowNoEmail) {
             Write-Log "警告：未派發電郵（沒有設定收件人）。"
