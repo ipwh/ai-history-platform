@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="1972年美蘇限制戰略武器協定與冷戰緩和漫畫">
+  <defs>
+    <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#2c241b" stroke-width="0.6" stroke-opacity="0.16"/>
+    </pattern>
+  </defs>
+  <rect width="800" height="500" fill="#f5efe0"/>
+  <rect x="14" y="14" width="772" height="472" fill="none" stroke="#2c241b" stroke-width="3"/>
+  <rect x="20" y="20" width="760" height="460" fill="none" stroke="#2c241b" stroke-width="1"/>
+  <text x="400" y="48" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="20" font-weight="700" fill="#1f1912">1972 年峰會：微笑握手與背後暗流</text>
+  <line x1="180" y1="58" x2="620" y2="58" stroke="#2c241b" stroke-width="1.2"/>
+
+  <path d="M24 416 Q260 406 460 416 T776 412 L776 476 L24 476 Z" fill="url(#hatch)" stroke="#2c241b" stroke-width="1.5"/>
+
+  <!-- Left hidden crate: Third World Military Aid -->
+  <g transform="translate(38,292)">
+    <!-- Smoke -->
+    <path d="M36,0 Q22,-18 38,-32 Q54,-46 38,-60" fill="none" stroke="#5c5346" stroke-width="2.5" stroke-dasharray="4,3"/>
+    <path d="M72,-4 Q58,-22 76,-36" fill="none" stroke="#5c5346" stroke-width="2.2" stroke-dasharray="4,3"/>
+    <rect x="8" y="8" width="142" height="86" fill="#d9cbb2" stroke="#2c241b" stroke-width="2.4"/>
+    <line x1="8" y1="36" x2="150" y2="36" stroke="#2c241b" stroke-width="1.5"/>
+    <line x1="8" y1="64" x2="150" y2="64" stroke="#2c241b" stroke-width="1.5"/>
+    <rect x="18" y="24" width="122" height="52" rx="3" fill="#fffdf7" stroke="#2c241b" stroke-width="1.6"/>
+    <text x="79" y="47" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="14" font-weight="800" fill="#8b261d">第三世界</text>
+    <text x="79" y="67" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="14" font-weight="800" fill="#8b261d">軍援武器箱</text>
+  </g>
+
+  <!-- Right hidden crate: New Missile R&D -->
+  <g transform="translate(612,292)">
+    <!-- Smoke -->
+    <path d="M68,0 Q82,-18 66,-34 Q52,-48 68,-64" fill="none" stroke="#5c5346" stroke-width="2.5" stroke-dasharray="4,3"/>
+    <path d="M104,-4 Q118,-22 100,-36" fill="none" stroke="#5c5346" stroke-width="2.2" stroke-dasharray="4,3"/>
+    <rect x="8" y="8" width="142" height="86" fill="#d9cbb2" stroke="#2c241b" stroke-width="2.4"/>
+    <line x1="8" y1="36" x2="150" y2="36" stroke="#2c241b" stroke-width="1.5"/>
+    <line x1="8" y1="64" x2="150" y2="64" stroke="#2c241b" stroke-width="1.5"/>
+    <rect x="18" y="24" width="122" height="52" rx="3" fill="#fffdf7" stroke="#2c241b" stroke-width="1.6"/>
+    <text x="79" y="47" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="14" font-weight="800" fill="#8b261d">新型導彈</text>
+    <text x="79" y="67" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="14" font-weight="800" fill="#8b261d">研發軍備箱</text>
+  </g>
+
+  <!-- Nixon (left) -->
+  <g transform="translate(205,120)">
+    <circle cx="62" cy="48" r="24" fill="#efe6d2" stroke="#2c241b" stroke-width="2.5"/>
+    <path d="M40,40 Q62,20 84,38" fill="#4e453b" stroke="#2c241b" stroke-width="1.8"/>
+    <path d="M52,58 Q62,65 74,58" fill="none" stroke="#2c241b" stroke-width="2"/>
+    <path d="M28,74 L96,74 L106,192 L20,192 Z" fill="#dcd2bc" stroke="#2c241b" stroke-width="2.5"/>
+    <text x="63" y="138" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="16" font-weight="800" fill="#1f1912">尼克遜</text>
+    <text x="63" y="158" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="700" fill="#3a332b">（美國）</text>
+    <!-- Hand pulling rope behind -->
+    <line x1="22" y1="146" x2="-20" y2="215" stroke="#2c241b" stroke-width="2.5"/>
+    <!-- Hand shaking right -->
+    <path d="M96,112 L182,126 L182,140 L94,128 Z" fill="#dcd2bc" stroke="#2c241b" stroke-width="2.2"/>
+    <!-- Legs -->
+    <rect x="34" y="192" width="18" height="96" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+    <rect x="68" y="192" width="18" height="96" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+  </g>
+
+  <!-- Brezhnev (right) -->
+  <g transform="translate(465,120)">
+    <circle cx="62" cy="48" r="24" fill="#efe6d2" stroke="#2c241b" stroke-width="2.5"/>
+    <!-- Bushy eyebrows -->
+    <line x1="46" y1="40" x2="58" y2="41" stroke="#2c241b" stroke-width="4.2"/>
+    <line x1="66" y1="41" x2="78" y2="40" stroke="#2c241b" stroke-width="4.2"/>
+    <path d="M52,58 Q62,65 72,58" fill="none" stroke="#2c241b" stroke-width="2"/>
+    <path d="M28,74 L96,74 L106,192 L20,192 Z" fill="#c9bfa9" stroke="#2c241b" stroke-width="2.5"/>
+    <text x="63" y="138" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="16" font-weight="800" fill="#1f1912">勃列日涅夫</text>
+    <text x="63" y="158" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="700" fill="#3a332b">（蘇聯）</text>
+    <!-- Hand pulling rope behind -->
+    <line x1="104" y1="146" x2="152" y2="215" stroke="#2c241b" stroke-width="2.5"/>
+    <!-- Hand shaking left -->
+    <path d="M28,112 L-64,126 L-64,140 L28,128 Z" fill="#c9bfa9" stroke="#2c241b" stroke-width="2.2"/>
+    <!-- Legs -->
+    <rect x="34" y="192" width="18" height="96" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+    <rect x="68" y="192" width="18" height="96" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+  </g>
+
+  <!-- Center SALT Treaty document -->
+  <g transform="translate(318,78)">
+    <rect x="0" y="0" width="164" height="58" rx="6" fill="#fffdf7" stroke="#2c241b" stroke-width="2.2"/>
+    <text x="82" y="25" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="15" font-weight="800" fill="#1f1912">《限制戰略武器協定》</text>
+    <text x="82" y="46" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="12" font-weight="600" fill="#3a332b">（SALT I · 1972）</text>
+    <circle cx="82" cy="176" r="14" fill="#efe6d2" stroke="#2c241b" stroke-width="2.4"/>
+    <path d="M74,176 L90,176 M78,170 L86,182" stroke="#2c241b" stroke-width="1.8"/>
+  </g>
+</svg>

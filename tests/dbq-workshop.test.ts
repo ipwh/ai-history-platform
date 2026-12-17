@@ -223,9 +223,10 @@ describe("DBQ 資料回應題工作坊", () => {
     expect(aiOutcome.provider).toBe("llm");
     expect(aiOutcome.feedback.gradingMode).toBe("ai");
     expect(aiOutcome.feedback.totalScore).toBe(4.5);
-    expect(aiOutcome.feedback.subFeedbacks.map((f) => f.subQuestionId)).toEqual(["q1", "q2"]);
+    expect(aiOutcome.feedback.subFeedbacks.map((f) => f.subQuestionId)).toEqual(["q1", "q2", "q3"]);
     expect(aiOutcome.feedback.subFeedbacks[0]?.knowledgeScore).toBeUndefined();
     expect(aiOutcome.feedback.subFeedbacks[1]?.score).toBe(2.5);
+    expect(aiOutcome.feedback.subFeedbacks[2]?.score).toBe(0);
 
     // 測試網路錯誤時回退至 fallback 並標記 gradingMode = "fallback"
     vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new Error("network down"));
@@ -246,7 +247,7 @@ describe("DBQ 資料回應題工作坊", () => {
       subFeedbacks: unknown[];
     };
     expect(normalized.gradingMode).toBe("ai");
-    expect(normalized.subFeedbacks).toHaveLength(2);
+    expect(normalized.subFeedbacks).toHaveLength(3);
 
     // 驗證提示注入在 DBQ 批改中會被確定性歸零攔截（即使模型尚未攔截亦會歸零）
     const injOutcome = await evaluateDbqSubmission({
@@ -419,8 +420,8 @@ describe("DBQ 資料回應題工作坊", () => {
     });
     expect(juniorDraft.usedDemoFallback).toBe(true);
     expect(juniorDraft.prompt.status).toBe("draft");
-    expect(juniorDraft.prompt.maxMarks).toBe(6);
-    expect(juniorDraft.prompt.subQuestions).toHaveLength(2);
+    expect(juniorDraft.prompt.maxMarks).toBe(12);
+    expect(juniorDraft.prompt.subQuestions).toHaveLength(3);
 
     // 2. 學生 A 個人即時 AI 出題（Mocked DeepSeek LLM，高中雙資料 15 分）
     process.env.LLM_PROVIDER = "deepseek";

@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="1938年末反對綏靖政策政治漫畫">
+  <defs>
+    <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#2c241b" stroke-width="0.6" stroke-opacity="0.16"/>
+    </pattern>
+  </defs>
+  <rect width="800" height="500" fill="#f5efe0"/>
+  <rect x="14" y="14" width="772" height="472" fill="none" stroke="#2c241b" stroke-width="3"/>
+  <rect x="20" y="20" width="760" height="460" fill="none" stroke="#2c241b" stroke-width="1"/>
+  <text x="400" y="48" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="20" font-weight="700" fill="#1f1912">1938 年慕尼黑的「最後一口」</text>
+  <line x1="200" y1="58" x2="600" y2="58" stroke="#2c241b" stroke-width="1.2"/>
+
+  <path d="M24 416 Q260 406 460 416 T776 412 L776 476 L24 476 Z" fill="url(#hatch)" stroke="#2c241b" stroke-width="1.5"/>
+
+  <!-- Speech bubble -->
+  <path d="M56,74 H410 A14,14 0 0 1 424,88 V142 A14,14 0 0 1 410,156 H205 L184,186 L176,156 H56 A14,14 0 0 1 42,142 V88 A14,14 0 0 1 56,74 Z" fill="#fffdf7" stroke="#2c241b" stroke-width="2.2"/>
+  <text x="233" y="109" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="16" font-weight="700" fill="#1f1912">「只要讓牠再吃最後一口，</text>
+  <text x="233" y="135" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="16" font-weight="700" fill="#1f1912">牠就會變成溫順的綿羊了！」</text>
+
+  <!-- Anglo-French diplomat handing over shield -->
+  <g transform="translate(88,186)">
+    <!-- Bowler / Top hat -->
+    <rect x="46" y="0" width="44" height="30" fill="#2c241b"/>
+    <line x1="36" y1="30" x2="100" y2="30" stroke="#2c241b" stroke-width="3.2"/>
+    <!-- Head -->
+    <circle cx="68" cy="52" r="20" fill="#efe6d2" stroke="#2c241b" stroke-width="2.4"/>
+    <path d="M60,58 Q70,54 80,58" fill="none" stroke="#2c241b" stroke-width="2"/>
+    <!-- Diplomat coat -->
+    <path d="M40,74 L96,74 L106,176 L32,176 Z" fill="#3a332b" stroke="#2c241b" stroke-width="2.4"/>
+    <polygon points="60,74 76,74 68,112" fill="#fffdf7"/>
+    <!-- Label on coat -->
+    <rect x="18" y="132" width="102" height="28" rx="4" fill="#fffdf7" stroke="#2c241b" stroke-width="1.8"/>
+    <text x="69" y="151" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="14" font-weight="700" fill="#1f1912">英法外交官</text>
+    <!-- Arms extending shield -->
+    <path d="M94,90 L168,94 L168,108 L94,106 Z" fill="#3a332b" stroke="#2c241b" stroke-width="2"/>
+    <!-- Legs -->
+    <rect x="46" y="176" width="16" height="54" fill="#63584b" stroke="#2c241b" stroke-width="2"/>
+    <rect x="74" y="176" width="16" height="54" fill="#63584b" stroke="#2c241b" stroke-width="2"/>
+  </g>
+
+  <!-- Shield: Czechoslovakia Border Defence -->
+  <g transform="translate(248,214)">
+    <path d="M10,12 L148,12 L148,88 C148,136 79,164 79,164 C79,164 10,136 10,88 Z" fill="#e6dcc6" stroke="#2c241b" stroke-width="3"/>
+    <path d="M20,22 L138,22 L138,86 C138,124 79,149 79,149 C79,149 20,124 20,86 Z" fill="none" stroke="#2c241b" stroke-width="1.4"/>
+    <text x="79" y="68" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="16" font-weight="800" fill="#1f1912">捷克斯洛伐克</text>
+    <text x="79" y="94" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="18" font-weight="800" fill="#8b261d">邊防盾牌</text>
+  </g>
+
+  <!-- Giant Nazi Wolf with jaws wide open -->
+  <g transform="translate(425,135)">
+    <!-- Body -->
+    <path d="M90,115 C145,75 265,85 310,155 L322,276 L278,276 L266,202 L176,205 L162,276 L118,276 L124,184 Z" fill="#6e6559" stroke="#2c241b" stroke-width="2.8"/>
+    <!-- Tail -->
+    <path d="M306,158 Q352,144 342,192 Q328,214 312,188" fill="#5b5349" stroke="#2c241b" stroke-width="2.4"/>
+    <!-- Wolf head & wide open jaws -->
+    <path d="M138,94 L112,48 L90,88 L22,94 L16,118 L86,128 L34,168 L52,184 L118,158 L142,144 Z" fill="#7d7365" stroke="#2c241b" stroke-width="2.8"/>
+    <!-- Ears -->
+    <polygon points="108,82 126,38 140,84" fill="#6e6559" stroke="#2c241b" stroke-width="2.2"/>
+    <!-- Eye -->
+    <circle cx="94" cy="96" r="4.5" fill="#fffdf7" stroke="#2c241b" stroke-width="1.5"/>
+    <circle cx="93" cy="96" r="2" fill="#8b261d"/>
+    <!-- Sharp teeth -->
+    <polygon points="28,118 36,134 44,120" fill="#fffdf7" stroke="#2c241b" stroke-width="1.4"/>
+    <polygon points="48,122 56,138 64,124" fill="#fffdf7" stroke="#2c241b" stroke-width="1.4"/>
+    <polygon points="68,125 76,140 84,127" fill="#fffdf7" stroke="#2c241b" stroke-width="1.4"/>
+    <polygon points="44,162 52,146 60,156" fill="#fffdf7" stroke="#2c241b" stroke-width="1.4"/>
+    <polygon points="64,154 72,138 80,149" fill="#fffdf7" stroke="#2c241b" stroke-width="1.4"/>
+    <!-- Label -->
+    <rect x="150" y="138" width="128" height="32" rx="4" fill="#fffdf7" stroke="#2c241b" stroke-width="2"/>
+    <text x="214" y="160" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="16" font-weight="800" fill="#1f1912">納粹巨狼</text>
+  </g>
+</svg>

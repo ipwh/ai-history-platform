@@ -16,6 +16,27 @@
 
 ---
 
+## [未發布] — 2026-12-17（四十四）：初中 DBQ 全面擴充 (a)(b)(c) 12 分、DBQ 漫畫與統計圖表自動生成／推斷、論述階段三 PEEL／駁論教學與階段四自動轉移分段
+
+### 新增
+
+- **初中 DBQ 全面擴充至 `(a) 2 + (b) 4 + (c) 6 = 12` 分三段結構**：
+  - 新增 [dbq-junior-extension-c.ts](src/server/seed/dbq-junior-extension-c.ts)（為全部 60 題初中內建題組補齊度身訂造的 6 分 `(c)` 基於資料之高階雙向延伸討論題，含 `skillHint`、`scaffold` 與 3 項 `markingPoints`），並更新 [dbq-starter-prompts.ts](src/server/seed/dbq-starter-prompts.ts)、[dbq.ts](src/server/repositories/dbq.ts)（`ensureStarterDbqPrompts` 對既有資料庫自動冪等補齊舊版 2 題組為 3 題組 12 分）、[dbq-generator.ts](src/server/services/dbq-generator.ts)（即時 AI 生成與離線後備同步升級為 `2+4+6 = 12`）、[dbq-types.ts](src/lib/dbq-types.ts)、[DbqHubView.tsx](src/components/DbqHubView.tsx) 與 [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx)（更新為「初中 12 分（2+4+6）」規格與測試 [dbq-junior-three-subquestions.test.ts](tests/dbq-junior-three-subquestions.test.ts)）。
+- **論述階段三（單段精練）內建 PEEL／駁論教學與分步組段器**：
+  - 新增 [essay-paragraph-guides.ts](src/lib/essay-paragraph-guides.ts) 與 [EssayParagraphGuidePanel.tsx](src/components/EssayParagraphGuidePanel.tsx)，為全 6 種段落體裁（`peel`、`rebuttal`、`comparison`、`junior-short-4-7`、`junior-structured-8-10`、`empathy-writing`）提供寫作結構步驟、弱版 vs 強版範例及分步填空一鍵組段功能，並整合至 [EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 階段三工作台與 [EssayHubView.tsx](src/components/EssayHubView.tsx) 總覽參考教學卡；同時修正初中預設段落體裁為 `peel`（新增 [essay-paragraph-guides.test.ts](tests/essay-paragraph-guides.test.ts)）。
+- **論述階段四（限時完整論述）自動轉移與分段**：
+  - 新增 [essay-stage-transfer.ts](src/lib/essay-stage-transfer.ts)（`buildFullEssayDraftFromStages`，自動去重階段三已寫段落與階段二大綱卡並依序分段組合，嚴守 12,000 字上限）並整合至 [EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx)，由前階段切入階段四且作答區尚未手動編輯時自動匯入；跨階段切換時背景自動保存草稿，並支援手動一鍵重新匯入（含覆蓋／附加確認）（新增 [essay-stage-transfer.test.ts](tests/essay-stage-transfer.test.ts)）。
+
+### 修正
+
+- **DBQ 漫畫資料缺圖自動生成與內建示範政治漫畫 SVG**：
+  - 新增 [dbq-cartoon-generator.ts](src/server/services/dbq-cartoon-generator.ts)（支援 Vertex AI ADC 及 Gemini Image 依題目漫畫描述按需生成歷史漫畫並落盤至 `dbq_assets`）與 5 張原創教學政治漫畫 SVG（[public/dbq-cartoons/](public/dbq-cartoons/)：`lon-dove-1920s.svg`、`appeasement-wolf-1938.svg`、`detente-salt-1972.svg`、`balkan-powder-keg-1914.svg`、`cuban-missile-armwrestle-1962.svg`）。
+  - 更新 [dbq-starter-prompts.ts](src/server/seed/dbq-starter-prompts.ts)、[dbq.ts](src/server/repositories/dbq.ts)、[dbq-generator.ts](src/server/services/dbq-generator.ts)、`GET /api/dbq/prompts/[promptId]`、`GET /api/dbq/assets/[assetId]` 及 [DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx)，自動回填示範漫畫與補生成既有／新設 AI 漫畫題組缺少的圖像（新增 [dbq-cartoon-generation.test.ts](tests/dbq-cartoon-generation.test.ts)）。
+- **DBQ 數據／示意圖史料自動推斷繪圖**：
+  - 新增 [dbq-chart-inference.ts](src/lib/dbq-chart-inference.ts)（`coerceLooseChartData`、`inferChartDataFromSource`），支援從 `tableData`、全形管線 `｜` 表格或含年份數值的時序描述文字自動推斷並正規化為柱狀／折線統計圖表（含混合數量單位正規化與防誤判保護），並整合至 [dbq-generator.ts](src/server/services/dbq-generator.ts)、`GET /api/dbq/prompts/[promptId]` 及 [DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx)（新增 [dbq-chart-inference.test.ts](tests/dbq-chart-inference.test.ts)）。
+
+---
+
 ## [未發布] — 2026-12-17（四十三）：Vertex AI Gemini 視覺副引擎（雙模型架構）與 Cloud Run 部署對齊
 
 ### 新增

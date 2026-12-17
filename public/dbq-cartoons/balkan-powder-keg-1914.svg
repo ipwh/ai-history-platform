@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500" role="img" aria-label="1914年前歐洲兩大軍事同盟對峙與巴爾幹火藥庫漫畫">
+  <defs>
+    <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#2c241b" stroke-width="0.6" stroke-opacity="0.16"/>
+    </pattern>
+  </defs>
+  <rect width="800" height="500" fill="#f5efe0"/>
+  <rect x="14" y="14" width="772" height="472" fill="none" stroke="#2c241b" stroke-width="3"/>
+  <rect x="20" y="20" width="760" height="460" fill="none" stroke="#2c241b" stroke-width="1"/>
+  <text x="400" y="48" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="20" font-weight="700" fill="#1f1912">危城對峙：同盟鎖鏈與「巴爾幹火藥庫」</text>
+  <line x1="170" y1="58" x2="630" y2="58" stroke="#2c241b" stroke-width="1.2"/>
+
+  <!-- Giant Powder Keg in center-bottom -->
+  <g transform="translate(210,308)">
+    <path d="M24,18 L356,18 C374,66 374,114 356,162 L24,162 C6,114 6,66 24,18 Z" fill="#c9b492" stroke="#2c241b" stroke-width="3"/>
+    <!-- Hoops -->
+    <line x1="14" y1="50" x2="366" y2="50" stroke="#2c241b" stroke-width="4"/>
+    <line x1="14" y1="130" x2="366" y2="130" stroke="#2c241b" stroke-width="4"/>
+    <rect x="92" y="64" width="196" height="52" rx="4" fill="#fffdf7" stroke="#2c241b" stroke-width="2.2"/>
+    <text x="190" y="96" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="22" font-weight="800" fill="#8b261d">巴爾幹火藥庫</text>
+    <!-- Burning fuse & sparks -->
+    <path d="M356,64 Q396,38 418,16" fill="none" stroke="#2c241b" stroke-width="3"/>
+    <polygon points="418,16 410,0 424,8 438,-2 430,14 444,24 426,24 420,38 414,24 398,22" fill="#e58024" stroke="#8b261d" stroke-width="1.5"/>
+  </g>
+
+  <!-- Left Alliance Row: Triple Alliance -->
+  <g transform="translate(95,112)">
+    <rect x="24" y="-22" width="176" height="32" rx="4" fill="#fffdf7" stroke="#2c241b" stroke-width="2"/>
+    <text x="112" y="0" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="16" font-weight="800" fill="#1f1912">三國同盟（德奧意）</text>
+
+    <!-- 3 linked figures -->
+    <g transform="translate(0,22)">
+      <!-- Leader 1 -->
+      <circle cx="38" cy="28" r="16" fill="#efe6d2" stroke="#2c241b" stroke-width="2.2"/>
+      <polygon points="34,12 38,0 42,12" fill="#2c241b"/>
+      <path d="M18,46 L58,46 L62,128 L14,128 Z" fill="#6f6659" stroke="#2c241b" stroke-width="2.2"/>
+      <rect x="22" y="128" width="12" height="58" fill="#3e372f" stroke="#2c241b" stroke-width="2"/>
+      <rect x="42" y="128" width="12" height="58" fill="#3e372f" stroke="#2c241b" stroke-width="2"/>
+
+      <!-- Leader 2 -->
+      <circle cx="112" cy="28" r="16" fill="#efe6d2" stroke="#2c241b" stroke-width="2.2"/>
+      <path d="M92,46 L132,46 L136,128 L88,128 Z" fill="#847969" stroke="#2c241b" stroke-width="2.2"/>
+      <rect x="96" y="128" width="12" height="58" fill="#3e372f" stroke="#2c241b" stroke-width="2"/>
+      <rect x="116" y="128" width="12" height="58" fill="#3e372f" stroke="#2c241b" stroke-width="2"/>
+
+      <!-- Leader 3 -->
+      <circle cx="186" cy="28" r="16" fill="#efe6d2" stroke="#2c241b" stroke-width="2.2"/>
+      <path d="M166,46 L206,46 L210,128 L162,128 Z" fill="#9a8e7c" stroke="#2c241b" stroke-width="2.2"/>
+      <rect x="170" y="128" width="12" height="58" fill="#3e372f" stroke="#2c241b" stroke-width="2"/>
+      <rect x="190" y="128" width="12" height="58" fill="#3e372f" stroke="#2c241b" stroke-width="2"/>
+
+      <!-- Linked arms -->
+      <path d="M56,74 Q75,92 92,74" fill="none" stroke="#2c241b" stroke-width="5"/>
+      <path d="M132,74 Q148,92 166,74" fill="none" stroke="#2c241b" stroke-width="5"/>
+    </g>
+  </g>
+
+  <!-- Right Alliance Row: Triple Entente -->
+  <g transform="translate(475,112)">
+    <rect x="24" y="-22" width="176" height="32" rx="4" fill="#fffdf7" stroke="#2c241b" stroke-width="2"/>
+    <text x="112" y="0" text-anchor="middle" font-family="'Noto Sans TC','Microsoft JhengHei',sans-serif" font-size="16" font-weight="800" fill="#1f1912">三國協約（英法俄）</text>
+
+    <!-- 3 linked figures -->
+    <g transform="translate(0,22)">
+      <circle cx="38" cy="28" r="16" fill="#efe6d2" stroke="#2c241b" stroke-width="2.2"/>
+      <path d="M18,46 L58,46 L62,128 L14,128 Z" fill="#c7bea8" stroke="#2c241b" stroke-width="2.2"/>
+      <rect x="22" y="128" width="12" height="58" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+      <rect x="42" y="128" width="12" height="58" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+
+      <circle cx="112" cy="28" r="16" fill="#efe6d2" stroke="#2c241b" stroke-width="2.2"/>
+      <path d="M92,46 L132,46 L136,128 L88,128 Z" fill="#b3a993" stroke="#2c241b" stroke-width="2.2"/>
+      <rect x="96" y="128" width="12" height="58" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+      <rect x="116" y="128" width="12" height="58" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+
+      <circle cx="186" cy="28" r="16" fill="#efe6d2" stroke="#2c241b" stroke-width="2.2"/>
+      <path d="M166,46 L206,46 L210,128 L162,128 Z" fill="#dcd2bc" stroke="#2c241b" stroke-width="2.2"/>
+      <rect x="170" y="128" width="12" height="58" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+      <rect x="190" y="128" width="12" height="58" fill="#463e35" stroke="#2c241b" stroke-width="2"/>
+
+      <!-- Linked arms -->
+      <path d="M56,74 Q75,92 92,74" fill="none" stroke="#2c241b" stroke-width="5"/>
+      <path d="M132,74 Q148,92 166,74" fill="none" stroke="#2c241b" stroke-width="5"/>
+    </g>
+  </g>
+
+  <!-- Tension lightning between the two rows -->
+  <polygon points="396,172 384,198 400,198 388,226 416,192 400,192" fill="#e58024" stroke="#2c241b" stroke-width="1.5"/>
+</svg>

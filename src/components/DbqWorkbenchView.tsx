@@ -12,6 +12,7 @@ import {
   type DbqPromptPublic,
   type DbqSubmissionRecord,
 } from "@/lib/dbq-types";
+import { inferChartDataFromSource } from "@/lib/dbq-chart-inference";
 import { DBQ_STRATEGY_MICRO_CARDS } from "@/lib/history-scaffolds";
 import { api, getLearnerId } from "@/lib/api-client";
 import { DbqSourceChartView } from "@/components/DbqSourceChart";
@@ -42,6 +43,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; alt: string } | null>(null);
+  const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
   const [inquiryNotes, setInquiryNotes] = useState<Record<string, string>>({});
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const feedbackRef = useRef<HTMLElement | null>(null);
@@ -59,6 +61,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
         setAttempt(data.attempt);
         setSubmissions(data.submissions);
         setAnswers(data.attempt.answers ?? {});
+        setFailedImageUrls({});
         setLoading(false);
       })
       .catch((err) => {
@@ -193,7 +196,9 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
               📄 細閱歷史資料（共 {prompt.sources.length} 則 · 點擊可收合）
             </summary>
             <div className="mt-3 space-y-4">
-              {prompt.sources.map((src) => (
+              {prompt.sources.map((src) => {
+                const effectiveChartData = src.chartData ?? inferChartDataFromSource(src);
+                return (
                 <article key={src.label} className="source-box space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -205,7 +210,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                     </span>
                   </div>
                   <h2 className="text-sm font-bold">{src.title}</h2>
-                  {src.imageUrl && (
+                  {src.imageUrl && !failedImageUrls[src.imageUrl] ? (
                     <div className="space-y-1">
                       <button
                         type="button"
@@ -222,12 +227,22 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                           src={src.imageUrl}
                           alt={src.imageAlt || src.title}
                           className="max-h-72 w-full object-contain"
+                          onError={() =>
+                            setFailedImageUrls((prev) => ({
+                              ...prev,
+                              [src.imageUrl!]: true,
+                            }))
+                          }
                         />
                       </button>
                       <p className="text-meta">點擊圖片可放大檢視細節</p>
                     </div>
+                  ) : !effectiveChartData && (src.sourceType === "cartoon" || src.sourceType === "poster") && (
+                    <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                      🖼️ {DBQ_SOURCE_TYPE_LABELS[src.sourceType]}圖片暫未能載入，以下為畫面文字描述：
+                    </p>
                   )}
-                  {src.chartData && <DbqSourceChartView chartData={src.chartData} />}
+                  {effectiveChartData && <DbqSourceChartView chartData={effectiveChartData} />}
                   {src.tableData && src.tableData.headers.length > 0 && (
                     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
                       <table className="min-w-full border-collapse text-xs">
@@ -278,7 +293,8 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                     </p>
                   )}
                 </article>
-              ))}
+                );
+              })}
             </div>
           </details>
 

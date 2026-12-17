@@ -463,7 +463,7 @@ export function TeacherDbqManager() {
 
   function handleAiStageChange(nextStage: DbqStage) {
     setAiStage(nextStage);
-    setAiExamFormat(nextStage === "senior" ? "senior-dse" : "junior-quick");
+    setAiExamFormat(nextStage === "senior" ? "senior-dse" : "junior-exam");
     const matching = topics.filter((t) =>
       nextStage === "senior" ? t.id.startsWith("hs-topic-") : !t.id.startsWith("hs-topic-"),
     );
@@ -926,7 +926,7 @@ export function TeacherDbqManager() {
           <div>
             <h2 className="card__title">✨ AI 校本 DBQ 命題精靈</h2>
             <p className="text-meta">
-              自動擬定史料、分題（初中 6 分／高中 DSE 15 分）及評分要點。
+              自動擬定史料、分題（初中 12 分／高中 DSE 15 分）及評分要點。
             </p>
           </div>
           <div className="grid gap-3 md:grid-cols-3">
@@ -938,7 +938,7 @@ export function TeacherDbqManager() {
                 onChange={(e) => handleAiStageChange(e.target.value as DbqStage)}
               >
                 <option value="senior">高中 DSE 卷一（雙資料 15 分）</option>
-                <option value="junior">初中資料題（6 分）</option>
+                <option value="junior">初中資料題（12 分）</option>
               </select>
             </label>
             <label className="space-y-1 text-sm">

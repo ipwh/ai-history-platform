@@ -294,6 +294,58 @@ export function ensureStarterDbqPrompts(): void {
       );
     }
   }
+
+  // 冪等升級全部 60 題初中種子題至 (a) 2 分 ＋ (b) 4 分 ＋ (c) 6 分＝12 分三階規格
+  const upgradeJuniorStmt = db.prepare(
+    `UPDATE dbq_prompts
+     SET sub_questions_json = ?, rubric_notes = ?, updated_at = ?
+     WHERE id = ? AND created_by = 'system'`,
+  );
+  for (const seed of STARTER_DBQ_PROMPTS) {
+    if (seed.stage !== "junior") continue;
+    const existing = db
+      .prepare("SELECT sub_questions_json FROM dbq_prompts WHERE id = ? AND created_by = 'system'")
+      .get(seed.id) as { sub_questions_json: string } | undefined;
+    if (!existing) continue;
+    const currentSubs = parseSubQuestionsTeacher(existing.sub_questions_json);
+    const currentTotal = currentSubs.reduce((sum, item) => sum + item.marks, 0);
+    if (currentSubs.length < 3 || currentTotal !== 12) {
+      upgradeJuniorStmt.run(
+        JSON.stringify(seed.subQuestions),
+        seed.rubricNotes,
+        now,
+        seed.id,
+      );
+    }
+  }
+
+  // 冪等回填內建種子漫畫的靜態 SVG 圖檔路徑，確保舊資料庫也能顯示漫畫圖片
+  const backfillSourcesStmt = db.prepare(
+    `UPDATE dbq_prompts SET sources_json = ?, updated_at = ? WHERE id = ? AND created_by = 'system'`,
+  );
+  for (const seed of STARTER_DBQ_PROMPTS) {
+    if (!seed.sources.some((s) => Boolean(s.imageUrl))) continue;
+    const row = db
+      .prepare("SELECT sources_json FROM dbq_prompts WHERE id = ? AND created_by = 'system'")
+      .get(seed.id) as { sources_json: string } | undefined;
+    if (!row) continue;
+    const currentSources = parseSources(row.sources_json);
+    let changed = false;
+    const patchedSources = currentSources.map((src, idx) => {
+      const seedSrc = seed.sources[idx] ?? seed.sources.find((s) => s.label === src.label);
+      if (!seedSrc?.imageUrl || src.imageUrl?.trim()) return src;
+      changed = true;
+      return {
+        ...src,
+        imageUrl: seedSrc.imageUrl,
+        imageAlt: src.imageAlt || seedSrc.imageAlt,
+        imageCaption: src.imageCaption || seedSrc.imageCaption,
+      };
+    });
+    if (changed) {
+      backfillSourcesStmt.run(JSON.stringify(patchedSources), now, seed.id);
+    }
+  }
 }
 
 function parseTopicOrder(topicId: string): number {

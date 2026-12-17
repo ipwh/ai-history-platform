@@ -7,6 +7,7 @@ import {
   getDbqPromptInternal,
   isAssetInVerifiedMediaLibrary,
 } from "@/server/repositories/dbq";
+import { regenerateMissingCartoonAsset } from "@/server/services/dbq-cartoon-generator";
 import { readStoredFile } from "@/server/storage";
 
 export const runtime = "nodejs";
@@ -39,19 +40,28 @@ export async function GET(
       await requireTeacher(request);
     }
 
-    const bytes = await readStoredFile(asset.storageLocator);
+    let bytes = await readStoredFile(asset.storageLocator);
+    if (!bytes && asset.promptId) {
+      bytes = await regenerateMissingCartoonAsset(asset);
+    }
     if (!bytes) {
       throw new ApiRouteError("圖片檔案已遺失或尚未寫入儲存層", 404);
     }
 
+    const contentType = asset.mimeType || "image/png";
+    const headers: Record<string, string> = {
+      "Content-Type": contentType,
+      "Content-Length": String(bytes.byteLength),
+      "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+    };
+    if (contentType === "image/svg+xml") {
+      headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'";
+    }
+
     return new NextResponse(new Uint8Array(bytes), {
       status: 200,
-      headers: {
-        "Content-Type": asset.mimeType || "image/png",
-        "Content-Length": String(bytes.byteLength),
-        "Cache-Control": "private, max-age=3600",
-        "X-Content-Type-Options": "nosniff",
-      },
+      headers,
     });
   });
 }

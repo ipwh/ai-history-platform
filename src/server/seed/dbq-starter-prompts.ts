@@ -1,4 +1,5 @@
 import type { DbqSkill, DbqSource, DbqStage, DbqSubQuestionTeacher } from "../../lib/dbq-types";
+import { JUNIOR_DBQ_EXTENSION_C } from "./dbq-junior-extension-c";
 
 export interface StarterDbqPromptSeed {
   id: string;
@@ -13,14 +14,13 @@ export interface StarterDbqPromptSeed {
 }
 
 /**
- * 校本 DBQ（資料回應題）精選題庫種子資料（共 66 題組：高中 30 題覆蓋課題 1–5，全部統一 DSE 卷一雙資料 3+4+8＝15 分規格；初中 36 題覆蓋課題 1–12，每課各 3 題）。
+ * 校本 DBQ（資料回應題）精選題庫種子資料（高中 30 題覆蓋課題 1–5，統一 DSE 卷一雙資料 3+4+8＝15 分；初中 60 題覆蓋課題 1–12，每課 5 題，統一三階 2+4+6＝12 分）。
  *
  * - 高中（senior）：涵蓋 DSE 卷一四大核心技能（線索推論、比較異同、史料評估、資料＋史實），統一 2 則資料＋3 道分題（3+4+8＝15 分）。
- * - 初中（junior）：參照教育局初中歷史課程綱要與常見資料題結構（先提取線索、再比較推論、最後結合所學），
- *   全部史料與設問均為校本原創改編，供中一至中三階梯式訓練。
+ * - 初中（junior）：統一 (a) 2 分資料提取 → (b) 4 分推論／比較／史料評鑑 → (c) 6 分基於資料的開放式雙向延伸討論題，合共 12 分。
  * - 所有評改要點（`markingPoints`、`rubricNotes`）僅存於伺服器端。
  */
-export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
+const RAW_STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
   /* ------------------------------------------------------------------ */
   /* 高中 DSE 卷一專項（S4–S6）：覆蓋高中課題 1 至課題 5                  */
   /* ------------------------------------------------------------------ */
@@ -920,9 +920,13 @@ export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
     sources: [
       {
         label: "資料 A",
-        title: "1920 年代初期歐美報章對國際聯盟的諷刺漫畫描述",
+        title: "1920 年代初期歐美報章對國際聯盟的諷刺漫畫",
         provenance: "改編自 1920 年代初期西方時事漫畫構圖",
         sourceType: "cartoon",
+        imageUrl: "/dbq-cartoons/lon-dove-1920s.svg",
+        imageAlt:
+          "漫畫描繪一隻手持「國際聯盟公約」橄欖枝的小白鴿，站在掛著「集體安全」門牌的小木屋前，門外卻站著手握武器、冷眼旁觀的幾位大漢，而寫著「美國」的巨人正轉身離開。",
+        imageCaption: "1920 年代初期歐美報章對國際聯盟集體安全機制的諷刺漫畫",
         content:
           "漫畫描繪一隻手持「國際聯盟公約」橄欖枝的小白鴿，站在掛著「集體安全」門牌的小木屋前，門外卻站著手握武器、冷眼旁觀的幾位大漢，而寫著「美國」的巨人正轉身離開。",
       },
@@ -992,9 +996,13 @@ export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
       },
       {
         label: "資料 B",
-        title: "1938 年末歐洲時事漫畫描述",
+        title: "1938 年末反對綏靖政策的歐洲時事漫畫",
         provenance: "改編自 1938 年反對綏靖政策之西方報章漫畫",
         sourceType: "cartoon",
+        imageUrl: "/dbq-cartoons/appeasement-wolf-1938.svg",
+        imageAlt:
+          "漫畫描繪一名身穿英法外交官服飾的領袖，把刻有「捷克斯洛伐克邊防」的盾牌交給張開大口的納粹巨狼，旁白寫著：「只要讓牠再吃最後一口，牠就會變成溫順的綿羊了。」",
+        imageCaption: "1938 年末諷刺《慕尼黑協定》與綏靖政策的西方報章漫畫",
         content:
           "漫畫描繪一名身穿英法外交官服飾的領袖，把刻有「捷克斯洛伐克邊防」的盾牌交給張開大口的納粹巨狼，旁白寫著：「只要讓牠再吃最後一口，牠就會變成溫順的綿羊了。」",
       },
@@ -1056,9 +1064,13 @@ export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
       },
       {
         label: "資料 B",
-        title: "1972 年美蘇關係漫畫描述",
+        title: "1972 年美蘇關係與「緩和」漫畫",
         provenance: "改編自 1970 年代初西方報章對美蘇峰會之時事漫畫",
         sourceType: "cartoon",
+        imageUrl: "/dbq-cartoons/detente-salt-1972.svg",
+        imageAlt:
+          "漫畫中美國總統尼克遜與蘇聯領袖勃列日涅夫微笑握手簽署「限制戰略武器協定」，兩人身後卻各自偷偷拖著仍在冒煙的「第三世界軍援」與「新型導彈研發」箱子。",
+        imageCaption: "1972 年美蘇峰會與軍備暗中競賽的時事漫畫",
         content:
           "漫畫中美國總統尼克遜與蘇聯領袖勃列日涅夫微笑握手簽署「限制戰略武器協定」，兩人身後卻各自偷偷拖著仍在冒煙的「第三世界軍援」與「新型導彈研發」箱子。",
       },
@@ -1795,9 +1807,13 @@ export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
       },
       {
         label: "資料 B",
-        title: "二十世紀初歐洲局勢漫畫描述",
+        title: "二十世紀初歐洲局勢與「巴爾幹火藥庫」漫畫",
         provenance: "改編自 1914 年前歐美時事諷刺漫畫場景",
         sourceType: "cartoon",
+        imageUrl: "/dbq-cartoons/balkan-powder-keg-1914.svg",
+        imageAlt:
+          "漫畫描繪歐洲各國領袖互相勾著手臂排成兩列對峙：一列寫著「三國同盟」，另一列寫著「三國協約」，腳下卻站在一個標有「巴爾幹火藥庫」且已冒出火花的火藥桶上。",
+        imageCaption: "1914 年前歐洲兩大軍事同盟對峙與巴爾幹火藥庫漫畫",
         content:
           "漫畫描繪歐洲各國領袖互相勾著手臂排成兩列對峙：一列寫著「三國同盟」，另一列寫著「三國協約」，腳下卻站在一個標有「巴爾幹火藥庫」且已冒出火花的火藥桶上。",
       },
@@ -1881,9 +1897,13 @@ export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
     sources: [
       {
         label: "資料 A",
-        title: "1962 年 10 月冷戰危機漫畫描述",
+        title: "1962 年 10 月冷戰危機政治漫畫",
         provenance: "改編自 1962 年古巴導彈危機期間西方報章漫畫",
         sourceType: "cartoon",
+        imageUrl: "/dbq-cartoons/cuban-missile-armwrestle-1962.svg",
+        imageAlt:
+          "漫畫描繪美國總統甘迺迪與蘇聯領袖赫魯曉夫面對面坐在裝甲車上進行扳手腕比賽，兩人手指同時懸在標有「核彈按鈕」的開關上方，額頭滿是冷汗。",
+        imageCaption: "1962 年 10 月古巴導彈危機期間美蘇核對峙漫畫",
         content:
           "漫畫描繪美國總統甘迺迪與蘇聯領袖赫魯曉夫面對面坐在裝甲車上進行扳手腕比賽，兩人手指同時懸在標有「核彈按鈕」的開關上方，額頭滿是冷汗。",
       },
@@ -5900,3 +5920,27 @@ export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
     rubricNotes: "初中「資料＋史實」版（6 分）：串連日佔苦難、戰後人口潮、韓戰禁運及輕工業崛起。",
   },
 ];
+
+function upgradeJuniorStarterSeed(seed: StarterDbqPromptSeed): StarterDbqPromptSeed {
+  if (seed.stage !== "junior") return seed;
+  const baseSubs = seed.subQuestions.slice(0, 2).map((sub, idx) => ({
+    ...sub,
+    id: idx === 0 ? "q1" : "q2",
+    label: idx === 0 ? "(a)" : "(b)",
+    marks: idx === 0 ? 2 : 4,
+  }));
+  const extC = JUNIOR_DBQ_EXTENSION_C[seed.id];
+  const subQuestions =
+    extC && seed.subQuestions.length < 3 ? [...baseSubs, extC] : seed.subQuestions;
+  const rubricNotes = seed.rubricNotes.includes("(c)")
+    ? seed.rubricNotes
+    : `${seed.rubricNotes.replace(/（6 分）/g, "（12 分：2+4+6）")}；(c) 題須結合資料與個人史實作開放式雙向討論並得出平衡小結。`;
+  return {
+    ...seed,
+    subQuestions,
+    rubricNotes,
+  };
+}
+
+export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] =
+  RAW_STARTER_DBQ_PROMPTS.map(upgradeJuniorStarterSeed);

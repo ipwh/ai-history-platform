@@ -9,7 +9,7 @@
 | 項目 | 規格 | 對應程式 |
 | --- | --- | --- |
 | 課程階段 | 初中（課題 1–12）／ 高中（`hs-topic-1` 至 `hs-topic-5`） | [src/lib/dbq-types.ts](../src/lib/dbq-types.ts) |
-| 擬卷規格（`examFormat`） | `junior-quick`（6 分：2+4）、`junior-exam`（10–12 分）、`senior-dse`（15 分：3+4+8）、`inquiry-multi`（多史料探究） | [src/lib/dbq-types.ts](../src/lib/dbq-types.ts) |
+| 擬卷規格（`examFormat`） | `junior-quick`（初中 12 分：`(a)2 + (b)4 + (c)6`，含基於資料的開放式雙向延伸討論 (c) 題；60 題內建題組與既有資料庫自動冪等升級）、`junior-exam`（10–12 分）、`senior-dse`（15 分：3+4+8）、`inquiry-multi`（多史料探究） | [src/lib/dbq-types.ts](../src/lib/dbq-types.ts) |
 | 核心技能（`DBQ_SKILLS`） | `clue-inference`、`compare-sources`、`source-evaluation`、`source-and-knowledge` | [src/lib/dbq-types.ts](../src/lib/dbq-types.ts) |
 | 細分能力標籤（`DBQ_SUB_SKILLS`） | `cartoon-reading`、`data-trend`、`multi-perspective`、`empathy-scenario`、`usefulness-limitation` | [src/lib/dbq-types.ts](../src/lib/dbq-types.ts) |
 | 高中範圍過濾 | 嚴格排除「0 引言」、「3.2 東南亞的現代化與蛻變」、「4.3.2 其他主要衝突」 | [src/server/services/essay-similarity.ts](../src/server/services/essay-similarity.ts) |
@@ -19,8 +19,8 @@
 ## 二、學生工作坊互動功能（`/dbq` 與 `/dbq/[promptId]`）
 
 1. **多模態史料呈現**（[DbqWorkbenchView.tsx](../src/components/DbqWorkbenchView.tsx) & [DbqSourceChart.tsx](../src/components/DbqSourceChart.tsx)）：
-   - **圖像資料與燈箱放大**：支援政治漫畫（`cartoon`）、歷史海報（`poster`）、照片（`photo`）與地圖（`map`），點擊圖片即可於頁面內放大檢視細節。
-   - **結構化數據表格與純 SVG 圖表**：除標準邊框數據表（`tableData`）外，支援內建純 SVG 柱狀圖、折線圖與圓餅圖（`chartData`），並支援將教師貼上的 CSV／TSV 數據自動轉換繪圖（[dbq-table-parser.ts](../src/lib/dbq-table-parser.ts)）。
+   - **圖像資料與燈箱放大**：支援政治漫畫（`cartoon`）、歷史海報（`poster`）、照片（`photo`）與地圖（`map`），點擊圖片即可於頁面內放大檢視細節。內建 5 張原創示範政治漫畫 SVG（[public/dbq-cartoons/](../public/dbq-cartoons/)），遇未配圖之漫畫題組（含既有資料庫或 AI 新建題組）時透過 [dbq-cartoon-generator.ts](../src/server/services/dbq-cartoon-generator.ts) 按需以 Vertex AI／Gemini 圖像生成自動補全。
+   - **結構化數據表格與純 SVG 圖表**：除標準邊框數據表（`tableData`）外，支援內建純 SVG 柱狀圖、折線圖與圓餅圖（`chartData`），支援將教師貼上的 CSV／TSV 數據自動轉換繪圖（[dbq-table-parser.ts](../src/lib/dbq-table-parser.ts)），並透過 [dbq-chart-inference.ts](../src/lib/dbq-chart-inference.ts) 自動從 `tableData`、全形管線表格或含數字時序描述文字推斷及正規化統計圖表，防止數據／示意圖史料僅顯示純文字。
    - **Vision 多模態出題與批改**（[chat-client.ts](../src/server/llm/chat-client.ts)）：使用 Gemini 或支援視覺的 OpenAI 相容引擎時，伺服器會直接把資料圖片編碼為多模態附件送入模型，實現「看圖出題」與「看圖核對畫面線索批改」（若引擎為純文字 DeepSeek 則自動降級文字模式並提醒）。
    - **紙筆作答拍照 OCR 轉錄**（[HandwritingPhotoUploader.tsx](../src/components/HandwritingPhotoUploader.tsx)、`POST /api/handwriting/ocr`）：學生可於各分題作答框下方拍攝或上載 1–3 頁手寫答案（瀏覽器端壓縮、伺服器記憶體內即時轉錄、不寫入永久儲存），核對文字後提交批改。
    - **精簡史料出處與題庫主視覺**（[dbq-types.ts](../src/lib/dbq-types.ts)、[DbqHubView.tsx](../src/components/DbqHubView.tsx)）：以 `formatConciseProvenance` 將冗長來源註記濃縮為「取材自…／改寫自…」，並於 `/advanced` 突出「📚 平台精選題庫」主視覺篩選與「全部／🏛️ 平台精選題庫／✨ 我的 AI 題目」標籤。
@@ -81,4 +81,4 @@
    - 自動略過 Mac AppleDouble 檔（`._*`）、暫存檔（`~$*`）、默書，以及高中不設單元（`0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`），並過濾跨課題錯貼段落。
 2. **DBQ 校準測試**：
    - `npm run dbq:eval`（[scripts/dbq-golden-eval.ts](../scripts/dbq-golden-eval.ts)）：於隔離暫存資料庫執行 8 項確定性校準案例。
-   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts tests/dbq-multimodal-and-web.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿／未核實圖片存取守門、純 SVG 圖表資料轉換、Vision 訊息序列化、美國國會圖書館匯入防 SSRF 檢查與資料隔離。
+   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts tests/dbq-multimodal-and-web.test.ts tests/dbq-junior-three-subquestions.test.ts tests/dbq-cartoon-generation.test.ts tests/dbq-chart-inference.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿／未核實圖片存取守門、純 SVG 圖表推斷與轉換、漫畫缺圖自動生成與示範 SVG 回填、初中 60 題 `(a)(b)(c)` 12 分擴充、Vision 訊息序列化、美國國會圖書館匯入防 SSRF 檢查與資料隔離。

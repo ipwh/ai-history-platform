@@ -271,7 +271,7 @@ export function DbqHubView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              📚 平台精選資料回應題庫（{stage === "senior" ? "高中 DSE 雙資料 15 分" : "初中精簡 6 分"} · 共 {stageCount} 題）
+              📚 平台精選資料回應題庫（{stage === "senior" ? "高中 DSE 雙資料 15 分" : "初中標準三階 12 分"} · 共 {stageCount} 題）
             </h2>
             <p className="text-meta">
               無須等候 AI，直接在下方點選平台題組即可作答及取得逐點批改。

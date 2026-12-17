@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, getLearnerId } from "@/lib/api-client";
 import { ESSAY_BRIDGE_STAGES, isStageAllowedInMode, type EssayMode } from "@/lib/essay-access";
+import { buildFullEssayDraftFromStages } from "@/lib/essay-stage-transfer";
 import { DSE_HOTSPOT_GUIDE, ESSAY_VOCAB_TOOLBOX } from "@/lib/history-scaffolds";
 import {
   ESSAY_COMPARISON_TOOLKIT,
@@ -28,6 +29,7 @@ import {
   type EssaySubmission,
 } from "@/lib/essay-types";
 import { ALL_CURRICULUM_TOPICS } from "@/server/seed/curriculum";
+import { EssayParagraphGuidePanel } from "@/components/EssayParagraphGuidePanel";
 import { EssayRubricPanel } from "@/components/EssayRubricPanel";
 import { HandwritingPhotoUploader } from "@/components/HandwritingPhotoUploader";
 import { ErrorNotice, Loading, Notice } from "@/components/ui";
@@ -92,6 +94,25 @@ function dimensionTone(level: string): string {
   return "";
 }
 
+function resolveStageDraftMap(
+  attemptsMap: Partial<Record<EssayStage, EssayAttempt>>,
+): Partial<Record<EssayStage, EssayDraft>> {
+  const result: Partial<Record<EssayStage, EssayDraft>> = {};
+  for (const stage of ESSAY_STAGES) {
+    const attemptDraft = attemptsMap[stage]?.draft;
+    if (attemptDraft && Object.keys(attemptDraft).length > 0) {
+      result[stage] = attemptDraft;
+    }
+  }
+  return result;
+}
+
+function hasSavedFullEssayContent(attempt?: EssayAttempt): boolean {
+  if (!attempt) return false;
+  if ((attempt.draft.fullEssayText ?? "").trim().length > 0) return true;
+  return (attempt.submissions?.length ?? 0) > 0;
+}
+
 export function EssayWorkbenchView({
   promptId,
   staffPreview = false,
@@ -106,6 +127,13 @@ export function EssayWorkbenchView({
   const [activeStage, setActiveStage] = useState<EssayStage>("unpack");
   const [answerMode, setAnswerMode] = useState<"direct" | "staged">("staged");
   const [draft, setDraft] = useState<EssayDraft>(() => defaultDraftForStage("unpack"));
+  const [draftsByStage, setDraftsByStage] = useState<Partial<Record<EssayStage, EssayDraft>>>({});
+  const [fullDraftManuallyEdited, setFullDraftManuallyEdited] = useState(false);
+  const [transferBanner, setTransferBanner] = useState<{
+    sourceStages: Exclude<EssayStage, "full">[];
+    paragraphCount: number;
+  } | null>(null);
+  const [transferConfirmOpen, setTransferConfirmOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
@@ -134,22 +162,22 @@ export function EssayWorkbenchView({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   const autosaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftRef = useRef<EssayDraft>(defaultDraftForStage("unpack"));
   const editorRef = useRef<HTMLDivElement>(null);
   const feedbackRef = useRef<HTMLElement>(null);
 
-  const loadPrompt = useCallback(async (withSpinner = true) => {
-    if (withSpinner) setLoading(true);
-    try {
-      const learnerId = getLearnerId();
-      const payload = await api.get<PromptDetailPayload>(
-        `/api/essay/prompts/${encodeURIComponent(promptId)}?learnerId=${encodeURIComponent(learnerId)}`,
-      );
+  const applyInitialLoad = useCallback(
+    (payload: PromptDetailPayload) => {
       setPrompt(payload.prompt);
       const map: Partial<Record<EssayStage, EssayAttempt>> = {};
       for (const att of payload.attempts) {
         if (!map[att.stage]) map[att.stage] = att;
       }
       setAttemptsByStage(map);
+      const stageDrafts = resolveStageDraftMap(map);
+      setDraftsByStage(stageDrafts);
+      const hasSavedFull = hasSavedFullEssayContent(map.full);
+      setFullDraftManuallyEdited(hasSavedFull);
 
       // 預設打開最近編輯且在目前模式容許的階段（初中自學只開 unpack / paragraph）
       const urlMode =
@@ -167,22 +195,57 @@ export function EssayWorkbenchView({
         : latest?.stage ?? "unpack";
       setAnswerMode(shouldStartDirect ? "direct" : "staged");
       setActiveStage(initialStage);
+
       const initialAttempt = map[initialStage];
-      setDraft(
+      let nextDraft: EssayDraft =
         initialAttempt && Object.keys(initialAttempt.draft).length > 0
           ? initialAttempt.draft
-          : defaultDraftForStage(initialStage),
-      );
+          : defaultDraftForStage(initialStage);
+
+      if (initialStage === "full" && !hasSavedFull) {
+        const transfer = buildFullEssayDraftFromStages({
+          unpack: stageDrafts.unpack,
+          outline: stageDrafts.outline,
+          paragraph: stageDrafts.paragraph,
+        });
+        if (transfer.text) {
+          nextDraft = { ...nextDraft, fullEssayText: transfer.text };
+          setTransferBanner({
+            sourceStages: transfer.sourceStages,
+            paragraphCount: transfer.paragraphCount,
+          });
+        } else {
+          setTransferBanner(null);
+        }
+      } else {
+        setTransferBanner(null);
+      }
+
+      setTransferConfirmOpen(false);
+      draftRef.current = nextDraft;
+      setDraft(nextDraft);
       setTimedMode(initialAttempt?.timedMode ?? false);
       setElapsedSeconds(initialAttempt?.elapsedSeconds ?? 0);
       setSelectedSubmissionIdx(0);
       setError(null);
+    },
+    [essayMode],
+  );
+
+  const loadPrompt = useCallback(async (withSpinner = true) => {
+    if (withSpinner) setLoading(true);
+    try {
+      const learnerId = getLearnerId();
+      const payload = await api.get<PromptDetailPayload>(
+        `/api/essay/prompts/${encodeURIComponent(promptId)}?learnerId=${encodeURIComponent(learnerId)}`,
+      );
+      applyInitialLoad(payload);
     } catch (caught) {
       setError(caught);
     } finally {
       setLoading(false);
     }
-  }, [promptId, essayMode]);
+  }, [promptId, applyInitialLoad]);
 
   useEffect(() => {
     let cancelled = false;
@@ -193,39 +256,7 @@ export function EssayWorkbenchView({
           `/api/essay/prompts/${encodeURIComponent(promptId)}?learnerId=${encodeURIComponent(learnerId)}`,
         );
         if (cancelled) return;
-        setPrompt(payload.prompt);
-        const map: Partial<Record<EssayStage, EssayAttempt>> = {};
-        for (const att of payload.attempts) {
-          if (!map[att.stage]) map[att.stage] = att;
-        }
-        setAttemptsByStage(map);
-
-        // 預設打開最近編輯且在目前模式容許的階段（初中自學只開 unpack / paragraph）
-        const urlMode =
-          typeof window !== "undefined"
-            ? new URLSearchParams(window.location.search).get("mode")
-            : null;
-        const directTargetStage: EssayStage =
-          essayMode === "s3-bridge" ? "paragraph" : "full";
-        const latest = payload.attempts.find((att) => isStageAllowedInMode(att.stage, essayMode));
-        const shouldStartDirect =
-          urlMode === "direct" ||
-          (latest?.stage === directTargetStage && !map.unpack && !map.outline);
-        const initialStage: EssayStage = shouldStartDirect
-          ? directTargetStage
-          : latest?.stage ?? "unpack";
-        setAnswerMode(shouldStartDirect ? "direct" : "staged");
-        setActiveStage(initialStage);
-        const initialAttempt = map[initialStage];
-        setDraft(
-          initialAttempt && Object.keys(initialAttempt.draft).length > 0
-            ? initialAttempt.draft
-            : defaultDraftForStage(initialStage),
-        );
-        setTimedMode(initialAttempt?.timedMode ?? false);
-        setElapsedSeconds(initialAttempt?.elapsedSeconds ?? 0);
-        setSelectedSubmissionIdx(0);
-        setError(null);
+        applyInitialLoad(payload);
       } catch (caught) {
         if (!cancelled) setError(caught);
       } finally {
@@ -235,7 +266,7 @@ export function EssayWorkbenchView({
     return () => {
       cancelled = true;
     };
-  }, [promptId, essayMode]);
+  }, [promptId, applyInitialLoad]);
 
   // 45 分鐘計時器
   useEffect(() => {
@@ -269,8 +300,9 @@ export function EssayWorkbenchView({
   );
 
   const persistDraft = useCallback(
-    async (nextDraft: EssayDraft, stage: EssayStage) => {
-      setSavingDraft(true);
+    async (nextDraft: EssayDraft, stage: EssayStage, options?: { silent?: boolean }) => {
+      const silent = options?.silent ?? false;
+      if (!silent) setSavingDraft(true);
       try {
         const attempt = await ensureAttempt(stage);
         const learnerId = getLearnerId();
@@ -284,11 +316,18 @@ export function EssayWorkbenchView({
           },
         );
         setAttemptsByStage((prev) => ({ ...prev, [stage]: res.attempt }));
-        setSaveNotice(`草稿已自動儲存（${new Date().toLocaleTimeString("zh-HK", { hour: "2-digit", minute: "2-digit" })}）`);
+        if (stage === "full" && (nextDraft.fullEssayText ?? "").trim().length > 0) {
+          setFullDraftManuallyEdited(true);
+        }
+        if (!silent) {
+          setSaveNotice(`草稿已自動儲存（${new Date().toLocaleTimeString("zh-HK", { hour: "2-digit", minute: "2-digit" })}）`);
+        }
       } catch {
-        setSaveNotice("草稿自動儲存暫時失敗，請稍後按「手動儲存草稿」。");
+        if (!silent) {
+          setSaveNotice("草稿自動儲存暫時失敗，請稍後按「手動儲存草稿」。");
+        }
       } finally {
-        setSavingDraft(false);
+        if (!silent) setSavingDraft(false);
       }
     },
     [ensureAttempt, timedMode, elapsedSeconds],
@@ -311,33 +350,88 @@ export function EssayWorkbenchView({
   }, []);
 
   const updateDraft = (patch: Partial<EssayDraft>) => {
-    setDraft((prev) => {
-      const next = { ...prev, ...patch };
-      scheduleAutosave(next, activeStage);
-      return next;
-    });
+    const next = { ...draftRef.current, ...patch };
+    draftRef.current = next;
+    setDraft(next);
+    setDraftsByStage((prev) => ({ ...prev, [activeStage]: next }));
+    if (activeStage === "full") {
+      setFullDraftManuallyEdited(true);
+      setTransferConfirmOpen(false);
+    }
+    scheduleAutosave(next, activeStage);
   };
 
   const handleStageSwitch = (stage: EssayStage) => {
     if (!isStageAllowedInMode(stage, essayMode)) return;
+    if (stage === activeStage) return;
+
+    const currentDraftSnapshot = draftRef.current;
+    const latestDraftsByStage: Partial<Record<EssayStage, EssayDraft>> = {
+      ...draftsByStage,
+      [activeStage]: currentDraftSnapshot,
+    };
+    setDraftsByStage(latestDraftsByStage);
+
     if (autosaveTimer.current) {
       clearTimeout(autosaveTimer.current);
       autosaveTimer.current = null;
+      void persistDraft(currentDraftSnapshot, activeStage, { silent: true });
     }
+
     setTimerRunning(false);
     setActiveStage(stage);
     setSubmitError(null);
     setSaveNotice(null);
     setPasteNotice(false);
     setSelectedSubmissionIdx(0);
-    const existing = attemptsByStage[stage];
-    setDraft(
-      existing && Object.keys(existing.draft).length > 0
-        ? existing.draft
-        : defaultDraftForStage(stage),
-    );
-    setTimedMode(existing?.timedMode ?? false);
-    setElapsedSeconds(existing?.elapsedSeconds ?? 0);
+    setTransferConfirmOpen(false);
+
+    const existingAttempt = attemptsByStage[stage];
+    let nextDraft: EssayDraft;
+    if (stage === "full") {
+      const existingFull = latestDraftsByStage.full ?? existingAttempt?.draft;
+      if (!fullDraftManuallyEdited) {
+        const transfer = buildFullEssayDraftFromStages({
+          unpack: latestDraftsByStage.unpack ?? attemptsByStage.unpack?.draft,
+          outline: latestDraftsByStage.outline ?? attemptsByStage.outline?.draft,
+          paragraph: latestDraftsByStage.paragraph ?? attemptsByStage.paragraph?.draft,
+        });
+        if (transfer.text) {
+          nextDraft = {
+            ...(existingFull && Object.keys(existingFull).length > 0
+              ? existingFull
+              : defaultDraftForStage("full")),
+            fullEssayText: transfer.text,
+          };
+          setTransferBanner({
+            sourceStages: transfer.sourceStages,
+            paragraphCount: transfer.paragraphCount,
+          });
+        } else {
+          nextDraft =
+            existingFull && Object.keys(existingFull).length > 0
+              ? existingFull
+              : defaultDraftForStage("full");
+          setTransferBanner(null);
+        }
+      } else {
+        nextDraft =
+          existingFull && Object.keys(existingFull).length > 0
+            ? existingFull
+            : defaultDraftForStage("full");
+        setTransferBanner(null);
+      }
+    } else {
+      const existing = latestDraftsByStage[stage] ?? existingAttempt?.draft;
+      nextDraft =
+        existing && Object.keys(existing).length > 0 ? existing : defaultDraftForStage(stage);
+      setTransferBanner(null);
+    }
+
+    draftRef.current = nextDraft;
+    setDraft(nextDraft);
+    setTimedMode(existingAttempt?.timedMode ?? false);
+    setElapsedSeconds(existingAttempt?.elapsedSeconds ?? 0);
   };
 
   const handlePasteCheck = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -369,6 +463,11 @@ export function EssayWorkbenchView({
         },
       );
       setAttemptsByStage((prev) => ({ ...prev, [activeStage]: res.attempt }));
+      setDraftsByStage((prev) => ({ ...prev, [activeStage]: draftRef.current }));
+      if (activeStage === "full") {
+        setFullDraftManuallyEdited(true);
+        setTransferConfirmOpen(false);
+      }
       setSelectedSubmissionIdx(0);
       setSaveNotice("已提交並完成形成性診斷。");
       setTimeout(() => {
@@ -505,6 +604,16 @@ export function EssayWorkbenchView({
       </div>
     );
   };
+
+  const availableTransfer = useMemo(
+    () =>
+      buildFullEssayDraftFromStages({
+        unpack: draftsByStage.unpack ?? attemptsByStage.unpack?.draft,
+        outline: draftsByStage.outline ?? attemptsByStage.outline?.draft,
+        paragraph: draftsByStage.paragraph ?? attemptsByStage.paragraph?.draft,
+      }),
+    [draftsByStage, attemptsByStage],
+  );
 
   const liveCharCount = useMemo(() => {
     if (activeStage === "full") return countCharsClient(draft.fullEssayText ?? "");
@@ -823,10 +932,10 @@ export function EssayWorkbenchView({
         {/* 跨階段重點對照小抄：讓學生在撰寫下階時不必反覆切回前頁 */}
         {(() => {
           if (activeStage === "unpack") return null;
-          const unpackDraft = attemptsByStage.unpack?.draft;
+          const unpackDraft = draftsByStage.unpack ?? attemptsByStage.unpack?.draft;
           const outlineDraft =
             activeStage === "paragraph" || activeStage === "full"
-              ? attemptsByStage.outline?.draft
+              ? draftsByStage.outline ?? attemptsByStage.outline?.draft
               : undefined;
           const carryItems: { label: string; text: string }[] = [];
           if (unpackDraft?.commandWord?.trim()) {
@@ -1122,79 +1231,118 @@ export function EssayWorkbenchView({
         ) : null}
 
         {/* 階段三：單段精練 */}
-        {activeStage === "paragraph" ? (
-          <div className="flex flex-col gap-3">
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">選擇本回合精練的段落類型</span>
-              <select
-                className="input"
-                value={draft.paragraphKind ?? "rebuttal-comparison"}
-                onChange={(e) =>
-                  updateDraft({ paragraphKind: e.target.value as EssayParagraphKind })
-                }
-              >
-                {(prompt.stage === "junior" || essayMode === "s3-bridge"
-                  ? (["peel", "junior-short-4-7", "junior-structured-8-10", "empathy-writing"] as const)
-                  : (["intro", "peel", "rebuttal-comparison"] as const)
-                ).map((kind) => (
-                  <option key={kind} value={kind}>
-                    {ESSAY_PARAGRAPH_KIND_LABELS[kind]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">
-                撰寫單段（建議 150–350 字，注重主題句 → 具體史實 → 推論／比較準則 → 扣題）
-              </span>
-              <textarea
-                className="input min-h-[220px] leading-relaxed"
-                placeholder="請以香港繁體中文撰寫單一段落…"
-                value={draft.paragraphText ?? ""}
-                onChange={(e) => updateDraft({ paragraphText: e.target.value })}
-                onPaste={handlePasteCheck}
+        {activeStage === "paragraph" ? (() => {
+          const isJuniorParagraphMode = prompt.stage === "junior" || essayMode === "s3-bridge";
+          const allowedParagraphKinds: readonly EssayParagraphKind[] = isJuniorParagraphMode
+            ? (["peel", "junior-short-4-7", "junior-structured-8-10", "empathy-writing"] as const)
+            : (["intro", "peel", "rebuttal-comparison"] as const);
+          const defaultParagraphKind: EssayParagraphKind = isJuniorParagraphMode
+            ? "peel"
+            : "rebuttal-comparison";
+          const activeParagraphKind: EssayParagraphKind =
+            draft.paragraphKind && allowedParagraphKinds.includes(draft.paragraphKind)
+              ? draft.paragraphKind
+              : defaultParagraphKind;
+
+          return (
+            <div className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">選擇本回合精練的段落類型</span>
+                <select
+                  className="input"
+                  value={activeParagraphKind}
+                  onChange={(e) =>
+                    updateDraft({ paragraphKind: e.target.value as EssayParagraphKind })
+                  }
+                >
+                  {allowedParagraphKinds.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {ESSAY_PARAGRAPH_KIND_LABELS[kind]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <EssayParagraphGuidePanel
+                mode="workbench"
+                kind={activeParagraphKind}
+                currentParagraphText={draft.paragraphText ?? ""}
+                onInsertSnippet={(snippet) => {
+                  const current = draft.paragraphText ?? "";
+                  const nextText = (current ? `${current}${snippet}` : snippet)
+                    .slice(0, 3000)
+                    .trimEnd();
+                  updateDraft({
+                    paragraphKind: activeParagraphKind,
+                    paragraphText: nextText,
+                  });
+                }}
+                onApplyComposedText={(composed, applyMode) => {
+                  const current = (draft.paragraphText ?? "").trim();
+                  const nextText =
+                    applyMode === "append" && current
+                      ? `${current}\n\n${composed}`.slice(0, 3000).trimEnd()
+                      : composed.slice(0, 3000).trimEnd();
+                  updateDraft({
+                    paragraphKind: activeParagraphKind,
+                    paragraphText: nextText,
+                  });
+                }}
               />
-            </label>
-            <HandwritingPhotoUploader
-              contextHint="essay"
-              onTranscribed={(text) => {
-                const current = (draft.paragraphText ?? "").trim();
-                updateDraft({ paragraphText: current ? `${current}\n\n${text}` : text });
-              }}
-            />
-            <details className="rounded-lg border p-3 text-xs" style={{ borderColor: "var(--border)" }}>
-              <summary className="cursor-pointer font-semibold">
-                🧰 論述常用詞彙與句式工具箱（點擊句式插入草稿）
-              </summary>
-              <div className="mt-2 space-y-2.5">
-                {ESSAY_VOCAB_TOOLBOX.map((group) => (
-                  <div key={group.id} className="space-y-1">
-                    <p className="font-semibold text-slate-800">{group.category}</p>
-                    <p className="text-slate-500">{group.historyTermsHint}</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {group.connectors.map((conn) => (
-                        <button
-                          key={conn}
-                          type="button"
-                          className="rounded border px-2 py-1 text-left hover:bg-slate-50"
-                          style={{ borderColor: "var(--border)" }}
-                          onClick={() => {
-                            const current = draft.paragraphText ?? "";
-                            updateDraft({
-                              paragraphText: current ? `${current}${conn}` : conn,
-                            });
-                          }}
-                        >
-                          ＋ {conn}
-                        </button>
-                      ))}
+
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="font-semibold">
+                  撰寫單段（建議 150–350 字，注重主題句 → 具體史實 → 推論／比較準則 → 扣題）
+                </span>
+                <textarea
+                  className="input min-h-[220px] leading-relaxed"
+                  placeholder="請以香港繁體中文撰寫單一段落…"
+                  value={draft.paragraphText ?? ""}
+                  onChange={(e) => updateDraft({ paragraphText: e.target.value })}
+                  onPaste={handlePasteCheck}
+                />
+              </label>
+              <HandwritingPhotoUploader
+                contextHint="essay"
+                onTranscribed={(text) => {
+                  const current = (draft.paragraphText ?? "").trim();
+                  updateDraft({ paragraphText: current ? `${current}\n\n${text}` : text });
+                }}
+              />
+              <details className="rounded-lg border p-3 text-xs" style={{ borderColor: "var(--border)" }}>
+                <summary className="cursor-pointer font-semibold">
+                  🧰 論述常用詞彙與句式工具箱（點擊句式插入草稿）
+                </summary>
+                <div className="mt-2 space-y-2.5">
+                  {ESSAY_VOCAB_TOOLBOX.map((group) => (
+                    <div key={group.id} className="space-y-1">
+                      <p className="font-semibold text-slate-800">{group.category}</p>
+                      <p className="text-slate-500">{group.historyTermsHint}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {group.connectors.map((conn) => (
+                          <button
+                            key={conn}
+                            type="button"
+                            className="rounded border px-2 py-1 text-left hover:bg-slate-50"
+                            style={{ borderColor: "var(--border)" }}
+                            onClick={() => {
+                              const current = draft.paragraphText ?? "";
+                              updateDraft({
+                                paragraphText: current ? `${current}${conn}` : conn,
+                              });
+                            }}
+                          >
+                            ＋ {conn}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            </details>
-          </div>
-        ) : null}
+                  ))}
+                </div>
+              </details>
+            </div>
+          );
+        })() : null}
 
         {/* 階段四：限時完整論述 */}
         {activeStage === "full" ? (
@@ -1252,6 +1400,101 @@ export function EssayWorkbenchView({
                   : "（已達估算門檻）"}
               </span>
             </div>
+
+            {availableTransfer.paragraphCount > 0 ? (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/50 p-3 text-xs space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    {transferBanner ? (
+                      <p className="font-semibold text-indigo-950">
+                        ✨ 已自動將前階內容（
+                        {transferBanner.sourceStages
+                          .map((s) => ESSAY_STAGE_SHORT_LABELS[s])
+                          .join("、")}
+                        ）轉移並分為 {transferBanner.paragraphCount} 段至下方作答框，你可直接潤飾、銜接並補寫結語。
+                      </p>
+                    ) : (
+                      <p className="font-medium text-indigo-950">
+                        📋 前面階段已備妥 {availableTransfer.paragraphCount} 段草稿內容（
+                        {availableTransfer.sourceStages
+                          .map((s) => ESSAY_STAGE_SHORT_LABELS[s])
+                          .join("、")}
+                        ），可匯入並分段至下方作答框。
+                      </p>
+                    )}
+                  </div>
+                  {(draft.fullEssayText ?? "").trim() !== availableTransfer.text.trim() ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        const currentText = (draft.fullEssayText ?? "").trim();
+                        if (!currentText) {
+                          updateDraft({ fullEssayText: availableTransfer.text });
+                          setTransferBanner({
+                            sourceStages: availableTransfer.sourceStages,
+                            paragraphCount: availableTransfer.paragraphCount,
+                          });
+                          setTransferConfirmOpen(false);
+                        } else {
+                          setTransferConfirmOpen((open) => !open);
+                        }
+                      }}
+                    >
+                      ↻ 從前階匯入並分段
+                    </button>
+                  ) : null}
+                </div>
+                {transferConfirmOpen ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-indigo-200 bg-white p-2">
+                    <span className="text-slate-700">
+                      下方作答框已有內容，請選擇如何匯入前階分段草稿：
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          updateDraft({ fullEssayText: availableTransfer.text });
+                          setTransferBanner({
+                            sourceStages: availableTransfer.sourceStages,
+                            paragraphCount: availableTransfer.paragraphCount,
+                          });
+                          setTransferConfirmOpen(false);
+                        }}
+                      >
+                        覆蓋並重新分段
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          const current = (draft.fullEssayText ?? "").trim();
+                          const combined = current
+                            ? `${current}\n\n${availableTransfer.text}`.slice(0, 12000).trimEnd()
+                            : availableTransfer.text;
+                          updateDraft({ fullEssayText: combined });
+                          setTransferBanner({
+                            sourceStages: availableTransfer.sourceStages,
+                            paragraphCount: availableTransfer.paragraphCount,
+                          });
+                          setTransferConfirmOpen(false);
+                        }}
+                      >
+                        附加於文末
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => setTransferConfirmOpen(false)}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             <textarea
               className="input min-h-[340px] leading-relaxed text-sm"

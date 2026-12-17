@@ -22,6 +22,7 @@ import {
 } from "@/lib/essay-types";
 import { ALL_CURRICULUM_TOPICS, CURRICULUM_TOPICS } from "@/server/seed/curriculum";
 import { SENIOR_CURRICULUM_TOPICS } from "@/server/seed/senior-curriculum";
+import { EssayParagraphGuidePanel } from "@/components/EssayParagraphGuidePanel";
 import { EmptyState, ErrorNotice, Loading, Notice } from "@/components/ui";
 
 interface EssayPromptWithProgress extends EssayPromptPublic {
@@ -495,6 +496,15 @@ export function EssayHubView({
           </button>
         </div>
       </section>
+
+      <EssayParagraphGuidePanel
+        mode="reference"
+        availableKinds={
+          isS3Bridge || currentStage === "junior"
+            ? (["peel", "junior-short-4-7", "junior-structured-8-10", "empathy-writing"] as const)
+            : (["peel", "rebuttal-comparison", "intro"] as const)
+        }
+      />
 
       {showAiPanel ? (
         <form onSubmit={handleAiGenerateEssay} className="card card--accent space-y-3">

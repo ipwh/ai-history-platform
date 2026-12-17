@@ -1,6 +1,6 @@
 # 歷史科論述題自學功能 (Beta)（設計與運作文件）
 
-**版本**：2026-12-17（Migrations `0036`、`0038`、`0039` ＋ **140 題**雙軌示範題庫〔高中 **68 題** ＋ 初中 **72 題**〕／`/advanced`「📚 平台精選題庫」主視覺重整／**直接作答模式**（`?mode=direct`）／**紙筆作答拍照 OCR 轉錄**（`POST /api/handwriting/ocr`）／**分階段審題與大綱 AI 選擇題（MCQ）引導**（`GET /api/essay/prompts/[promptId]/stage-mcq`））
+**版本**：2026-12-17（Migrations `0036`、`0038`、`0039` ＋ **140 題**雙軌示範題庫〔高中 **68 題** ＋ 初中 **72 題**〕／`/advanced`「📚 平台精選題庫」主視覺重整／**直接作答模式**（`?mode=direct`）／**紙筆作答拍照 OCR 轉錄**（`POST /api/handwriting/ocr`）／**分階段審題與大綱 AI 選擇題（MCQ）引導**（`GET /api/essay/prompts/[promptId]/stage-mcq`）／**階段三 PEEL／駁論內建教學與分步組段器**／**階段四自動轉移分段**）
 **適用對象**：名冊內中四至中六（4／5／6 年級）中文組學生及教師／管理員使用完整四階段（`full`，高中課題 `hs-topic-1`–`hs-topic-5`）；所有已完成名冊核對的中一至中三（1／2／3 年級）學生使用「初中論述自學 (Beta)」模式（內部模式代號 `s3-bridge`，開放階段一審題拆解與階段三單段 PEEL 精練，並嚴格限定使用初中課題 `topic-1`–`topic-12`）；未列入名冊或名單以外高中班別者不可進入且回傳 `403`／`401`。
 **功能狀態**：全站（導覽列、頁面標題、工作台、學習記錄、學伴返回連結及教師管理介面）統一標示為 **`(Beta)`**。
 
@@ -51,6 +51,8 @@
   6. `event-significance`（開放式重大事件歷史意義題：須覆蓋多國／多層面影響，不強求反方）
 - **25 分制校準準則面板（[EssayRubricPanel.tsx](../src/components/EssayRubricPanel.tsx)）**：於論述總覽（`/essay`）及高中工作台（`/essay/[promptId]`）提供可展開的五級 25 分制評分標準（含每級「升階突破關鍵」`upgradeTip`）、六大題型各自之高分達標準則與封頂警號（`HKDSE_QUESTION_TYPE_RUBRIC_GUIDES`）、四項比較準則工具箱（`ESSAY_COMPARISON_TOOLKIT`）及六條自動封頂檢查規則（`HKDSE_BAND_CAP_RULES`），並於伺服器端 [essay-feedback.ts](../src/server/services/essay-feedback.ts) 同步注入 AI 批改提示。
 - **作答模式切換（「直接作答」vs「分階段引導」）**：論述題總覽卡片提供「📝 直接作答 →」（`?mode=direct`）與「🧭 分階段引導」雙入口；工作台上方亦可隨時切換兩種模式（選擇直接作答即跳過審題與大綱，直達完整論述或初中單段 PEEL 編輯區，切換時草稿完整保留）。
+- **階段三單段精練內建教學與分步組段器**（[essay-paragraph-guides.ts](../src/lib/essay-paragraph-guides.ts)、[EssayParagraphGuidePanel.tsx](../src/components/EssayParagraphGuidePanel.tsx)）：依選定體裁（`peel`、`rebuttal`、`comparison`、`junior-short-4-7`、`junior-structured-8-10`、`empathy-writing`；初中預設為 `peel`）動態顯示結構步驟、弱版 vs 強版範例、寫作要訣及可逐格填寫並一鍵合成插入作答區的「分步組段器」，並於 `/essay` 總覽頁提供可展開參考教學卡。
+- **階段四（限時完整論述）自動轉移與分段**（[essay-stage-transfer.ts](../src/lib/essay-stage-transfer.ts)、[EssayWorkbenchView.tsx](../src/components/EssayWorkbenchView.tsx)）：切換至階段四且階段四作答區尚未手動編輯時，自動從階段一（背景與核心定義）、階段二（中心論點、分段大綱、反方段落）與階段三（已撰寫精練段落，自動去重對應大綱）組合並分段填入完整論述框（不插入額外標題標籤、嚴守 12,000 字上限）；各階段切換時背景自動保存草稿，並提供手動重新匯入（覆蓋／附加確認）。
 - **分階段審題／大綱 AI 選擇題（MCQ）引導**（[essay-stage-mcq.ts](../src/server/services/essay-stage-mcq.ts)、`GET /api/essay/prompts/[promptId]/stage-mcq`）：按題目 ID 快取於 `essay_prompts.metadata_json.stageMcq`（絕不向學生暴露 `blueprint`），於審題拆解（`unpack`）與論綱建構（`outline`）提供可選的立場方向、比較準則與切入角度 MCQ（含考場陷阱辨析），選取合理選項即可把思考骨架填入欄位，不代寫全文。
 - **紙筆作答拍照／上載照片手寫 OCR 轉錄**（[handwriting-ocr.ts](../src/server/services/handwriting-ocr.ts)、`POST /api/handwriting/ocr`、[HandwritingPhotoUploader.tsx](../src/components/HandwritingPhotoUploader.tsx)）：單段 PEEL 與完整論述／直接作答區均支援手機拍照或選取 1–3 頁手寫作文圖片（前端壓縮、記憶體內即時經 `visionLlm` 視覺副引擎〔線上採 Vertex AI `gemini-3.8-flash` ＋ Cloud Run ADC〕或 `OCR_API_KEY` Cloud Vision 轉錄繁中、不永久保存相片），填入編輯框供學生核對錯字與人名年份後再送批改。
 - **查史實雙向導流**：工作台提供「向 AI 歷史學伴查詢此題史實背景」入口（帶 `?from=essay&topicId=...&essayTitle=...&returnTo=/essay/...`），學伴依校本筆記協助梳理時序、概念與史實，並禁止代寫完整論述段落或範文；學生可一鍵返回工作台繼續修訂。
@@ -106,6 +108,6 @@
 ### 測試與校準指令
 - `npx vitest run tests/essay-self-study.test.ts`：驗證端對端流程、權限邊界、不洩露 `blueprint` 與 `essay_reference_samples`、以及零改動客觀題資料表。
 - `npx vitest run tests/essay-ocr-and-stage-mcq.test.ts`：驗證魔術位元影像格式檢查、手寫相片 Vision／Cloud Vision OCR 轉錄與權限守門，以及分階段審題／大綱 MCQ 快取與不洩露 `blueprint` 隔離。
-- `npx vitest run tests/essay-s3-bridge.test.ts tests/essay-self-study.test.ts tests/student-tutor-essay-simulation.test.ts`：驗證中一至中三初中論述自學模式權限與階段隔離、**140 題**題庫（**高中 68 題 ＋ 初中 72 題**，全課題 × 6 大題型零空白）冪等補齊、無誤觸排除範圍、初中課題年代 `timeSpan` 與 1400–1799 年份推斷、LLM 格式重試、批改準則完整性及模擬學生作答缺口回歸。
+- `npx vitest run tests/essay-s3-bridge.test.ts tests/essay-self-study.test.ts tests/essay-paragraph-guides.test.ts tests/essay-stage-transfer.test.ts tests/student-tutor-essay-simulation.test.ts`：驗證中一至中三初中論述自學模式權限與階段隔離、階段三 PEEL／駁論等全 6 種體裁教學指引與組段器、階段四跨階段自動轉移分段與去重邏輯、**140 題**題庫（**高中 68 題 ＋ 初中 72 題**，全課題 × 6 大題型零空白）冪等補齊、無誤觸排除範圍、初中課題年代 `timeSpan` 與 1400–1799 年份推斷、LLM 格式重試、批改準則完整性及模擬學生作答缺口回歸。
 - `npm run essay:eval`：執行 8 題 2026-DSE 校準評估（[scripts/essay-golden-eval.ts](../scripts/essay-golden-eval.ts)），確認短文不估算、單方無比較封頂、分水嶺無延續封頂、開放式事件題不誤殺、超時限年份與重名譯名偵測、以及提示注入防禦全部通過。
 - `npm run tutor:simulate-dse`：以 16 條模擬高中 DSE 學生提問（含粵語、評價判斷、方法論查詢、查史實與防代寫對照）驗證學伴檢索、深度判定與可答性零缺口（[scripts/simulate-dse-tutor-gaps.ts](../scripts/simulate-dse-tutor-gaps.ts)）。

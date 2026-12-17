@@ -90,7 +90,7 @@ export const dbqExamFormatSchema = z.enum(DBQ_EXAM_FORMATS);
 
 export const DBQ_EXAM_FORMAT_LABELS: Record<DbqExamFormat, string> = {
   "junior-quick": "初中快練（6 分：2+4）",
-  "junior-exam": "初中測考標準（10–12 分）",
+  "junior-exam": "初中標準三階（12 分：2+4+6）",
   "senior-dse": "高中 DSE 卷一（15 分：3+4+8）",
   "inquiry-multi": "多史料探究（4 史料＋綜合評論）",
 };

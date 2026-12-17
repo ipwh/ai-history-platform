@@ -1,3 +1,4 @@
+import { inferChartDataFromSource } from "@/lib/dbq-chart-inference";
 import { resolveLearnerId } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, requireParam } from "@/server/http";
 import {
@@ -5,6 +6,7 @@ import {
   getPublishedDbqPromptForStudent,
   listDbqSubmissions,
 } from "@/server/repositories/dbq";
+import { ensureDbqPromptCartoonImages } from "@/server/services/dbq-cartoon-generator";
 
 export const runtime = "nodejs";
 
@@ -21,10 +23,32 @@ export async function GET(
     const { promptId } = await context.params;
     const id = requireParam(promptId, "promptId");
 
-    const prompt = getPublishedDbqPromptForStudent(id, learnerId);
+    let prompt = getPublishedDbqPromptForStudent(id, learnerId);
     if (!prompt) {
       throw new ApiRouteError("找不到指定的資料回應題或該題目尚未開放", 404);
     }
+
+    const hasMissingCartoonImage = prompt.sources.some(
+      (src) =>
+        (src.sourceType === "cartoon" || src.sourceType === "poster") &&
+        !src.imageUrl?.trim() &&
+        !inferChartDataFromSource(src),
+    );
+    if (hasMissingCartoonImage) {
+      const generated = await ensureDbqPromptCartoonImages(prompt.id);
+      if (generated.updated) {
+        prompt = getPublishedDbqPromptForStudent(id, learnerId) ?? prompt;
+      }
+    }
+
+    prompt = {
+      ...prompt,
+      sources: prompt.sources.map((src) => {
+        if (src.chartData) return src;
+        const inferred = inferChartDataFromSource(src);
+        return inferred ? { ...src, chartData: inferred } : src;
+      }),
+    };
 
     const attempt = findOrCreateDbqAttempt(learnerId, prompt.id);
     const submissions = listDbqSubmissions(attempt.id);
