@@ -5,13 +5,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   DBQ_SKILL_META,
+  DBQ_SOURCE_TYPE_LABELS,
   DBQ_STAGE_LABELS,
+  formatConciseProvenance,
   type DbqAttemptRecord,
   type DbqPromptPublic,
   type DbqSubmissionRecord,
 } from "@/lib/dbq-types";
 import { DBQ_STRATEGY_MICRO_CARDS } from "@/lib/history-scaffolds";
 import { api, getLearnerId } from "@/lib/api-client";
+import { DbqSourceChartView } from "@/components/DbqSourceChart";
+import { HandwritingPhotoUploader } from "@/components/HandwritingPhotoUploader";
 
 interface DbqDetailResponse {
   prompt: DbqPromptPublic;
@@ -192,8 +196,13 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
               {prompt.sources.map((src) => (
                 <article key={src.label} className="source-box space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="badge badge-accent">{src.label}</span>
-                    <span className="text-meta">{src.provenance}</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="badge badge-accent">{src.label}</span>
+                      <span className="badge">{DBQ_SOURCE_TYPE_LABELS[src.sourceType]}</span>
+                    </div>
+                    <span className="text-meta" title={src.provenance}>
+                      {formatConciseProvenance(src.provenance)}
+                    </span>
                   </div>
                   <h2 className="text-sm font-bold">{src.title}</h2>
                   {src.imageUrl && (
@@ -218,6 +227,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                       <p className="text-meta">點擊圖片可放大檢視細節</p>
                     </div>
                   )}
+                  {src.chartData && <DbqSourceChartView chartData={src.chartData} />}
                   {src.tableData && src.tableData.headers.length > 0 && (
                     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
                       <table className="min-w-full border-collapse text-xs">
@@ -253,6 +263,19 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                   <p className="whitespace-pre-line text-sm leading-relaxed">{src.content}</p>
                   {src.imageCaption && (
                     <p className="text-meta italic">圖說：{src.imageCaption}</p>
+                  )}
+                  {src.sourceUrl && src.sourceUrl.startsWith("https://") && (
+                    <p className="text-xs text-slate-500">
+                      出處連結：
+                      <a
+                        href={src.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-blue-700 hover:underline"
+                      >
+                        權威資料來源 ↗
+                      </a>
+                    </p>
                   )}
                 </article>
               ))}
@@ -376,6 +399,14 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                     placeholder={`作答 ${sub.label}（引用資料線索並結合史實）…`}
                     value={val}
                     onChange={(e) => handleAnswerChange(sub.id, e.target.value)}
+                  />
+                  <HandwritingPhotoUploader
+                    contextHint="dbq"
+                    buttonLabel="📷 拍照／上載手寫答案（OCR 轉錄）"
+                    onTranscribed={(text) => {
+                      const current = val.trim();
+                      handleAnswerChange(sub.id, current ? `${current}\n${text}` : text);
+                    }}
                   />
                   <div className="flex justify-between text-xs text-slate-500">
                     <span>建議作答字數：{sub.marks * 25}–{sub.marks * 45} 字</span>

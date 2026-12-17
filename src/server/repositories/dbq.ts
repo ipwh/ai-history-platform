@@ -3,6 +3,8 @@ import type {
   DbqExamFormat,
   DbqFeedback,
   DbqInquiryStep,
+  DbqMediaItem,
+  DbqMediaOrigin,
   DbqPromptListItem,
   DbqPromptPublic,
   DbqPromptStatus,
@@ -10,6 +12,9 @@ import type {
   DbqReferenceSample,
   DbqSkill,
   DbqSource,
+  DbqSourceChart,
+  DbqSourceTable,
+  DbqSourceType,
   DbqStage,
   DbqSubQuestionPublic,
   DbqSubQuestionTeacher,
@@ -18,8 +23,11 @@ import type {
 } from "../../lib/dbq-types";
 import {
   dbqFeedbackSchema,
+  dbqMediaItemSchema,
   dbqReferenceSampleSchema,
+  dbqSourceChartSchema,
   dbqSourceSchema,
+  dbqSourceTableSchema,
   dbqSubQuestionTeacherSchema,
 } from "../../lib/dbq-types";
 import { getDb, newId, nowIso } from "../db/connection";
@@ -856,4 +864,216 @@ export function bindDbqAssetToPrompt(assetId: string, promptId: string): void {
   getDb()
     .prepare("UPDATE dbq_assets SET prompt_id = ? WHERE id = ?")
     .run(promptId, assetId);
+}
+
+/* ------------------------------------------------------------------ */
+/* 校本非文字史料庫（教師核實圖片／漫畫／海報／地圖／統計數據表）       */
+/* ------------------------------------------------------------------ */
+
+interface DbqMediaRow {
+  id: string;
+  stage: string;
+  topic_id: string;
+  source_type: string;
+  title: string;
+  provenance: string;
+  year_label: string;
+  visual_summary: string;
+  asset_id: string | null;
+  table_data_json: string | null;
+  chart_data_json: string | null;
+  source_url: string | null;
+  origin_type: string;
+  verified_for_students: number;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+function mapDbqMediaRow(row: DbqMediaRow): DbqMediaItem {
+  const parsedTable = row.table_data_json
+    ? dbqSourceTableSchema.safeParse(parseJson<unknown>(row.table_data_json, null))
+    : null;
+  const parsedChart = row.chart_data_json
+    ? dbqSourceChartSchema.safeParse(parseJson<unknown>(row.chart_data_json, null))
+    : null;
+
+  return dbqMediaItemSchema.parse({
+    id: row.id,
+    stage: row.stage,
+    topicId: row.topic_id,
+    sourceType: row.source_type,
+    title: row.title,
+    provenance: row.provenance,
+    yearLabel: row.year_label ?? "",
+    visualSummary: row.visual_summary ?? "",
+    assetId: row.asset_id ?? null,
+    imageUrl: row.asset_id ? `/api/dbq/assets/${row.asset_id}` : null,
+    tableData: parsedTable?.success ? parsedTable.data : null,
+    chartData: parsedChart?.success ? parsedChart.data : null,
+    sourceUrl: row.source_url ?? null,
+    originType: row.origin_type,
+    verifiedForStudents: Boolean(row.verified_for_students),
+    createdBy: row.created_by ?? "teacher",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+}
+
+export function createDbqMediaItem(input: {
+  stage: DbqStage;
+  topicId: string;
+  sourceType: DbqSourceType;
+  title: string;
+  provenance: string;
+  yearLabel?: string;
+  visualSummary?: string;
+  assetId?: string | null;
+  tableData?: DbqSourceTable | null;
+  chartData?: DbqSourceChart | null;
+  sourceUrl?: string | null;
+  originType?: DbqMediaOrigin;
+  verifiedForStudents?: boolean;
+  createdBy?: string;
+}): DbqMediaItem {
+  const db = getDb();
+  const id = newId("dbqmedia");
+  const now = nowIso();
+  db.prepare(
+    `INSERT INTO dbq_media_library
+     (id, stage, topic_id, source_type, title, provenance, year_label, visual_summary,
+      asset_id, table_data_json, chart_data_json, source_url, origin_type,
+      verified_for_students, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.stage,
+    input.topicId,
+    input.sourceType,
+    input.title.trim(),
+    input.provenance.trim(),
+    (input.yearLabel ?? "").trim(),
+    (input.visualSummary ?? "").trim(),
+    input.assetId ?? null,
+    input.tableData ? JSON.stringify(input.tableData) : null,
+    input.chartData ? JSON.stringify(input.chartData) : null,
+    input.sourceUrl?.trim() || null,
+    input.originType ?? "school-upload",
+    input.verifiedForStudents ? 1 : 0,
+    input.createdBy ?? "teacher",
+    now,
+    now,
+  );
+  return getDbqMediaItemById(id)!;
+}
+
+export function getDbqMediaItemById(id: string): DbqMediaItem | null {
+  const row = getDb()
+    .prepare("SELECT * FROM dbq_media_library WHERE id = ?")
+    .get(id) as unknown as DbqMediaRow | undefined;
+  return row ? mapDbqMediaRow(row) : null;
+}
+
+export function listDbqMediaItems(filter?: {
+  stage?: DbqStage;
+  topicId?: string;
+  verifiedOnly?: boolean;
+  limit?: number;
+}): DbqMediaItem[] {
+  const conds: string[] = [];
+  const params: (string | number)[] = [];
+  if (filter?.stage) {
+    conds.push("stage = ?");
+    params.push(filter.stage);
+  }
+  if (filter?.topicId) {
+    conds.push("topic_id = ?");
+    params.push(filter.topicId);
+  }
+  if (filter?.verifiedOnly) {
+    conds.push("verified_for_students = 1");
+  }
+  const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
+  const limitClause = filter?.limit
+    ? `LIMIT ${Math.max(1, Math.min(200, Math.round(filter.limit)))}`
+    : "LIMIT 100";
+  const rows = getDb()
+    .prepare(`SELECT * FROM dbq_media_library ${where} ORDER BY created_at DESC ${limitClause}`)
+    .all(...params) as unknown as DbqMediaRow[];
+  return rows.map(mapDbqMediaRow);
+}
+
+export function updateDbqMediaItem(
+  id: string,
+  patch: Partial<{
+    stage: DbqStage;
+    topicId: string;
+    sourceType: DbqSourceType;
+    title: string;
+    provenance: string;
+    yearLabel: string;
+    visualSummary: string;
+    tableData: DbqSourceTable | null;
+    chartData: DbqSourceChart | null;
+    verifiedForStudents: boolean;
+  }>,
+): DbqMediaItem | null {
+  const existing = getDbqMediaItemById(id);
+  if (!existing) return null;
+  const now = nowIso();
+  getDb()
+    .prepare(
+      `UPDATE dbq_media_library
+       SET stage = ?, topic_id = ?, source_type = ?, title = ?, provenance = ?,
+           year_label = ?, visual_summary = ?, table_data_json = ?, chart_data_json = ?,
+           verified_for_students = ?, updated_at = ?
+       WHERE id = ?`,
+    )
+    .run(
+      patch.stage ?? existing.stage,
+      patch.topicId ?? existing.topicId,
+      patch.sourceType ?? existing.sourceType,
+      patch.title !== undefined ? patch.title.trim() : existing.title,
+      patch.provenance !== undefined ? patch.provenance.trim() : existing.provenance,
+      patch.yearLabel !== undefined ? patch.yearLabel.trim() : existing.yearLabel,
+      patch.visualSummary !== undefined ? patch.visualSummary.trim() : existing.visualSummary,
+      patch.tableData !== undefined
+        ? patch.tableData
+          ? JSON.stringify(patch.tableData)
+          : null
+        : existing.tableData
+          ? JSON.stringify(existing.tableData)
+          : null,
+      patch.chartData !== undefined
+        ? patch.chartData
+          ? JSON.stringify(patch.chartData)
+          : null
+        : existing.chartData
+          ? JSON.stringify(existing.chartData)
+          : null,
+      patch.verifiedForStudents !== undefined
+        ? patch.verifiedForStudents
+          ? 1
+          : 0
+        : existing.verifiedForStudents
+          ? 1
+          : 0,
+      now,
+      id,
+    );
+  return getDbqMediaItemById(id);
+}
+
+export function deleteDbqMediaItem(id: string): boolean {
+  const info = getDb().prepare("DELETE FROM dbq_media_library WHERE id = ?").run(id);
+  return Number(info.changes ?? 0) > 0;
+}
+
+export function isAssetInVerifiedMediaLibrary(assetId: string): boolean {
+  const row = getDb()
+    .prepare(
+      "SELECT 1 FROM dbq_media_library WHERE asset_id = ? AND verified_for_students = 1 LIMIT 1",
+    )
+    .get(assetId);
+  return Boolean(row);
 }

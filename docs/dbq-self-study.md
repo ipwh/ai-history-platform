@@ -18,14 +18,20 @@
 
 ## 二、學生工作坊互動功能（`/dbq` 與 `/dbq/[promptId]`）
 
-1. **多模態史料呈現**（[DbqWorkbenchView.tsx](../src/components/DbqWorkbenchView.tsx)）：
-   - **圖像資料與燈箱放大**：若資料含 `imageUrl`（如政治漫畫或歷史圖片），點擊圖片即可於頁面內放大檢視細節。
-   - **結構化數據表格**：若資料含 `tableData`（`headers` + `rows`），於前端渲染標準邊框數據表。
-2. **初中 BD 答題鷹架（`scaffold`）**：
+1. **多模態史料呈現**（[DbqWorkbenchView.tsx](../src/components/DbqWorkbenchView.tsx) & [DbqSourceChart.tsx](../src/components/DbqSourceChart.tsx)）：
+   - **圖像資料與燈箱放大**：支援政治漫畫（`cartoon`）、歷史海報（`poster`）、照片（`photo`）與地圖（`map`），點擊圖片即可於頁面內放大檢視細節。
+   - **結構化數據表格與純 SVG 圖表**：除標準邊框數據表（`tableData`）外，支援內建純 SVG 柱狀圖、折線圖與圓餅圖（`chartData`），並支援將教師貼上的 CSV／TSV 數據自動轉換繪圖（[dbq-table-parser.ts](../src/lib/dbq-table-parser.ts)）。
+   - **Vision 多模態出題與批改**（[chat-client.ts](../src/server/llm/chat-client.ts)）：使用 Gemini 或支援視覺的 OpenAI 相容引擎時，伺服器會直接把資料圖片編碼為多模態附件送入模型，實現「看圖出題」與「看圖核對畫面線索批改」（若引擎為純文字 DeepSeek 則自動降級文字模式並提醒）。
+   - **紙筆作答拍照 OCR 轉錄**（[HandwritingPhotoUploader.tsx](../src/components/HandwritingPhotoUploader.tsx)、`POST /api/handwriting/ocr`）：學生可於各分題作答框下方拍攝或上載 1–3 頁手寫答案（瀏覽器端壓縮、伺服器記憶體內即時轉錄、不寫入永久儲存），核對文字後提交批改。
+   - **精簡史料出處與題庫主視覺**（[dbq-types.ts](../src/lib/dbq-types.ts)、[DbqHubView.tsx](../src/components/DbqHubView.tsx)）：以 `formatConciseProvenance` 將冗長來源註記濃縮為「取材自…／改寫自…」，並於 `/advanced` 突出「📚 平台精選題庫」主視覺篩選與「全部／🏛️ 平台精選題庫／✨ 我的 AI 題目」標籤。
+2. **校本非文字史料庫與權威官網參考**：
+   - **校本非文字史料庫（`dbq_media_library`）**：教師可於管理後台上載圖片、貼上 CSV／TSV 數據，或檢索美國國會圖書館（`loc.gov`）公有領域歷史圖像（經伺服器防 SSRF 檢查下載落盤，預設待核實）。經教師核實開放後，學生端 AI 出題可安全配對該等真實圖像與數據素材。
+   - **白名單官網文字參考**（[dbq-web-sources.ts](../src/server/services/dbq-web-sources.ts)）：在啟用 `TUTOR_WEB_SUPPLEMENT_ENABLED` 時，教師與學生端 AI 生成 DBQ 皆可參考白名單權威官網文字摘錄並標註 `sourceUrl` 出處。
+3. **初中 BD 答題鷹架（`scaffold`）**：
    - 初中分題可配摺疊「🪜 開啟答題鷹架」，提供思考步驟（`stepQuestions`）、二選一立場引導（`binaryChoicePrompt`）及一鍵插入作答框的句式骨架（`sentenceStarters`），絕不洩露標準答案。
-3. **高中逐步史料摘錄筆記（`inquirySteps`）**：
+4. **高中逐步史料摘錄筆記（`inquirySteps`）**：
    - 多史料題組提供可摺疊「🧭 逐步史料摘錄筆記」，協助學生在動筆前先逐則歸納線索與立場。
-4. **錯誤觸發微攻略卡與教材溯源**（[history-scaffolds.ts](../src/lib/history-scaffolds.ts)）：
+5. **錯誤觸發微攻略卡與教材溯源**（[history-scaffolds.ts](../src/lib/history-scaffolds.ts)）：
    - 批改後按分題診斷自動配發 7 款微攻略卡（例如 `missing-source-clue`、`missing-personal-knowledge`、`missing-second-source`、`cartoon-no-visual-clue`、`comparison-no-criterion`、`verbatim-copy`、`data-no-figure`）。
    - 顯示 `capReasons`（校準限制標籤）、`verbatimCopyWarning`（過度照抄提示）及「📚 批改參照之校本教材」（`groundingSources`，每段節錄上限 60 字）。
 
@@ -45,20 +51,25 @@
 
 ## 四、雙軌隔離架構：出版社材料僅存伺服器端
 
-### 資料庫結構（Migration `0039-dbq-references-assets-and-calibration`，[migrations.ts](../src/server/db/migrations.ts)）
+### 資料庫結構（Migrations `0039` & `0040`，[migrations.ts](../src/server/db/migrations.ts)）
 
 | 資料表 | 用途 | 誰可讀取 |
 | --- | --- | --- |
 | `dbq_reference_samples` | 存放出版社題庫（`NJCDN`／`HNC`／`Hist_QB`／齡記／雅集／模擬卷）及歷屆試題的**結構摘要、題型欄位與題幹指紋**（`origin_type`、`prompt_fingerprint`） | **僅伺服器端 AI 生成／教師管理 API**；學生端永不讀取 |
 | `dbq_prompts` | 存放校本自編題組與 AI 原創原題（經教師審核發布）；教師用欄位 `markingPoints`、`structuredMarkingPoints`、`levelRubric`、`commonPitfalls` 於學生端讀取時完全剝除 | 已發布題目對學生公開；草稿與教師評分點僅教師可見 |
-| `dbq_assets` | 存放校本工作紙擷取之圖片儲存定位（`storage_locator`、`mime_type`、`prompt_id`） | 透過 `GET /api/dbq/assets/[assetId]` 串流，**草稿／停用／未綁定圖片嚴格限教師／管理員**，已發布題目始容許已驗證學生讀取 |
+| `dbq_assets` | 存放校本工作紙、教師上載或 `loc.gov` 匯入之圖片儲存定位（`storage_locator`、`mime_type`、`prompt_id`） | 透過 `GET /api/dbq/assets/[assetId]` 串流，**草稿／停用／未綁定／未核實圖片嚴格限教師／管理員**，已發布題目或已核實史料庫項目始容許學生讀取 |
+| `dbq_media_library` | 存放校本非文字史料（漫畫、海報、照片、地圖、CSV／TSV 表格與 SVG 圖表），支援教師核實開關（`verified_for_students`） | 教師完整管理；學生 AI 出題僅可抽取 `verified_for_students = 1` 項目 |
 | `grading_calibration_samples` | 存放校本範文評級與教師評語（`kind`、`target_band_or_score`、`teacher_commentary`），僅供批改服務端參考校準 | **僅伺服器端批改與教師介面** |
 
 ### 相關 API 與權限
 
 - `GET / POST /api/teacher/dbq/references` & `DELETE /api/teacher/dbq/references/[sampleId]`：教師專用 DBQ 參考樣本庫管理（支援上載 `.docx`／`.txt` 自動抽離結構摘要）。
+- `POST /api/teacher/dbq/assets`：教師圖片資產上載端點（魔術位元驗證 PNG／JPG／WebP／GIF，≤ 5 MB）。
+- `GET / POST /api/teacher/dbq/media` & `PATCH / DELETE /api/teacher/dbq/media/[mediaId]`：教師專用校本非文字史料庫管理及核實狀態切換。
+- `GET / POST /api/teacher/dbq/web-images`：教師專用美國國會圖書館（`loc.gov`）公有領域歷史圖像檢索與防 SSRF 下載匯入（預設待核實）。
 - `GET /api/dbq/assets/[assetId]`：圖片資產權限守門與串流端點。
-- `POST /api/teacher/dbq/generate` & `POST /api/dbq/generate`：支援可選 `examFormat` 與 `subSkills`；生成器（[dbq-generator.ts](../src/server/services/dbq-generator.ts)）優先透過 `findTutorGrounding` 檢索校本教材、參照 `listDbqReferenceSamples` 的配分結構（不複製原文），並執行 `checkDbqAnswerability` 與相似度檢核。
+- `POST /api/handwriting/ocr`：學生與教職員紙筆拍照手寫 OCR 轉錄端點（計入 AI 配額，相片不寫入永久儲存）。
+- `POST /api/teacher/dbq/generate` & `POST /api/dbq/generate`：支援可選 `examFormat`、`subSkills`、`useWebSources`、`preferNonTextFromLibrary`（教師端另支援 `attachedMediaIds`、`inlineAssets`、`pastedTableData`）；生成器（[dbq-generator.ts](../src/server/services/dbq-generator.ts)）優先透過 `findTutorGrounding` 檢索校本教材、參照 `listDbqReferenceSamples` 的配分結構（不複製原文），並執行 `checkDbqAnswerability` 與相似度檢核。
 
 ---
 
@@ -70,4 +81,4 @@
    - 自動略過 Mac AppleDouble 檔（`._*`）、暫存檔（`~$*`）、默書，以及高中不設單元（`0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`），並過濾跨課題錯貼段落。
 2. **DBQ 校準測試**：
    - `npm run dbq:eval`（[scripts/dbq-golden-eval.ts](../scripts/dbq-golden-eval.ts)）：於隔離暫存資料庫執行 8 項確定性校準案例。
-   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿圖片存取守門與資料隔離。
+   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts tests/dbq-multimodal-and-web.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿／未核實圖片存取守門、純 SVG 圖表資料轉換、Vision 訊息序列化、美國國會圖書館匯入防 SSRF 檢查與資料隔離。

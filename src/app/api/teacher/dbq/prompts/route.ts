@@ -9,7 +9,12 @@ import {
 } from "@/lib/dbq-types";
 import { requireTeacher } from "@/server/auth/guards";
 import { handleRoute, jsonOk, parseJsonBody } from "@/server/http";
-import { createDbqPrompt, listDbqPromptsForTeacher } from "@/server/repositories/dbq";
+import {
+  bindDbqAssetToPrompt,
+  createDbqPrompt,
+  listDbqPromptsForTeacher,
+} from "@/server/repositories/dbq";
+import { extractAssetIdFromSource } from "@/server/services/dbq-media-helper";
 
 export const runtime = "nodejs";
 
@@ -40,6 +45,12 @@ export async function POST(request: Request) {
       ...body,
       createdBy: actor?.email ?? "teacher",
     });
+    for (const src of body.sources) {
+      const assetId = extractAssetIdFromSource(src);
+      if (assetId) {
+        bindDbqAssetToPrompt(assetId, prompt.id);
+      }
+    }
     return jsonOk({ prompt }, 201);
   });
 }

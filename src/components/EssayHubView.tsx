@@ -122,7 +122,8 @@ export function EssayHubView({
   );
   const [topicFilter, setTopicFilter] = useState<string>("all");
   const [typeFilter, setTypeFilter] = useState<EssayType | "all">("all");
-  const [onlyPersonalAi, setOnlyPersonalAi] = useState(false);
+  const [originFilter, setOriginFilter] = useState<"all" | "curated" | "ai">("all");
+  const [showAiPanel, setShowAiPanel] = useState(false);
 
   const [aiSecondaryTopicId, setAiSecondaryTopicId] = useState<string>("");
   const [aiFocus, setAiFocus] = useState("");
@@ -225,7 +226,7 @@ export function EssayHubView({
     return prompts.filter((item) => (item.stage ?? "senior") === currentStage);
   }, [data, currentStage]);
 
-  const filtered = useMemo(() => {
+  const baseMatched = useMemo(() => {
     return stagePrompts.filter((item) => {
       if (
         effectiveGrade !== "senior" &&
@@ -235,19 +236,26 @@ export function EssayHubView({
       }
       if (topicFilter !== "all" && !item.topicIds.includes(topicFilter)) return false;
       if (typeFilter !== "all" && item.essayType !== typeFilter) return false;
-      if (onlyPersonalAi && !item.isPersonalAi) return false;
       return true;
     });
-  }, [stagePrompts, effectiveGrade, topicFilter, typeFilter, onlyPersonalAi]);
+  }, [stagePrompts, effectiveGrade, topicFilter, typeFilter]);
+
+  const filtered = useMemo(() => {
+    return baseMatched.filter((item) => {
+      if (originFilter === "curated" && item.isPersonalAi) return false;
+      if (originFilter === "ai" && !item.isPersonalAi) return false;
+      return true;
+    });
+  }, [baseMatched, originFilter]);
+
+  const curatedMatchedCount = useMemo(
+    () => baseMatched.filter((p) => !p.isPersonalAi).length,
+    [baseMatched],
+  );
 
   const personalAiCount = useMemo(
-    () =>
-      stagePrompts.filter(
-        (p) =>
-          p.isPersonalAi &&
-          (effectiveGrade === "senior" || getGradeChoiceForTopic(p.topicIds[0]) === effectiveGrade),
-      ).length,
-    [stagePrompts, effectiveGrade],
+    () => baseMatched.filter((p) => Boolean(p.isPersonalAi)).length,
+    [baseMatched],
   );
 
   if (error) return <ErrorNotice error={error} />;
@@ -278,7 +286,7 @@ export function EssayHubView({
     setGradeChoice(nextGrade);
     setTopicFilter("all");
     setAiSecondaryTopicId("");
-    setOnlyPersonalAi(false);
+    setOriginFilter("all");
     setGeneratedEssay(null);
     setAiError(null);
   }
@@ -352,24 +360,28 @@ export function EssayHubView({
         </Notice>
       ) : null}
 
-      <form onSubmit={handleAiGenerateEssay} className="card space-y-3.5">
+      <section className="card space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              📚 平台精選歷史論述題庫（{isS3Bridge || currentStage === "junior" ? "初中論述" : "高中 DSE 論述"} · 共 {stagePrompts.length} 題）
+            </h2>
+            <p className="text-meta">
+              無須等候 AI，直接在下方點選題目「📝 直接作答」或「🧭 分階段練習」。
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="badge badge-accent">
-              {isS3Bridge || currentStage === "junior" ? "初中論述 · 審題 → PEEL 單段" : "高中 DSE 論述 · 四階鷹架"}
-              {" · "}開放 {stagePrompts.length} 題
-            </span>
             <span className="badge badge-success">曾練習：{completedCount} 題</span>
             {!isS3Bridge && currentStage === "senior" ? (
               <span className="badge">完成完整論述：{fullCompletedCount} 題</span>
             ) : null}
+            <Link href="/records?tab=essay" className="btn btn-sm">
+              📄 我的論述記錄與 PDF 匯出
+            </Link>
           </div>
-          <Link href="/records?tab=essay" className="btn btn-sm">
-            📄 我的論述記錄與 PDF 匯出
-          </Link>
         </div>
 
-        {/* 步驟 1：單行條件列 */}
+        {/* 步驟 1：單行篩選條件列 */}
         <div className={`grid gap-3 ${showGradeSelect ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
           {showGradeSelect ? (
             <label className="block space-y-1 text-xs">
@@ -390,7 +402,7 @@ export function EssayHubView({
 
           <label className="block space-y-1 text-xs">
             <span className="font-semibold text-slate-700">
-              {showGradeSelect ? "② 課題" : "① 高中 DSE 課題"}
+              {showGradeSelect ? "② 課題篩選" : "① 高中 DSE 課題篩選"}
             </span>
             <select
               className="input"
@@ -431,14 +443,14 @@ export function EssayHubView({
           <label className="block space-y-1 text-xs">
             <span className="font-semibold text-slate-700">
               {showGradeSelect ? "③ " : "② "}
-              {currentStage === "junior" ? "論述題型" : "DSE 卷二題型"}
+              {currentStage === "junior" ? "論述題型篩選" : "DSE 卷二題型篩選"}
             </span>
             <select
               className="input"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as EssayType | "all")}
             >
-              <option value="all">全部題型（AI 出題自動挑選）</option>
+              <option value="all">全部題型</option>
               {ESSAY_TYPES.map((type) => (
                 <option key={type} value={type}>
                   {ESSAY_TYPE_LABELS[type]}
@@ -448,42 +460,66 @@ export function EssayHubView({
           </label>
         </div>
 
-        {/* 步驟 2：精簡行動列 */}
         <div className="guided-action-bar">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-bold text-slate-900">
-              平台題目：{filtered.length} 題
-            </span>
+            <button
+              type="button"
+              className={`chip ${originFilter === "all" ? "chip--selected" : ""}`}
+              onClick={() => setOriginFilter("all")}
+            >
+              全部題組（{baseMatched.length}）
+            </button>
+            <button
+              type="button"
+              className={`chip ${originFilter === "curated" ? "chip--selected" : ""}`}
+              onClick={() => setOriginFilter("curated")}
+            >
+              🏛️ 平台精選題庫（{curatedMatchedCount}）
+            </button>
             {personalAiCount > 0 ? (
               <button
                 type="button"
-                className={`chip ${onlyPersonalAi ? "chip--selected" : ""}`}
-                onClick={() => setOnlyPersonalAi((prev) => !prev)}
+                className={`chip ${originFilter === "ai" ? "chip--selected" : ""}`}
+                onClick={() => setOriginFilter("ai")}
               >
-                ✨ 只看我的 AI 題目（{personalAiCount}）
+                ✨ 我的 AI 題目（{personalAiCount}）
               </button>
-            ) : null}
-            {!canGenerateAi ? (
-              <span className="text-meta">
-                可直接於下方點題練習，或選定單一課題後按右側 AI 生成新題
-              </span>
             ) : null}
           </div>
           <button
-            type="submit"
-            className="btn btn-primary btn-sm"
-            disabled={!canGenerateAi || aiGenerating}
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setShowAiPanel((prev) => !prev)}
           >
-            {aiGenerating ? "正在生成論述題…" : "✨ 按以上條件 AI 出新題"}
+            {showAiPanel ? "收起 AI 自訂出題面板" : "✨ 找不到合適題目？按此用 AI 自訂出新題"}
           </button>
         </div>
+      </section>
 
-        {canGenerateAi ? (
-          <details className="text-xs">
-            <summary className="cursor-pointer font-semibold text-slate-600">
-              ▸ 進階自訂條件（跨課題配搭／聚焦事件，選填）
-            </summary>
-            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+      {showAiPanel ? (
+        <form onSubmit={handleAiGenerateEssay} className="card card--accent space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                ✨ AI 自訂加開論述新題（選填・按上方所選課題與題型生成）
+              </h3>
+              <p className="text-meta">
+                {canGenerateAi
+                  ? "可附加跨課題配搭或聚焦關鍵事件。"
+                  : "請先於上方「課題篩選」選定單一課題，方可使用 AI 即時出題。"}
+              </p>
+            </div>
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={!canGenerateAi || aiGenerating}
+            >
+              {aiGenerating ? "正在生成論述題…" : "✨ 立即 AI 生成新題"}
+            </button>
+          </div>
+
+          {canGenerateAi ? (
+            <div className="grid gap-3 rounded-lg border border-slate-200 bg-white/80 p-3 text-xs sm:grid-cols-2">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold text-slate-700">跨課題配搭（選填）</span>
                 <select
@@ -502,9 +538,10 @@ export function EssayHubView({
                 </select>
               </label>
               <label className="flex flex-col gap-1">
-                <span className="font-semibold text-slate-700">想聚焦的事件、人物或時期（選填）</span>
-                <input
-                  className="input"
+                <span className="font-semibold text-slate-700">進階自訂焦點（選填：事件、人物或時期）</span>
+                <textarea
+                  rows={2}
+                  className="input min-h-[76px] w-full text-sm leading-relaxed"
                   placeholder={
                     currentStage === "junior"
                       ? "例如：一次大戰成因、冷戰起源、文藝復興"
@@ -515,30 +552,35 @@ export function EssayHubView({
                 />
               </label>
             </div>
-          </details>
-        ) : null}
+          ) : null}
 
-        {aiError ? <ErrorNotice error={aiError} /> : null}
+          {aiError ? <ErrorNotice error={aiError} /> : null}
 
-        {generatedEssay ? (
-          <Notice tone="info">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="font-bold">已為你生成：{generatedEssay.prompt.title}</p>
-                <p className="text-xs mt-0.5">{generatedEssay.prompt.promptText}</p>
-                {generatedEssay.warnings.length > 0 ? (
-                  <p className="text-xs text-amber-800 mt-1">
-                    {generatedEssay.warnings.join("；")}
-                  </p>
-                ) : null}
+          {generatedEssay ? (
+            <Notice tone="info">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="font-bold">已為你生成：{generatedEssay.prompt.title}</p>
+                  <p className="text-xs mt-0.5">{generatedEssay.prompt.promptText}</p>
+                  {generatedEssay.warnings.length > 0 ? (
+                    <p className="text-xs text-amber-800 mt-1">
+                      {generatedEssay.warnings.join("；")}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Link href={`/essay/${generatedEssay.prompt.id}?mode=direct`} className="btn btn-primary btn-sm">
+                    📝 直接作答
+                  </Link>
+                  <Link href={`/essay/${generatedEssay.prompt.id}`} className="btn btn-sm">
+                    🧭 分階段練習
+                  </Link>
+                </div>
               </div>
-              <Link href={`/essay/${generatedEssay.prompt.id}`} className="btn btn-primary btn-sm">
-                立即進入工作坊練習 →
-              </Link>
-            </div>
-          </Notice>
-        ) : null}
-      </form>
+            </Notice>
+          ) : null}
+        </form>
+      ) : null}
 
       {filtered.length === 0 ? (
         <EmptyState
@@ -551,7 +593,7 @@ export function EssayHubView({
               onClick={() => {
                 setTopicFilter("all");
                 setTypeFilter("all");
-                setOnlyPersonalAi(false);
+                setOriginFilter("all");
               }}
             >
               重設篩選條件
@@ -580,7 +622,11 @@ export function EssayHubView({
                             : "主題乙"}
                     </span>
                     <span className="badge">{ESSAY_TYPE_LABELS[prompt.essayType]}</span>
-                    {prompt.isPersonalAi ? <span className="badge">✨ AI 自訂練習</span> : null}
+                    {prompt.isPersonalAi ? (
+                      <span className="badge">✨ AI 自訂練習</span>
+                    ) : (
+                      <span className="badge badge-success">🏛️ 平台精選</span>
+                    )}
                     {prompt.timeSpan ? (
                       <span className="badge">時期：{prompt.timeSpan}</span>
                     ) : null}
@@ -623,19 +669,18 @@ export function EssayHubView({
                     ) : null}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Link
-                      href={`/essay/${prompt.id}`}
+                      href={`/essay/${prompt.id}?mode=direct`}
                       className="btn btn-primary text-sm"
                     >
-                      {prompt.progress.completedStages.some((st) =>
-                        isStageAllowedInMode(st, effectiveMode),
-                      ) ||
-                      prompt.progress.draftStages.some((st) =>
-                        isStageAllowedInMode(st, effectiveMode),
-                      )
-                        ? "繼續練習 →"
-                        : "開始練習 →"}
+                      📝 直接作答 →
+                    </Link>
+                    <Link
+                      href={`/essay/${prompt.id}`}
+                      className="btn text-sm"
+                    >
+                      🧭 分階段引導
                     </Link>
                   </div>
                 </div>

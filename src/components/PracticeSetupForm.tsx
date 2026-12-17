@@ -45,7 +45,7 @@ function readStoredPrefs(): string {
 
 /**
  * 獨立練習設定頁（/practice/new）：供課題脈絡、重溫、學習記錄等深層連結進入。
- * 已同步簡化為「選擇題／填充題 ＋ 主題範圍（預設全選）＋ 難度（選擇題）＋ 題數」，
+ * 已同步簡化為「選擇題／填充題 ＋ 主題範圍（預設不全選，由學生自行點選）＋ 難度（選擇題）＋ 題數」，
  * 不再顯示手動 AI／題庫切換與 5 題自適應快測。
  */
 export function PracticeSetupForm() {
@@ -227,7 +227,7 @@ export function PracticeSetupForm() {
         </div>
         <p className="eyebrow">基礎練習 · {topic.title}</p>
         <h1 className="page-title">選擇題型與範圍</h1>
-        <p className="page-sub">已預設全選可用主題；選好題型後按「開始練習」即可。</p>
+        <p className="page-sub">請先選擇練習範圍及題型，再按「開始練習」（亦可點選「全選」）。</p>
       </header>
 
       <section className="card card--accent flex flex-col gap-4">

@@ -1,8 +1,10 @@
 import { z } from "zod";
 
 import {
+  DBQ_SOURCE_TYPES,
   dbqExamFormatSchema,
   dbqSkillSchema,
+  dbqSourceTableSchema,
   dbqStageSchema,
   dbqSubSkillSchema,
 } from "@/lib/dbq-types";
@@ -12,6 +14,22 @@ import { generateDbqPromptDraft } from "@/server/services/dbq-generator";
 
 export const runtime = "nodejs";
 
+const inlineAssetSchema = z.object({
+  assetId: z.string().trim().min(1),
+  sourceType: z.enum(DBQ_SOURCE_TYPES).default("cartoon"),
+  title: z.string().trim().max(160).optional(),
+  provenance: z.string().trim().max(200).optional(),
+  caption: z.string().trim().max(600).optional(),
+});
+
+const pastedTableSchema = z.object({
+  title: z.string().trim().max(160).optional(),
+  provenance: z.string().trim().max(200).optional(),
+  tableData: dbqSourceTableSchema,
+  chartType: z.enum(["bar", "line", "pie"]).optional(),
+  unit: z.string().trim().max(40).optional(),
+});
+
 const generateRequestSchema = z.object({
   stage: dbqStageSchema,
   topicId: z.string().trim().min(1, "請選擇課題"),
@@ -20,6 +38,11 @@ const generateRequestSchema = z.object({
   examFormat: dbqExamFormatSchema.optional(),
   subSkills: z.array(dbqSubSkillSchema).optional(),
   customFocus: z.string().trim().max(300).optional(),
+  attachedMediaIds: z.array(z.string().trim().min(1)).max(2).optional(),
+  inlineAssets: z.array(inlineAssetSchema).max(2).optional(),
+  pastedTableData: pastedTableSchema.optional(),
+  useWebSources: z.boolean().optional(),
+  preferNonTextFromLibrary: z.boolean().optional(),
   autoPublish: z.boolean().optional(),
 });
 
@@ -36,6 +59,11 @@ export async function POST(request: Request) {
         examFormat: body.examFormat,
         subSkills: body.subSkills,
         customFocus: body.customFocus,
+        attachedMediaIds: body.attachedMediaIds,
+        inlineAssets: body.inlineAssets,
+        pastedTableData: body.pastedTableData,
+        useWebSources: body.useWebSources,
+        preferNonTextFromLibrary: body.preferNonTextFromLibrary,
         actorEmail: teacher?.email ?? "teacher:demo",
         status: body.autoPublish ? "published" : "draft",
       });

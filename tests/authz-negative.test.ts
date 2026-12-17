@@ -305,6 +305,54 @@ const ROUTES: RouteCase[] = [
     load: () => import("@/app/api/teacher/dbq/references/[sampleId]/route"),
     params: { sampleId: "missing-sample" },
   },
+  // DBQ 校本非文字史料庫、圖片上載與國會圖書館公有領域檢索（僅限教師／管理員）
+  {
+    target: "POST /api/teacher/dbq/assets",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/assets/route"),
+  },
+  {
+    target: "GET /api/teacher/dbq/media",
+    method: "GET",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/media/route"),
+  },
+  {
+    target: "POST /api/teacher/dbq/media",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/media/route"),
+    body: { title: "測試", provenance: "" },
+  },
+  {
+    target: "PATCH /api/teacher/dbq/media/[mediaId]",
+    method: "PATCH",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/media/[mediaId]/route"),
+    params: { mediaId: "missing-media" },
+    body: { verifiedForStudents: true },
+  },
+  {
+    target: "DELETE /api/teacher/dbq/media/[mediaId]",
+    method: "DELETE",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/media/[mediaId]/route"),
+    params: { mediaId: "missing-media" },
+  },
+  {
+    target: "GET /api/teacher/dbq/web-images",
+    method: "GET",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/web-images/route"),
+  },
+  {
+    target: "POST /api/teacher/dbq/web-images",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/web-images/route"),
+    body: {},
+  },
   {
     target: "GET /api/teacher/essays/prompts",
     method: "GET",
@@ -663,6 +711,7 @@ const PUBLIC_API_ROUTES = new Set([
   // 負向授權（初中 403／跨學生 404／不洩露 blueprint）見 tests/essay-self-study.test.ts。
   "GET /api/essay/prompts",
   "GET /api/essay/prompts/[promptId]",
+  "GET /api/essay/prompts/[promptId]/stage-mcq",
   "POST /api/essay/generate",
   "POST /api/essay/attempts",
   "GET /api/essay/attempts/[attemptId]",
@@ -670,6 +719,8 @@ const PUBLIC_API_ROUTES = new Set([
   "POST /api/essay/attempts/[attemptId]/feedback",
   "GET /api/essay/records",
   "GET /api/essay/records/export",
+  // 紙筆作答拍照 OCR 轉錄（須登入名冊學生／教職員並計入 AI 用量上限）
+  "POST /api/handwriting/ocr",
   // DBQ 資料回應題工作坊（學生端僅取得已發布題組與已發布題組圖片資產，不暴露教師評改要點；見 tests/dbq-workshop.test.ts 及 tests/dbq-import-and-calibration.test.ts）
   "GET /api/dbq/assets/[assetId]",
   "GET /api/dbq/prompts",

@@ -9,9 +9,19 @@ import {
   type DbqSubmissionRecord,
 } from "../../lib/dbq-types";
 import { getServerConfig, isDemoLlmMode } from "../config";
-import { requestGeminiJsonCompletion, requestJsonCompletion } from "../llm/chat-client";
+import {
+  requestGeminiJsonCompletion,
+  requestJsonCompletion,
+  type ChatMessage,
+} from "../llm/chat-client";
 import { ALL_CURRICULUM_TOPICS } from "../seed/curriculum";
 import { looksLikeGradingInstruction } from "./ai-grading";
+import {
+  extractAssetIdFromSource,
+  formatChartDataForPrompt,
+  formatTableDataForPrompt,
+  loadChatImagesForAssets,
+} from "./dbq-media-helper";
 import { categorizeLlmError, logLlmUsage } from "./llm-usage";
 import { findTutorGrounding } from "./tutor-grounding";
 
@@ -561,20 +571,23 @@ export function applyDbqSubCalibratedGuardrail(input: {
     }
   }
 
-  // 3. 漫畫／態度推論題（>= 3 分）：只有態度結論、沒有線索推論
+  // 3. 漫畫／海報／態度推論題（>= 3 分）：只有態度結論、沒有線索推論
+  const hasVisualSource = prompt.sources.some(
+    (s) => s.sourceType === "cartoon" || s.sourceType === "poster" || s.sourceType === "photo" || s.sourceType === "map",
+  );
   const isAttitudeOrCartoon =
-    /態度|立場|看法|訊息|漫畫/.test(sub.question) ||
+    /態度|立場|看法|訊息|漫畫|海報|宣傳畫/.test(sub.question) ||
     (prompt.subSkills ?? []).includes("cartoon-reading") ||
-    prompt.sources.some((s) => s.sourceType === "cartoon");
+    prompt.sources.some((s) => s.sourceType === "cartoon" || s.sourceType === "poster");
   if (isAttitudeOrCartoon && sub.marks >= 3) {
     const shortOpinionOnly = trimmed.length < 18 && !hasSourceCue;
     if (shortOpinionOnly || Boolean(llmFlags?.missingVisualClue)) {
       const cap = Math.min(sub.marks, 1);
       if (score > cap) {
         score = cap;
-        capReasons.push("只交代立場而欠缺資料／漫畫具體線索支持，僅可獲立場基礎分（上限 1 分）。");
+        capReasons.push("只交代立場而欠缺資料／圖像具體線索支持，僅可獲立場基礎分（上限 1 分）。");
       }
-      strategyTipKey = strategyTipKey ?? (prompt.sources.some((s) => s.sourceType === "cartoon") ? "cartoon-no-visual-clue" : "missing-source-clue");
+      strategyTipKey = strategyTipKey ?? (hasVisualSource ? "cartoon-no-visual-clue" : "missing-source-clue");
     }
   }
 
@@ -593,7 +606,11 @@ export function applyDbqSubCalibratedGuardrail(input: {
     if (!hasSourceCue) strategyTipKey = "missing-source-clue";
     else if (requiresKnowledge && !hasKnowledgeCue) strategyTipKey = "missing-personal-knowledge";
     else if (prompt.skillType === "compare-sources") strategyTipKey = "comparison-no-criterion";
-    else if (prompt.sources.some((s) => s.sourceType === "table" || s.sourceType === "chart")) {
+    else if (
+      prompt.sources.some(
+        (s) => s.sourceType === "table" || s.sourceType === "chart" || Boolean(s.chartData),
+      )
+    ) {
       strategyTipKey = "data-no-figure";
     }
   }
@@ -934,12 +951,10 @@ export async function evaluateDbqSubmission(input: {
 
   const sourcesText = input.prompt.sources
     .map((s) => {
-      const tablePreview = s.tableData
-        ? `\n[表格欄目] ${s.tableData.headers.join("｜")}\n` +
-          s.tableData.rows.map((r) => r.join("｜")).join("\n")
-        : "";
+      const tablePreview = s.tableData ? `\n${formatTableDataForPrompt(s.tableData)}` : "";
+      const chartPreview = s.chartData ? `\n${formatChartDataForPrompt(s.chartData)}` : "";
       const imgNote = s.imageAlt ? `\n[圖像描述] ${s.imageAlt}` : "";
-      return `【${s.label}：${s.title}】（${s.provenance}）\n${s.content}${tablePreview}${imgNote}`;
+      return `【${s.label}：${s.title}】（${s.provenance}）\n${s.content}${tablePreview}${chartPreview}${imgNote}`;
     })
     .join("\n\n");
 
@@ -987,14 +1002,43 @@ export async function evaluateDbqSubmission(input: {
 
   const startedAt = Date.now();
   try {
-    const messages = [
-      { role: "system" as const, content: systemPrompt },
-      { role: "user" as const, content: userPrompt },
-    ];
-    const result =
-      config.llm.provider === "gemini"
+    const canAttachVision = config.llm.provider !== "deepseek";
+    const assetEntries = canAttachVision
+      ? input.prompt.sources
+          .map((s) => {
+            const assetId = extractAssetIdFromSource(s);
+            return assetId ? { label: `${s.label}：${s.title}`, assetId } : null;
+          })
+          .filter((item): item is { label: string; assetId: string } => item !== null)
+      : [];
+    const visionImages =
+      assetEntries.length > 0 ? await loadChatImagesForAssets(assetEntries) : [];
+
+    const callFeedbackLlm = async (withImages: boolean) => {
+      const messages: ChatMessage[] = [
+        { role: "system", content: systemPrompt },
+        {
+          role: "user",
+          content: userPrompt,
+          ...(withImages && visionImages.length > 0 ? { images: visionImages } : {}),
+        },
+      ];
+      return config.llm.provider === "gemini"
         ? await requestGeminiJsonCompletion(llmOptions, messages)
         : await requestJsonCompletion(llmOptions, messages, "dbq-feedback");
+    };
+
+    let result;
+    try {
+      result = await callFeedbackLlm(true);
+    } catch (visionErr) {
+      if (visionImages.length > 0) {
+        console.warn("[dbq-feedback] Vision grading failed, retrying text-only:", visionErr);
+        result = await callFeedbackLlm(false);
+      } else {
+        throw visionErr;
+      }
+    }
 
     const normalized = normalizeLlmDbqPayload(result.data, input.prompt, input.answers);
     const parsed = dbqFeedbackSchema.safeParse(normalized);

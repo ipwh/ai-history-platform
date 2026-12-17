@@ -26,6 +26,8 @@ const studentGenerateDbqSchema = z.object({
   examFormat: dbqExamFormatSchema.optional(),
   subSkills: z.array(dbqSubSkillSchema).optional(),
   customFocus: z.string().trim().max(200).optional(),
+  useWebSources: z.boolean().optional(),
+  preferNonTextFromLibrary: z.boolean().optional(),
   learnerId: z.string().trim().optional(),
 });
 
@@ -71,6 +73,8 @@ export async function POST(request: Request) {
       examFormat: body.examFormat,
       subSkills: body.subSkills,
       customFocus: body.customFocus,
+      useWebSources: body.useWebSources,
+      preferNonTextFromLibrary: body.preferNonTextFromLibrary,
       actorEmail: `student:${learnerId}`,
       status: "published",
       enforceDistributableMaterialsOnly: true,

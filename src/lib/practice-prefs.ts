@@ -167,7 +167,8 @@ export function describeStartFailure(
 
 /**
  * 整理課題的可選子主題，依系統策略決定預設出題來源（已接上 AI 時預設全 AI，
- * 若全課題都未開放 AI 教材但有已發布題庫則自動回退為 bank），並預設全選所有可用主題。
+ * 若全課題都未開放 AI 教材但有已發布題庫則自動回退為 bank）。
+ * 練習範圍預設不預先全選，由學生自行點選或按「全選」。
  */
 export function resolveTopicThemesAndSource(
   topic: TopicOverview,
@@ -189,9 +190,7 @@ export function resolveTopicThemesAndSource(
       ? "bank"
       : preferredSource;
 
-  const defaultSelectedIds = themes
-    .filter((theme) => isSectionPractisable(theme, effectiveSource))
-    .map((theme) => theme.id);
+  const defaultSelectedIds: string[] = [];
 
   return { themes, effectiveSource, defaultSelectedIds };
 }

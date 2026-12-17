@@ -968,7 +968,8 @@ input[type="password"],
 input[type="url"],
 input[type="tel"],
 textarea,
-select {
+select,
+.input {
   width: 100%;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
@@ -991,7 +992,8 @@ input[type="password"]:hover,
 input[type="url"]:hover,
 input[type="tel"]:hover,
 textarea:hover,
-select:hover {
+select:hover,
+.input:hover {
   border-color: var(--accent);
 }
 
@@ -1005,7 +1007,8 @@ input[type="password"]:focus-visible,
 input[type="url"]:focus-visible,
 input[type="tel"]:focus-visible,
 textarea:focus-visible,
-select:focus-visible {
+select:focus-visible,
+.input:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
   border-color: var(--accent);

@@ -1828,6 +1828,33 @@ export const MIGRATIONS: Migration[] = [
       `ALTER TABLE essay_prompts ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'`,
     ],
   },
+  {
+    id: "0040-dbq-media-library",
+    statements: [
+      // 校本非文字史料庫（教師上載或匯入自公有領域館藏之圖片、漫畫、海報、地圖、數據表／圖表）
+      `CREATE TABLE IF NOT EXISTS dbq_media_library (
+        id TEXT PRIMARY KEY,
+        stage TEXT NOT NULL DEFAULT 'senior' CHECK (stage IN ('junior', 'senior')),
+        topic_id TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        provenance TEXT NOT NULL,
+        year_label TEXT NOT NULL DEFAULT '',
+        visual_summary TEXT NOT NULL DEFAULT '',
+        asset_id TEXT,
+        table_data_json TEXT,
+        chart_data_json TEXT,
+        source_url TEXT,
+        origin_type TEXT NOT NULL DEFAULT 'school-upload' CHECK (origin_type IN ('school-upload', 'loc-public-domain', 'docx-import')),
+        verified_for_students INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT NOT NULL DEFAULT 'teacher',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_dbq_media_stage_topic_verified
+         ON dbq_media_library(stage, topic_id, verified_for_students, created_at DESC)`,
+    ],
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

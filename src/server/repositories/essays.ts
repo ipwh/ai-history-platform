@@ -18,6 +18,7 @@ import {
   essayQuestionFormatSchema,
   essayReferenceSampleSchema,
   essaySampleDiagnosisSchema,
+  essayStageMcqPackSchema,
   essayStudentHintsSchema,
   essaySubmissionSchema,
   gradingCalibrationSampleSchema,
@@ -37,6 +38,7 @@ import {
   type EssayReferenceSample,
   type EssaySampleDiagnosis,
   type EssayStage,
+  type EssayStageMcqPack,
   type EssayStudentHints,
   type EssaySubmission,
   type EssayThemeScope,
@@ -235,6 +237,7 @@ interface EssayPromptMetadata {
   questionFormat?: EssayQuestionFormat;
   maxMarks?: number;
   sampleDiagnosis?: EssaySampleDiagnosis;
+  stageMcq?: EssayStageMcqPack;
 }
 
 interface PromptRow {
@@ -1269,4 +1272,32 @@ export function listCalibrationSamples(filter?: {
     .prepare(`SELECT * FROM grading_calibration_samples ${where} ORDER BY created_at DESC`)
     .all(...params) as unknown as CalibrationRow[];
   return rows.map(mapCalibrationRow);
+}
+
+export function getCachedEssayStageMcq(promptId: string): EssayStageMcqPack | null {
+  const row = getDb()
+    .prepare("SELECT metadata_json FROM essay_prompts WHERE id = ?")
+    .get(promptId) as unknown as { metadata_json?: string } | undefined;
+  if (!row?.metadata_json) return null;
+  const meta = parseJson<EssayPromptMetadata>(row.metadata_json, {});
+  if (!meta.stageMcq) return null;
+  const parsed = essayStageMcqPackSchema.safeParse(meta.stageMcq);
+  return parsed.success ? parsed.data : null;
+}
+
+export function saveEssayStageMcqCache(promptId: string, pack: EssayStageMcqPack): void {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT metadata_json FROM essay_prompts WHERE id = ?")
+    .get(promptId) as unknown as { metadata_json?: string } | undefined;
+  if (!row) return;
+  const meta = parseJson<EssayPromptMetadata>(row.metadata_json ?? "{}", {});
+  const nextMeta: EssayPromptMetadata = {
+    ...meta,
+    stageMcq: pack,
+  };
+  db.prepare("UPDATE essay_prompts SET metadata_json = ? WHERE id = ?").run(
+    JSON.stringify(nextMeta),
+    promptId,
+  );
 }

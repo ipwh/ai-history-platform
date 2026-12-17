@@ -99,26 +99,96 @@ export const DBQ_PROMPT_STATUSES = ["draft", "published", "disabled"] as const;
 export type DbqPromptStatus = (typeof DBQ_PROMPT_STATUSES)[number];
 export const dbqPromptStatusSchema = z.enum(DBQ_PROMPT_STATUSES);
 
+export const DBQ_SOURCE_TYPES = [
+  "text",
+  "cartoon",
+  "poster",
+  "table",
+  "speech",
+  "map",
+  "photo",
+  "chart",
+  "dialogue",
+] as const;
+export type DbqSourceType = (typeof DBQ_SOURCE_TYPES)[number];
+
+export const DBQ_SOURCE_TYPE_LABELS: Record<DbqSourceType, string> = {
+  text: "文字節錄",
+  cartoon: "政治漫畫",
+  poster: "歷史海報／宣傳畫",
+  table: "統計數據表",
+  speech: "演說／文告",
+  map: "歷史地圖",
+  photo: "歷史照片",
+  chart: "統計圖表",
+  dialogue: "人物對話／書信",
+};
+
 export const dbqSourceTableSchema = z.object({
   headers: z.array(z.string()).min(1),
   rows: z.array(z.array(z.string())).min(1),
 });
 export type DbqSourceTable = z.infer<typeof dbqSourceTableSchema>;
 
+export const dbqChartSeriesSchema = z.object({
+  name: z.string().min(1),
+  values: z.array(z.number().finite()).min(1),
+});
+export type DbqChartSeries = z.infer<typeof dbqChartSeriesSchema>;
+
+export const dbqSourceChartSchema = z.object({
+  chartType: z.enum(["bar", "line", "pie"]),
+  title: z.string().optional(),
+  unit: z.string().optional(),
+  categories: z.array(z.string().min(1)).min(1),
+  series: z.array(dbqChartSeriesSchema).min(1),
+});
+export type DbqSourceChart = z.infer<typeof dbqSourceChartSchema>;
+
 export const dbqSourceSchema = z.object({
   label: z.string().min(1),
   title: z.string().min(1),
   provenance: z.string().min(1),
   content: z.string().min(1),
-  sourceType: z
-    .enum(["text", "cartoon", "table", "speech", "map", "photo", "chart", "dialogue"])
-    .default("text"),
+  sourceType: z.enum(DBQ_SOURCE_TYPES).default("text"),
   imageCaption: z.string().optional(),
   imageUrl: z.string().optional(),
   imageAlt: z.string().optional(),
+  assetId: z.string().optional(),
+  sourceUrl: z.string().optional(),
   tableData: dbqSourceTableSchema.optional(),
+  chartData: dbqSourceChartSchema.optional(),
 });
 export type DbqSource = z.infer<typeof dbqSourceSchema>;
+
+export const dbqMediaOriginSchema = z.enum([
+  "school-upload",
+  "loc-public-domain",
+  "docx-import",
+]);
+export type DbqMediaOrigin = z.infer<typeof dbqMediaOriginSchema>;
+
+export const dbqMediaItemSchema = z.object({
+  id: z.string(),
+  stage: dbqStageSchema,
+  topicId: z.string(),
+  sourceType: z.enum(DBQ_SOURCE_TYPES),
+  title: z.string(),
+  provenance: z.string(),
+  yearLabel: z.string().default(""),
+  visualSummary: z.string().default(""),
+  assetId: z.string().nullable().default(null),
+  imageUrl: z.string().nullable().default(null),
+  tableData: dbqSourceTableSchema.nullable().default(null),
+  chartData: dbqSourceChartSchema.nullable().default(null),
+  sourceUrl: z.string().nullable().default(null),
+  originType: dbqMediaOriginSchema.default("school-upload"),
+  verifiedForStudents: z.boolean().default(false),
+  createdBy: z.string().default("teacher"),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type DbqMediaItem = z.infer<typeof dbqMediaItemSchema>;
 
 /** 學生可用之微鷹架引導（只含思考追問、二選一提示與句式骨架，絕不含答案） */
 export const dbqScaffoldPromptSchema = z.object({
@@ -287,4 +357,27 @@ export interface DbqPromptListItem extends DbqPromptPublic {
   latestScore: number | null;
   versionCount: number;
   statusLabel: string;
+}
+
+/**
+ * 將 DBQ 史料出處／背景簡介濃縮為精簡標示（例如「取材自……」「改寫自……」），
+ * 去除冗長版權括號與重複前綴，保持版面清晰。
+ */
+export function formatConciseProvenance(raw: string, maxChars = 26): string {
+  let text = raw.replace(/\s+/g, " ").trim();
+  if (!text) return "取材自校本史料";
+
+  text = text
+    .replace(/^校本整理自\s*/i, "取材自")
+    .replace(/^校本改編自\s*/i, "改寫自")
+    .replace(/^整理自\s*/i, "取材自")
+    .replace(/（(?:Library of Congress|No known restrictions|請教師核對)[^）]*）/gi, "")
+    .trim();
+
+  if (/^Library of Congress$/i.test(text)) {
+    text = "取材自美國國會圖書館";
+  }
+
+  if (text.length <= maxChars) return text;
+  return `${text.slice(0, maxChars - 1).trimEnd()}…`;
 }

@@ -16,6 +16,40 @@
 
 ---
 
+## [未發布] — 2026-12-17（四十二）：事件脈絡卡擴充、進階題庫主體化、論述直接作答、手寫 OCR 轉錄與分階段 MCQ 引導
+
+### 新增
+
+- **擴充課題知識梳理「歷史事件脈絡卡」**：[study-guides.ts](src/server/seed/study-guides.ts) 新增 19 張脈絡卡（38 → 57 張），全面覆蓋全 17 個初中及高中課題（每個課題均具備 3–4 張含因果、轉折、意義及範例問答之結構化脈絡卡）。
+- **歷史論述「直接作答」模式**：[EssayHubView.tsx](src/components/EssayHubView.tsx) 與 [EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 新增「📝 直接作答」入口與模式切換列，讓學生無須經審題與大綱即可直接撰寫完整論述或單段 PEEL，並可隨時無縫切回分階段引導。
+- **紙筆作答拍照／上載照片手寫 OCR 轉錄**：
+  - 新增 [handwriting-ocr.ts](src/server/services/handwriting-ocr.ts)、`POST /api/handwriting/ocr` 及前端元件 [HandwritingPhotoUploader.tsx](src/components/HandwritingPhotoUploader.tsx)，支援最多 3 頁手寫作答相片瀏覽器壓縮上載、Vision 多模態模型（Gemini／OpenAI 相容）或 Google Cloud Vision 後備轉錄繁體中文，相片不寫入永久儲存空間並提示學生先核對文字再提交批改（同時支援論述與 DBQ 工作坊）。
+- **分階段審題／大綱 AI 預先分析選擇題（MCQ）引導**：
+  - 新增 [essay-stage-mcq.ts](src/server/services/essay-stage-mcq.ts)、`GET /api/essay/prompts/[promptId]/stage-mcq` 及 [essays.ts](src/server/repositories/essays.ts) `metadata_json.stageMcq` 快取，在審題拆解（6 欄／初中 3 欄）及大綱建構階段為每個子問題提供 AI 預先分析的立場／準則／切入角度選項與考場陷阱提示，降低使用門檻。
+
+### 變更
+
+- **重整 `/advanced`（DBQ 與論述）視覺層級**：[DbqHubView.tsx](src/components/DbqHubView.tsx) 與 [EssayHubView.tsx](src/components/EssayHubView.tsx) 將「📚 平台精選題庫」篩選與「全部／🏛️ 平台精選題庫／✨ 我的 AI 題目」切換移至主視覺焦點，並把 AI 自訂出題收進可摺疊輔助卡片，避免用家誤以為必須用 AI 出題。
+- **練前設定與題幹簡介細節優化**：[practice-prefs.ts](src/lib/practice-prefs.ts) 改為預設不全選練習範圍；[dbq-types.ts](src/lib/dbq-types.ts) 新增 `formatConciseProvenance` 濃縮 DBQ 史料出處介紹；放大 DBQ／論述「進階自訂焦點（選填）」輸入方格。
+
+---
+
+## [未發布] — 2026-12-17（四十一）：DBQ 多模態視覺出題／批改、純 SVG 統計圖表、校本非文字史料庫與權威官網檢索
+
+### 新增
+
+- **多模態視覺 LLM 與非文字史料支援**：
+  - [chat-client.ts](src/server/llm/chat-client.ts) 擴充 `ChatImageAttachment`（支援 Gemini `inlineData` 與 OpenAI 相容 `image_url`，純文字請求與 DeepSeek 保持字串相容）。
+  - [dbq-types.ts](src/lib/dbq-types.ts) 新增 `poster` 史料類型、`chartData`（柱狀圖／折線圖／圓餅圖）、`sourceUrl`、`assetId` 與 `DbqMediaItem`；新增 [dbq-table-parser.ts](src/lib/dbq-table-parser.ts) 支援貼上 CSV／TSV／Markdown 表格並轉為圖表資料。
+  - 新增純 SVG 繪圖元件 [DbqSourceChart.tsx](src/components/DbqSourceChart.tsx)，於 [DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx) 渲染柱狀圖、折線圖與圓餅圖，並顯示史料類型標籤與 HTTPS 外部來源連結。
+- **資料庫 Migration `0040-dbq-media-library` 與專用管理 API**：
+  - 新增 `dbq_media_library` 資料表與 CRUD API：`POST /api/teacher/dbq/assets`（圖片上載與魔術位元驗證）、`GET/POST /api/teacher/dbq/media`、`PATCH/DELETE /api/teacher/dbq/media/[mediaId]`，並更新 `GET /api/dbq/assets/[assetId]` 容許學生存取已核實之校本非文字史料。
+- **權威官網參考與美國國會圖書館（`loc.gov`）公有領域檢索**：
+  - 新增 [dbq-web-sources.ts](src/server/services/dbq-web-sources.ts) 及 `GET/POST /api/teacher/dbq/web-images`，支援教師檢索並經防 SSRF 檢查下載匯入 `loc.gov` 公開館藏漫畫、海報、照片與地圖（預設待核實）；教師與學生出題亦複用白名單官網文字參考。
+  - 升級 [dbq-generator.ts](src/server/services/dbq-generator.ts)、[dbq-feedback.ts](src/server/services/dbq-feedback.ts)、[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 與 [DbqHubView.tsx](src/components/DbqHubView.tsx)，開放微技能多選、即場上載看圖出題、貼上 CSV 數據出題及 Vision 看圖批改。
+
+---
+
 ## [未發布] — 2026-12-16（四十）：S1–S6 資料題（DBQ）與論述題全面升級及出版社資源雙軌伺服器端隔離
 
 ### 變更

@@ -22,10 +22,14 @@ import {
   type EssayParagraphKind,
   type EssayPromptPublic,
   type EssayStage,
+  type EssayStageMcqFieldKey,
+  type EssayStageMcqOption,
+  type EssayStageMcqPack,
   type EssaySubmission,
 } from "@/lib/essay-types";
 import { ALL_CURRICULUM_TOPICS } from "@/server/seed/curriculum";
 import { EssayRubricPanel } from "@/components/EssayRubricPanel";
+import { HandwritingPhotoUploader } from "@/components/HandwritingPhotoUploader";
 import { ErrorNotice, Loading, Notice } from "@/components/ui";
 
 const ALL_TOPIC_MAP = new Map(ALL_CURRICULUM_TOPICS.map((t) => [t.id, t.title]));
@@ -100,6 +104,7 @@ export function EssayWorkbenchView({
   const [prompt, setPrompt] = useState<EssayPromptPublic | null>(null);
   const [attemptsByStage, setAttemptsByStage] = useState<Partial<Record<EssayStage, EssayAttempt>>>({});
   const [activeStage, setActiveStage] = useState<EssayStage>("unpack");
+  const [answerMode, setAnswerMode] = useState<"direct" | "staged">("staged");
   const [draft, setDraft] = useState<EssayDraft>(() => defaultDraftForStage("unpack"));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -112,6 +117,16 @@ export function EssayWorkbenchView({
   const [showDiagnosisAnswer, setShowDiagnosisAnswer] = useState(false);
   const [hintsOpen, setHintsOpen] = useState(false);
   const [selectedSubmissionIdx, setSelectedSubmissionIdx] = useState(0);
+
+  // 分階段 AI 審題／大綱選擇題（MCQ）鷹架
+  const [mcqPack, setMcqPack] = useState<EssayStageMcqPack | null>(null);
+  const [mcqLoading, setMcqLoading] = useState(false);
+  const [mcqOpen, setMcqOpen] = useState(false);
+  const [mcqError, setMcqError] = useState<string | null>(null);
+  const [selectedMcqIds, setSelectedMcqIds] = useState<Partial<Record<EssayStageMcqFieldKey, string[]>>>({});
+  const [mcqExplanations, setMcqExplanations] = useState<
+    Partial<Record<EssayStageMcqFieldKey, { kind: EssayStageMcqOption["kind"]; explanation: string }>>
+  >({});
 
   // 階段四 45 分鐘計時器（可自選啟用）
   const [timedMode, setTimedMode] = useState(false);
@@ -137,8 +152,20 @@ export function EssayWorkbenchView({
       setAttemptsByStage(map);
 
       // 預設打開最近編輯且在目前模式容許的階段（初中自學只開 unpack / paragraph）
+      const urlMode =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("mode")
+          : null;
+      const directTargetStage: EssayStage =
+        essayMode === "s3-bridge" ? "paragraph" : "full";
       const latest = payload.attempts.find((att) => isStageAllowedInMode(att.stage, essayMode));
-      const initialStage: EssayStage = latest?.stage ?? "unpack";
+      const shouldStartDirect =
+        urlMode === "direct" ||
+        (latest?.stage === directTargetStage && !map.unpack && !map.outline);
+      const initialStage: EssayStage = shouldStartDirect
+        ? directTargetStage
+        : latest?.stage ?? "unpack";
+      setAnswerMode(shouldStartDirect ? "direct" : "staged");
       setActiveStage(initialStage);
       const initialAttempt = map[initialStage];
       setDraft(
@@ -173,8 +200,21 @@ export function EssayWorkbenchView({
         }
         setAttemptsByStage(map);
 
+        // 預設打開最近編輯且在目前模式容許的階段（初中自學只開 unpack / paragraph）
+        const urlMode =
+          typeof window !== "undefined"
+            ? new URLSearchParams(window.location.search).get("mode")
+            : null;
+        const directTargetStage: EssayStage =
+          essayMode === "s3-bridge" ? "paragraph" : "full";
         const latest = payload.attempts.find((att) => isStageAllowedInMode(att.stage, essayMode));
-        const initialStage: EssayStage = latest?.stage ?? "unpack";
+        const shouldStartDirect =
+          urlMode === "direct" ||
+          (latest?.stage === directTargetStage && !map.unpack && !map.outline);
+        const initialStage: EssayStage = shouldStartDirect
+          ? directTargetStage
+          : latest?.stage ?? "unpack";
+        setAnswerMode(shouldStartDirect ? "direct" : "staged");
         setActiveStage(initialStage);
         const initialAttempt = map[initialStage];
         setDraft(
@@ -339,6 +379,131 @@ export function EssayWorkbenchView({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const toggleMcqScaffold = async () => {
+    if (mcqOpen) {
+      setMcqOpen(false);
+      return;
+    }
+    setMcqOpen(true);
+    if (mcqPack || mcqLoading) return;
+    setMcqLoading(true);
+    setMcqError(null);
+    try {
+      const learnerId = getLearnerId();
+      const res = await api.get<{ mcqPack: EssayStageMcqPack }>(
+        `/api/essay/prompts/${encodeURIComponent(promptId)}/stage-mcq?learnerId=${encodeURIComponent(learnerId)}`,
+      );
+      setMcqPack(res.mcqPack);
+    } catch (caught) {
+      setMcqError(caught instanceof Error ? caught.message : "未能載入審題 MCQ 引導");
+    } finally {
+      setMcqLoading(false);
+    }
+  };
+
+  const handleSelectMcqOption = (
+    fieldKey: EssayStageMcqFieldKey,
+    multiSelect: boolean,
+    option: EssayStageMcqOption,
+  ) => {
+    setMcqExplanations((prev) => ({
+      ...prev,
+      [fieldKey]: { kind: option.kind, explanation: option.explanation },
+    }));
+
+    if (option.kind === "pitfall") {
+      setSelectedMcqIds((prev) => ({ ...prev, [fieldKey]: [option.id] }));
+      return;
+    }
+
+    const currentIds = selectedMcqIds[fieldKey] ?? [];
+    const nextIds = multiSelect
+      ? currentIds.includes(option.id)
+        ? currentIds.filter((id) => id !== option.id)
+        : [...currentIds.filter((id) => !id.includes("trap")), option.id]
+      : [option.id];
+    setSelectedMcqIds((prev) => ({ ...prev, [fieldKey]: nextIds }));
+
+    if (!option.insertText) return;
+    if (fieldKey === "outlineAngles") {
+      if (multiSelect && currentIds.includes(option.id)) return;
+      const currentPoints = [...(draft.outlinePoints ?? DEFAULT_OUTLINE_POINTS)];
+      const emptyIdx = currentPoints.findIndex((p) => !p.claim.trim());
+      if (emptyIdx >= 0) {
+        currentPoints[emptyIdx] = { ...currentPoints[emptyIdx], claim: option.insertText };
+      } else if (currentPoints.length < 6) {
+        currentPoints.push({
+          side: option.id.includes("other") || option.id.includes("ext") ? "con" : "pro",
+          claim: option.insertText,
+          evidence: "",
+          comparisonNote: "",
+        });
+      }
+      updateDraft({ outlinePoints: currentPoints });
+      return;
+    }
+
+    if (fieldKey === "otherFactorsPlanned") {
+      const existingText = (draft.otherFactorsPlanned ?? "").trim();
+      if (!existingText) {
+        updateDraft({ otherFactorsPlanned: option.insertText });
+      } else if (!existingText.includes(option.insertText)) {
+        updateDraft({ otherFactorsPlanned: `${existingText}\n${option.insertText}` });
+      }
+      return;
+    }
+
+    updateDraft({ [fieldKey]: option.insertText } as Partial<EssayDraft>);
+  };
+
+  const renderMcqHelper = (fieldKey: EssayStageMcqFieldKey) => {
+    if (!mcqOpen || !mcqPack) return null;
+    const item = mcqPack.items.find((entry) => entry.fieldKey === fieldKey);
+    if (!item) return null;
+    const pickedIds = selectedMcqIds[fieldKey] ?? [];
+    const activeNote = mcqExplanations[fieldKey];
+
+    return (
+      <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 p-2.5 text-xs space-y-2">
+        <p className="font-semibold text-indigo-950">🎯 {item.question}</p>
+        <div className="flex flex-wrap gap-1.5">
+          {item.options.map((opt) => {
+            const selected = pickedIds.includes(opt.id);
+            const isPitfallPicked = selected && opt.kind === "pitfall";
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                className={`rounded-lg border px-2.5 py-1.5 text-left transition cursor-pointer ${
+                  isPitfallPicked
+                    ? "border-amber-400 bg-amber-100 text-amber-950"
+                    : selected
+                      ? "border-blue-600 bg-blue-600 text-white"
+                      : "border-indigo-200 bg-white text-slate-800 hover:bg-indigo-100/70"
+                }`}
+                onClick={() => handleSelectMcqOption(fieldKey, item.multiSelect, opt)}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        {activeNote ? (
+          <p
+            className={`rounded px-2.5 py-1.5 ${
+              activeNote.kind === "pitfall"
+                ? "bg-amber-100/80 text-amber-950"
+                : "bg-emerald-100/80 text-emerald-950"
+            }`}
+          >
+            {activeNote.kind === "pitfall" ? "⚠️ " : "✓ "}
+            {activeNote.explanation}
+          </p>
+        ) : null}
+      </div>
+    );
   };
 
   const liveCharCount = useMemo(() => {
@@ -541,58 +706,92 @@ export function EssayWorkbenchView({
         </Notice>
       ) : null}
 
-      {/* 階段切換列：初中模式僅顯示審題與 PEEL 兩步，避免看到鎖定灰卡 */}
+      {/* 作答模式切換：直接作答 vs 分階段引導 */}
       {(() => {
         const visibleStages: readonly EssayStage[] = essayMode === "s3-bridge" ? ESSAY_BRIDGE_STAGES : ESSAY_STAGES;
+        const directTargetStage: EssayStage = essayMode === "s3-bridge" ? "paragraph" : "full";
+        const switchToMode = (nextMode: "direct" | "staged") => {
+          setAnswerMode(nextMode);
+          if (nextMode === "direct") {
+            handleStageSwitch(directTargetStage);
+          } else if (activeStage === directTargetStage && !attemptsByStage[directTargetStage]) {
+            handleStageSwitch("unpack");
+          }
+        };
+
         return (
-          <div className="space-y-2">
-            {essayMode !== "s3-bridge" ? (
-              <p className="text-meta">
-                可按 1→4 步逐步建構框架，亦可隨時直接點選「完整論述」一次作答。
-              </p>
+          <div className="space-y-3">
+            <div className="card flex flex-wrap items-center justify-between gap-3 py-3">
+              <div className="space-y-0.5">
+                <p className="text-sm font-bold text-slate-900">選擇作答方式</p>
+                <p className="text-meta">
+                  {answerMode === "direct"
+                    ? "目前為「直接作答」模式，可立即撰寫論述全文並提交 AI 診斷。"
+                    : "目前為「分階段引導」模式，可依步驟建構框架或隨時切換為直接作答。"}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className={`chip ${answerMode === "direct" ? "chip--selected" : ""}`}
+                  onClick={() => switchToMode("direct")}
+                >
+                  📝 直接作答（跳過前導步驟）
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${answerMode === "staged" ? "chip--selected" : ""}`}
+                  onClick={() => switchToMode("staged")}
+                >
+                  🧭 分階段引導（{visibleStages.length === 2 ? "審題 → PEEL 單段" : "審題 → 大綱 → 段落 → 全文"}）
+                </button>
+              </div>
+            </div>
+
+            {answerMode === "staged" ? (
+              <nav
+                className={`grid gap-2 ${visibleStages.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-4"}`}
+                aria-label="選擇論述自學階段"
+              >
+                {visibleStages.map((stage, idx) => {
+                  const att = attemptsByStage[stage];
+                  const done = att?.status === "submitted" || att?.status === "revised";
+                  const active = activeStage === stage;
+                  const label =
+                    essayMode === "s3-bridge"
+                      ? stage === "unpack"
+                        ? "1. 審題思考"
+                        : "2. 撰寫單段 (PEEL)"
+                      : `${idx + 1}. ${ESSAY_STAGE_SHORT_LABELS[stage]}`;
+                  return (
+                    <button
+                      key={stage}
+                      type="button"
+                      onClick={() => handleStageSwitch(stage)}
+                      className={`card text-left transition cursor-pointer ${
+                        active ? "ring-2 ring-blue-600" : ""
+                      }`}
+                      style={{
+                        padding: "0.75rem",
+                        borderColor: active ? "var(--accent)" : "var(--border)",
+                      }}
+                    >
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold">{label}</span>
+                        {done ? (
+                          <span className="badge badge-success">
+                            {att?.status === "revised" ? "已修訂" : "已完成"}
+                          </span>
+                        ) : att && att.wordCount > 0 ? (
+                          <span className="badge badge-warning">草稿中</span>
+                        ) : null}
+                      </div>
+                      <p className="text-xs text-gray-600 mt-1">{ESSAY_STAGE_LABELS[stage]}</p>
+                    </button>
+                  );
+                })}
+              </nav>
             ) : null}
-            <nav
-              className={`grid gap-2 ${visibleStages.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-4"}`}
-              aria-label="選擇論述自學階段"
-            >
-              {visibleStages.map((stage, idx) => {
-                const att = attemptsByStage[stage];
-                const done = att?.status === "submitted" || att?.status === "revised";
-                const active = activeStage === stage;
-                const label =
-                  essayMode === "s3-bridge"
-                    ? stage === "unpack"
-                      ? "1. 審題思考"
-                      : "2. 撰寫單段 (PEEL)"
-                    : `${idx + 1}. ${ESSAY_STAGE_SHORT_LABELS[stage]}`;
-                return (
-                  <button
-                    key={stage}
-                    type="button"
-                    onClick={() => handleStageSwitch(stage)}
-                    className={`card text-left transition cursor-pointer ${
-                      active ? "ring-2 ring-blue-600" : ""
-                    }`}
-                    style={{
-                      padding: "0.75rem",
-                      borderColor: active ? "var(--accent)" : "var(--border)",
-                    }}
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold">{label}</span>
-                      {done ? (
-                        <span className="badge badge-success">
-                          {att?.status === "revised" ? "已修訂" : "已完成"}
-                        </span>
-                      ) : att && att.wordCount > 0 ? (
-                        <span className="badge badge-warning">草稿中</span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-gray-600 mt-1">{ESSAY_STAGE_LABELS[stage]}</p>
-                  </button>
-                );
-              })}
-            </nav>
           </div>
         );
       })()}
@@ -669,96 +868,135 @@ export function EssayWorkbenchView({
           );
         })()}
 
+        {/* 分階段 MCQ 引導切換列（僅於審題及大綱階段顯示） */}
+        {activeStage === "unpack" || activeStage === "outline" ? (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-bold text-indigo-950">
+                  🎯 AI 審題／大綱選擇題（MCQ）引導（可先選方向再自行補充史實）
+                </p>
+                <p className="text-slate-600">
+                  點選不同立場或檢查常見陷阱，系統會自動把思考骨架填入欄位，不代寫全文。
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={mcqLoading}
+                onClick={() => void toggleMcqScaffold()}
+              >
+                {mcqLoading
+                  ? "正在分析題目可能性…"
+                  : mcqOpen
+                    ? "收起 MCQ 引導"
+                    : "🎯 開啟審題／大綱選擇題引導"}
+              </button>
+            </div>
+            {mcqError ? <p className="text-red-700">{mcqError}</p> : null}
+          </div>
+        ) : null}
+
         {/* 階段一：審題拆解（初中簡化為 3 個淺白欄位；高中保留 6 欄完整檢核） */}
         {activeStage === "unpack" ? (
           essayMode === "s3-bridge" ? (
             <div className="grid gap-3">
-              <label className="flex flex-col gap-1 text-sm">
+              <div className="flex flex-col gap-1.5 text-sm">
                 <span className="font-semibold">1. 題目問甚麼？關鍵字與時期</span>
+                {renderMcqHelper("commandWord")}
+                {renderMcqHelper("timeSpanCheck")}
                 <input
                   className="input"
                   placeholder="例：題目問 1970 年代香港改革在多大程度上改善了市民生活"
                   value={draft.commandWord ?? ""}
                   onChange={(e) => updateDraft({ commandWord: e.target.value })}
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
+              </div>
+              <div className="flex flex-col gap-1.5 text-sm">
                 <span className="font-semibold">2. 我的中心立場或主要答案</span>
+                {renderMcqHelper("stance")}
                 <input
                   className="input"
                   placeholder="例：很大程度上改善了居住與廉潔環境，但部分基層問題仍未徹底解決"
                   value={draft.stance ?? ""}
                   onChange={(e) => updateDraft({ stance: e.target.value })}
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
+              </div>
+              <div className="flex flex-col gap-1.5 text-sm">
                 <span className="font-semibold">3. 準備舉出的兩個歷史例子或對照角度</span>
+                {renderMcqHelper("otherFactorsPlanned")}
                 <textarea
                   className="input min-h-[76px]"
                   placeholder="列出你想引用的史實（例如：十年建屋計劃、ICAC、保留傳統文化 vs 政治改革有限）…"
                   value={draft.otherFactorsPlanned ?? ""}
                   onChange={(e) => updateDraft({ otherFactorsPlanned: e.target.value })}
                 />
-              </label>
+              </div>
             </div>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
-              <label className="flex flex-col gap-1 text-sm">
+              <div className="flex flex-col gap-1.5 text-sm">
                 <span className="font-semibold">1. 題目指令詞與核心問法</span>
+                {renderMcqHelper("commandWord")}
                 <input
                   className="input"
                   placeholder="例：「你是否同意（主要受…影響）」／「在多大程度上是分水嶺」"
                   value={draft.commandWord ?? ""}
                   onChange={(e) => updateDraft({ commandWord: e.target.value })}
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
+              </div>
+              <div className="flex flex-col gap-1.5 text-sm">
                 <span className="font-semibold">2. 時間跨度與預計分期</span>
+                {renderMcqHelper("timeSpanCheck")}
                 <input
                   className="input"
                   placeholder="例：1946–1997，分成戰後初期、70年代、80–97過渡期"
                   value={draft.timeSpanCheck ?? ""}
                   onChange={(e) => updateDraft({ timeSpanCheck: e.target.value })}
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-sm md:col-span-2">
+              </div>
+              <div className="flex flex-col gap-1.5 text-sm md:col-span-2">
                 <span className="font-semibold">3. 關鍵詞界定與因素歸類邊界（防歸類錯置）</span>
+                {renderMcqHelper("keyTermsDefinition")}
                 <textarea
                   className="input min-h-[76px]"
                   placeholder="界定題目核心詞彙，並釐清哪些屬於題目主角範疇、哪些屬於其他因素範疇…"
                   value={draft.keyTermsDefinition ?? ""}
                   onChange={(e) => updateDraft({ keyTermsDefinition: e.target.value })}
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
+              </div>
+              <div className="flex flex-col gap-1.5 text-sm">
                 <span className="font-semibold">4. 我的中心立場</span>
+                {renderMcqHelper("stance")}
                 <input
                   className="input"
                   placeholder="例：大程度上同意／小程度上同意／鎖定單一最重要角色"
                   value={draft.stance ?? ""}
                   onChange={(e) => updateDraft({ stance: e.target.value })}
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
+              </div>
+              <div className="flex flex-col gap-1.5 text-sm">
                 <span className="font-semibold">5. 評量量尺（Yardstick）或比較準則</span>
+                {renderMcqHelper("yardstick")}
                 <input
                   className="input"
                   placeholder="例：先決條件 vs. 輔助條件／影響時長／奠定基礎 vs. 實質突破"
                   value={draft.yardstick ?? ""}
                   onChange={(e) => updateDraft({ yardstick: e.target.value })}
                 />
-              </label>
-              <label className="flex flex-col gap-1 text-sm md:col-span-2">
+              </div>
+              <div className="flex flex-col gap-1.5 text-sm md:col-span-2">
                 <span className="font-semibold">
                   6. 必須涵蓋的對照面向（其他因素／延續面／地區多國）
                 </span>
+                {renderMcqHelper("otherFactorsPlanned")}
                 <textarea
                   className="input min-h-[76px]"
                   placeholder="列出你計劃比較的其他因素（防「無比較」）、分水嶺延續面，或地區內多個國家…"
                   value={draft.otherFactorsPlanned ?? ""}
                   onChange={(e) => updateDraft({ otherFactorsPlanned: e.target.value })}
                 />
-              </label>
+              </div>
             </div>
           )
         ) : null}
@@ -766,6 +1004,7 @@ export function EssayWorkbenchView({
         {/* 階段二：論綱與史實配對 */}
         {activeStage === "outline" ? (
           <div className="flex flex-col gap-4">
+            {renderMcqHelper("outlineAngles")}
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-semibold">中心立場句與評量量尺</span>
               <textarea
@@ -916,6 +1155,13 @@ export function EssayWorkbenchView({
                 onPaste={handlePasteCheck}
               />
             </label>
+            <HandwritingPhotoUploader
+              contextHint="essay"
+              onTranscribed={(text) => {
+                const current = (draft.paragraphText ?? "").trim();
+                updateDraft({ paragraphText: current ? `${current}\n\n${text}` : text });
+              }}
+            />
             <details className="rounded-lg border p-3 text-xs" style={{ borderColor: "var(--border)" }}>
               <summary className="cursor-pointer font-semibold">
                 🧰 論述常用詞彙與句式工具箱（點擊句式插入草稿）
@@ -1013,6 +1259,13 @@ export function EssayWorkbenchView({
               value={draft.fullEssayText ?? ""}
               onChange={(e) => updateDraft({ fullEssayText: e.target.value })}
               onPaste={handlePasteCheck}
+            />
+            <HandwritingPhotoUploader
+              contextHint="essay"
+              onTranscribed={(text) => {
+                const current = (draft.fullEssayText ?? "").trim();
+                updateDraft({ fullEssayText: current ? `${current}\n\n${text}` : text });
+              }}
             />
             <details className="rounded-lg border p-3 text-xs" style={{ borderColor: "var(--border)" }}>
               <summary className="cursor-pointer font-semibold">

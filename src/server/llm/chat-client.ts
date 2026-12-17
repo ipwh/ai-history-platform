@@ -12,9 +12,57 @@
 import { LlmProviderError } from "./provider";
 import type { LlmUsage } from "../../lib/types";
 
+export interface ChatImageAttachment {
+  mimeType: string;
+  base64: string;
+  label?: string;
+}
+
 export interface ChatMessage {
   role: "system" | "user";
   content: string;
+  images?: ChatImageAttachment[];
+}
+
+function serializeOpenAiMessages(messages: ChatMessage[]) {
+  return messages.map((message) => {
+    if (!message.images || message.images.length === 0) {
+      return { role: message.role, content: message.content };
+    }
+    const parts: Array<
+      | { type: "text"; text: string }
+      | { type: "image_url"; image_url: { url: string } }
+    > = [{ type: "text", text: message.content }];
+    for (const img of message.images) {
+      if (img.label) {
+        parts.push({ type: "text", text: `[附圖：${img.label}]` });
+      }
+      parts.push({
+        type: "image_url",
+        image_url: { url: `data:${img.mimeType};base64,${img.base64}` },
+      });
+    }
+    return { role: message.role, content: parts };
+  });
+}
+
+function serializeGeminiUserParts(message: ChatMessage) {
+  const parts: Array<
+    | { text: string }
+    | { inlineData: { mimeType: string; data: string } }
+  > = [{ text: message.content }];
+  for (const img of message.images ?? []) {
+    if (img.label) {
+      parts.push({ text: `[附圖：${img.label}]` });
+    }
+    parts.push({
+      inlineData: {
+        mimeType: img.mimeType,
+        data: img.base64,
+      },
+    });
+  }
+  return parts;
 }
 
 export interface ChatCompletionOptions {
@@ -119,7 +167,7 @@ export async function requestJsonCompletion(
   const body: Record<string, unknown> = {
     model: options.model,
     response_format: { type: "json_object" },
-    messages,
+    messages: serializeOpenAiMessages(messages),
   };
   // 思考模式不支援 temperature（傳送亦不會生效），因此只在非思考模式時傳送
   if (options.thinking !== "enabled") body.temperature = options.temperature ?? 0.6;
@@ -233,7 +281,7 @@ export async function requestGeminiJsonCompletion(
         },
         contents: userMessages.map((message) => ({
           role: "user",
-          parts: [{ text: message.content }],
+          parts: serializeGeminiUserParts(message),
         })),
         generationConfig: {
           temperature: options.temperature ?? 0.6,

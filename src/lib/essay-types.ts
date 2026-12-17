@@ -670,3 +670,43 @@ export interface TeacherEssayAnalytics {
     createdAt: string;
   }[];
 }
+
+/* ------------------------------------------------------------------ */
+/* 分階段審題／大綱 AI 預先分析選擇題（MCQ）鷹架                       */
+/* ------------------------------------------------------------------ */
+
+export const ESSAY_STAGE_MCQ_FIELD_KEYS = [
+  "commandWord",
+  "timeSpanCheck",
+  "keyTermsDefinition",
+  "stance",
+  "yardstick",
+  "otherFactorsPlanned",
+  "outlineAngles",
+] as const;
+export type EssayStageMcqFieldKey = (typeof ESSAY_STAGE_MCQ_FIELD_KEYS)[number];
+export const essayStageMcqFieldKeySchema = z.enum(ESSAY_STAGE_MCQ_FIELD_KEYS);
+
+export const essayStageMcqOptionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  insertText: z.string().default(""),
+  kind: z.enum(["recommended", "valid-stance", "pitfall"]),
+  explanation: z.string().min(1),
+});
+export type EssayStageMcqOption = z.infer<typeof essayStageMcqOptionSchema>;
+
+export const essayStageMcqItemSchema = z.object({
+  fieldKey: essayStageMcqFieldKeySchema,
+  question: z.string().min(1),
+  multiSelect: z.boolean().default(false),
+  options: z.array(essayStageMcqOptionSchema).min(2).max(6),
+});
+export type EssayStageMcqItem = z.infer<typeof essayStageMcqItemSchema>;
+
+export const essayStageMcqPackSchema = z.object({
+  generatedAt: z.string(),
+  source: z.enum(["ai", "blueprint"]),
+  items: z.array(essayStageMcqItemSchema).min(1),
+});
+export type EssayStageMcqPack = z.infer<typeof essayStageMcqPackSchema>;
