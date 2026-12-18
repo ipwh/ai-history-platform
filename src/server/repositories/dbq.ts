@@ -1028,6 +1028,47 @@ export function createDbqMediaItem(input: {
   return getDbqMediaItemById(id)!;
 }
 
+export function findExistingDbqMediaItem(input: {
+  stage: DbqStage;
+  topicId: string;
+  sourceType: DbqSourceType;
+  title: string;
+}): DbqMediaItem | null {
+  const row = getDb()
+    .prepare(
+      `SELECT * FROM dbq_media_library
+       WHERE stage = ? AND topic_id = ? AND source_type = ? AND title = ?
+       LIMIT 1`,
+    )
+    .get(input.stage, input.topicId, input.sourceType, input.title.trim()) as unknown as
+    | DbqMediaRow
+    | undefined;
+  return row ? mapDbqMediaRow(row) : null;
+}
+
+export function upsertDbqMediaItem(input: {
+  stage: DbqStage;
+  topicId: string;
+  sourceType: DbqSourceType;
+  title: string;
+  provenance: string;
+  yearLabel?: string;
+  visualSummary?: string;
+  assetId?: string | null;
+  tableData?: DbqSourceTable | null;
+  chartData?: DbqSourceChart | null;
+  sourceUrl?: string | null;
+  originType?: DbqMediaOrigin;
+  verifiedForStudents?: boolean;
+  createdBy?: string;
+}): { item: DbqMediaItem; inserted: boolean } {
+  const existing = findExistingDbqMediaItem(input);
+  if (existing) {
+    return { item: existing, inserted: false };
+  }
+  return { item: createDbqMediaItem(input), inserted: true };
+}
+
 export function getDbqMediaItemById(id: string): DbqMediaItem | null {
   const row = getDb()
     .prepare("SELECT * FROM dbq_media_library WHERE id = ?")
@@ -1056,8 +1097,8 @@ export function listDbqMediaItems(filter?: {
   }
   const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
   const limitClause = filter?.limit
-    ? `LIMIT ${Math.max(1, Math.min(200, Math.round(filter.limit)))}`
-    : "LIMIT 100";
+    ? `LIMIT ${Math.max(1, Math.min(500, Math.round(filter.limit)))}`
+    : "LIMIT 200";
   const rows = getDb()
     .prepare(`SELECT * FROM dbq_media_library ${where} ORDER BY created_at DESC ${limitClause}`)
     .all(...params) as unknown as DbqMediaRow[];
@@ -1123,6 +1164,21 @@ export function updateDbqMediaItem(
       id,
     );
   return getDbqMediaItemById(id);
+}
+
+export function batchSetDbqMediaVerified(ids: string[], verified: boolean): number {
+  const cleanIds = ids.map((id) => id.trim()).filter(Boolean);
+  if (cleanIds.length === 0) return 0;
+  const now = nowIso();
+  const placeholders = cleanIds.map(() => "?").join(", ");
+  const info = getDb()
+    .prepare(
+      `UPDATE dbq_media_library
+       SET verified_for_students = ?, updated_at = ?
+       WHERE id IN (${placeholders})`,
+    )
+    .run(verified ? 1 : 0, now, ...cleanIds);
+  return Number(info.changes ?? 0);
 }
 
 export function deleteDbqMediaItem(id: string): boolean {

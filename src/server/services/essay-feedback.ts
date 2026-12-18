@@ -543,45 +543,51 @@ export function collectEssayGroundingSources(
 
   // 層一：題目藍圖預綁定錨點段落（必須屬學生可發布文件）
   if (prompt.blueprint.anchorBlockIds.length > 0 && allowedDocIds.size > 0) {
-    const db = getDb();
-    const placeholders = prompt.blueprint.anchorBlockIds.map(() => "?").join(", ");
-    const rows = db
-      .prepare(
-        `SELECT mb.id, mb.topic_id, mb.section_id, mb.document_id, mb.text,
-                t.title AS topic_title, COALESCE(s.title, '') AS section_title,
-                md.title AS document_title
-         FROM material_blocks mb
-         INNER JOIN topics t ON t.id = mb.topic_id
-         INNER JOIN material_documents md ON md.id = mb.document_id
-         LEFT JOIN sections s ON s.id = mb.section_id
-         WHERE mb.id IN (${placeholders}) AND md.kind <> 'question-bank'`,
-      )
-      .all(...prompt.blueprint.anchorBlockIds) as unknown as {
-      id: string;
-      topic_id: string;
-      section_id: string | null;
-      document_id: string;
-      text: string;
-      topic_title: string;
-      section_title: string;
-      document_title: string;
-    }[];
+    try {
+      const db = getDb();
+      const placeholders = prompt.blueprint.anchorBlockIds.map(() => "?").join(", ");
+      const rows = db
+        .prepare(
+          `SELECT mb.id, mb.topic_id, mb.section_id, mb.document_id, mb.text,
+                  t.title AS topic_title, COALESCE(s.title, '') AS section_title,
+                  md.file_name AS document_title
+           FROM material_blocks mb
+           INNER JOIN topics t ON t.id = mb.topic_id
+           INNER JOIN material_documents md ON md.id = mb.document_id
+           LEFT JOIN sections s ON s.id = mb.section_id
+           WHERE mb.id IN (${placeholders}) AND md.kind <> 'question-bank'`,
+        )
+        .all(...prompt.blueprint.anchorBlockIds) as unknown as {
+        id: string;
+        topic_id: string;
+        section_id: string | null;
+        document_id: string;
+        text: string;
+        topic_title: string;
+        section_title: string;
+        document_title: string;
+      }[];
 
-    for (const row of rows) {
-      if (!allowedDocIds.has(row.document_id)) continue;
-      if (sources.length >= 2) break;
-      const key = `${row.topic_id}:${row.section_id ?? ""}:${row.text.slice(0, 20)}`;
-      if (seenKeys.has(key)) continue;
-      seenKeys.add(key);
-      sources.push({
-        topicId: row.topic_id,
-        topicTitle: row.topic_title,
-        sectionId: row.section_id,
-        sectionTitle: row.section_title || row.topic_title,
-        documentTitle: row.document_title,
-        excerpt: row.text.trim().slice(0, 60),
-      });
-      modelPassages.push(`[${row.topic_title}｜${row.section_title}] ${row.text.trim().slice(0, 240)}`);
+      for (const row of rows) {
+        if (!allowedDocIds.has(row.document_id)) continue;
+        if (sources.length >= 2) break;
+        const key = `${row.topic_id}:${row.section_id ?? ""}:${row.text.slice(0, 20)}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        const documentTitle =
+          row.document_title.replace(/\.[^.]+$/, "").trim().slice(0, 60) || row.document_title;
+        sources.push({
+          topicId: row.topic_id,
+          topicTitle: row.topic_title,
+          sectionId: row.section_id,
+          sectionTitle: row.section_title || row.topic_title,
+          documentTitle,
+          excerpt: row.text.trim().slice(0, 60),
+        });
+        modelPassages.push(`[${row.topic_title}｜${row.section_title}] ${row.text.trim().slice(0, 240)}`);
+      }
+    } catch (error) {
+      console.warn("[essay-feedback] anchor block grounding lookup failed:", error);
     }
   }
 

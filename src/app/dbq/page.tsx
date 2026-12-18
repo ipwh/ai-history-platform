@@ -17,7 +17,7 @@ export default async function DbqPage() {
   const initialJuniorLevel =
     level === 1 || level === 2 || level === 3 ? level : null;
   const showEssay = essayMode !== "denied";
-  const essayLabel = essayMode === "s3-bridge" ? "初中論述 (Beta)" : "歷史論述 (Beta)";
+  const essayLabel = "論述題";
 
   return (
     <>

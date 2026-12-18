@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
   DBQ_CHART_TYPES,
@@ -26,6 +26,12 @@ import {
   type DbqSubSkill,
 } from "@/lib/dbq-types";
 import { parseDelimitedTableText, tableToChartData } from "@/lib/dbq-table-parser";
+import {
+  classifyHistDbqFiles,
+  DEFAULT_HIST_SCAN_OPTIONS,
+  type HistClassifiedFile,
+  type HistScanOptions,
+} from "@/lib/hist-dbq-scanner";
 import { api } from "@/lib/api-client";
 import { DbqSourceChartView } from "@/components/DbqSourceChart";
 import { ShareQrModal } from "@/components/ShareQrModal";
@@ -45,6 +51,49 @@ interface LocCandidate {
   rightsNote: string;
   description: string;
   suggestedSourceType: DbqSourceType;
+}
+
+interface ScannedBatchEntry {
+  file: File;
+  meta: HistClassifiedFile;
+  selected: boolean;
+}
+
+const MAX_IMAGE_UPLOAD_BYTES = 4.5 * 1024 * 1024;
+
+async function compressImageIfNeeded(file: File): Promise<File> {
+  if (file.size <= MAX_IMAGE_UPLOAD_BYTES || file.type === "image/gif") {
+    return file;
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("圖片載入失敗"));
+      el.src = objectUrl;
+    });
+    const maxDim = 2000;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const width = Math.max(1, Math.round((img.width || 1200) * scale));
+    const height = Math.max(1, Math.round((img.height || 900) * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.85),
+    );
+    if (!blob || blob.size >= file.size) return file;
+    const nextName = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+    return new File([blob], nextName, { type: "image/jpeg" });
+  } catch {
+    return file;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 export function TeacherDbqManager() {
@@ -101,6 +150,28 @@ export function TeacherDbqManager() {
   const [locSearching, setLocSearching] = useState(false);
   const [locCandidates, setLocCandidates] = useState<LocCandidate[]>([]);
   const [locImportingId, setLocImportingId] = useState<string | null>(null);
+
+  // 本機 HIST 資料夾自動搜尋及批次上載
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const batchUploadCancelRef = useRef(false);
+  const batchSectionRef = useRef<HTMLDivElement | null>(null);
+  const [scanOptions, setScanOptions] = useState<HistScanOptions>(DEFAULT_HIST_SCAN_OPTIONS);
+  const [rawFolderFiles, setRawFolderFiles] = useState<File[]>([]);
+  const [deselectedPaths, setDeselectedPaths] = useState<Set<string>>(() => new Set());
+  const [batchUploading, setBatchUploading] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<{
+    done: number;
+    total: number;
+    currentFile: string;
+    imagesAdded: number;
+    tablesAdded: number;
+    refsAdded: number;
+    duplicatesSkipped: number;
+    errors: string[];
+  } | null>(null);
+  const [mediaVerifyFilter, setMediaVerifyFilter] = useState<"all" | "pending" | "verified">("all");
+  const [mediaStageFilter, setMediaStageFilter] = useState<DbqStage | "all">("all");
+  const [batchVerifying, setBatchVerifying] = useState(false);
 
   // 伺服器端 DBQ 參考樣本庫（永不對學生公開）
   const [showRefs, setShowRefs] = useState(false);
@@ -514,6 +585,261 @@ export function TeacherDbqManager() {
     }
   }
 
+  useEffect(() => {
+    const input = folderInputRef.current;
+    if (!input) return;
+    input.setAttribute("webkitdirectory", "");
+    input.setAttribute("directory", "");
+  }, [showMediaLib]);
+
+  const scannedEntries: ScannedBatchEntry[] = useMemo(() => {
+    if (rawFolderFiles.length === 0) return [];
+    const classified = classifyHistDbqFiles(
+      rawFolderFiles.map((file) => ({
+        relativePath:
+          (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name,
+        size: file.size,
+      })),
+      scanOptions,
+    );
+    return rawFolderFiles.map((file, idx) => {
+      const meta = classified[idx];
+      return {
+        file,
+        meta,
+        selected: meta.track !== "skip" && !deselectedPaths.has(meta.relativePath),
+      };
+    });
+  }, [rawFolderFiles, scanOptions, deselectedPaths]);
+
+  const scanCounts = useMemo(() => {
+    let mediaImage = 0;
+    let mediaTable = 0;
+    let schoolDocx = 0;
+    let publisherRef = 0;
+    let skipped = 0;
+    let selected = 0;
+    for (const entry of scannedEntries) {
+      if (entry.meta.track === "media-image") mediaImage += 1;
+      else if (entry.meta.track === "media-table") mediaTable += 1;
+      else if (entry.meta.track === "school-docx") schoolDocx += 1;
+      else if (entry.meta.track === "publisher-ref-docx") publisherRef += 1;
+      else skipped += 1;
+      if (entry.selected) selected += 1;
+    }
+    return { mediaImage, mediaTable, schoolDocx, publisherRef, skipped, selected };
+  }, [scannedEntries]);
+
+  function handleFolderSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const list = Array.from(e.target.files ?? []);
+    setRawFolderFiles(list);
+    setDeselectedPaths(new Set());
+    setBatchProgress(null);
+    e.target.value = "";
+  }
+
+  async function handleRunBatchUpload() {
+    const queue = scannedEntries.filter((entry) => entry.selected && entry.meta.track !== "skip");
+    if (queue.length === 0) return;
+
+    batchUploadCancelRef.current = false;
+    setBatchUploading(true);
+    setError(null);
+    setAiNotice(null);
+
+    let done = 0;
+    let imagesAdded = 0;
+    let tablesAdded = 0;
+    let refsAdded = 0;
+    let duplicatesSkipped = 0;
+    const errors: string[] = [];
+
+    setBatchProgress({
+      done: 0,
+      total: queue.length,
+      currentFile: queue[0].meta.fileName,
+      imagesAdded: 0,
+      tablesAdded: 0,
+      refsAdded: 0,
+      duplicatesSkipped: 0,
+      errors: [],
+    });
+
+    for (const entry of queue) {
+      if (batchUploadCancelRef.current) break;
+      const { file, meta } = entry;
+      setBatchProgress({
+        done,
+        total: queue.length,
+        currentFile: meta.relativePath,
+        imagesAdded,
+        tablesAdded,
+        refsAdded,
+        duplicatesSkipped,
+        errors: [...errors],
+      });
+
+      try {
+        if (meta.track === "media-image") {
+          const uploadFile = await compressImageIfNeeded(file);
+          const uploaded = await uploadDbqImageFile(uploadFile, meta.title);
+          const res = await api.post<{ item: DbqMediaItem; inserted?: boolean }>(
+            "/api/teacher/dbq/media",
+            {
+              stage: meta.stage,
+              topicId: meta.topicId,
+              sourceType: meta.sourceType,
+              title: meta.title,
+              provenance: meta.provenance,
+              yearLabel: meta.yearLabel,
+              visualSummary: `${meta.provenance}（${meta.relativePath}）`.slice(0, 500),
+              assetId: uploaded.assetId,
+              originType: "school-upload",
+              verifiedForStudents: false,
+              deduplicate: true,
+            },
+          );
+          if (res.inserted === false) duplicatesSkipped += 1;
+          else imagesAdded += 1;
+        } else if (meta.track === "media-table") {
+          const text = await file.text();
+          const parsedTable = parseDelimitedTableText(text);
+          if (!parsedTable) {
+            throw new Error("數據表格式無法解析（須包含至少 2 欄及標題列）");
+          }
+          const looksLikeTimeSeries = parsedTable.rows.some((r) =>
+            /\b1[789]\d{2}\b|\b20\d{2}\b/.test(r[0] ?? ""),
+          );
+          const chartData = tableToChartData(
+            parsedTable,
+            looksLikeTimeSeries ? "line" : "bar",
+            meta.title,
+          );
+          const res = await api.post<{ item: DbqMediaItem; inserted?: boolean }>(
+            "/api/teacher/dbq/media",
+            {
+              stage: meta.stage,
+              topicId: meta.topicId,
+              sourceType: chartData ? "chart" : "table",
+              title: meta.title,
+              provenance: meta.provenance,
+              yearLabel: meta.yearLabel,
+              visualSummary: `欄位：${parsedTable.headers.join("｜")}`.slice(0, 300),
+              tableData: parsedTable,
+              chartData,
+              originType: "school-upload",
+              verifiedForStudents: false,
+              deduplicate: true,
+            },
+          );
+          if (res.inserted === false) duplicatesSkipped += 1;
+          else tablesAdded += 1;
+        } else if (meta.track === "school-docx") {
+          const form = new FormData();
+          form.append("file", file);
+          form.append("relativePath", meta.relativePath);
+          form.append("stage", meta.stage);
+          form.append("topicId", meta.topicId);
+          const resp = await fetch("/api/teacher/dbq/media/import-docx", {
+            method: "POST",
+            body: form,
+          });
+          const data = (await resp.json()) as {
+            createdImages?: number;
+            createdTables?: number;
+            skippedDuplicates?: number;
+            error?: string;
+          };
+          if (!resp.ok) throw new Error(data.error || "擷取校本 DOCX 失敗");
+          imagesAdded += data.createdImages ?? 0;
+          tablesAdded += data.createdTables ?? 0;
+          duplicatesSkipped += data.skippedDuplicates ?? 0;
+        } else if (meta.track === "publisher-ref-docx") {
+          const form = new FormData();
+          form.append("file", file);
+          form.append("relativePath", meta.relativePath);
+          form.append(
+            "originType",
+            meta.originType === "past-paper" ? "past-paper" : "publisher",
+          );
+          const resp = await fetch("/api/teacher/dbq/references", {
+            method: "POST",
+            body: form,
+          });
+          const data = (await resp.json()) as {
+            insertedCount?: number;
+            skippedDuplicatesCount?: number;
+            count?: number;
+            error?: string;
+          };
+          if (!resp.ok) throw new Error(data.error || "匯入出版社參考檔失敗");
+          refsAdded += data.insertedCount ?? data.count ?? 0;
+          duplicatesSkipped += data.skippedDuplicatesCount ?? 0;
+        }
+      } catch (err) {
+        errors.push(
+          `${meta.fileName}：${err instanceof Error ? err.message : "上載失敗"}`,
+        );
+      }
+      done += 1;
+    }
+
+    setBatchProgress({
+      done,
+      total: queue.length,
+      currentFile: batchUploadCancelRef.current ? "已手動停止" : "完成",
+      imagesAdded,
+      tablesAdded,
+      refsAdded,
+      duplicatesSkipped,
+      errors,
+    });
+    setBatchUploading(false);
+
+    try {
+      const [mediaData, refData] = await Promise.all([
+        api.get<{ items: DbqMediaItem[] }>("/api/teacher/dbq/media"),
+        api.get<{ references: DbqReferenceSample[] }>("/api/teacher/dbq/references"),
+      ]);
+      setMediaItems(mediaData.items);
+      setReferences(refData.references);
+    } catch {
+      // 忽略刷新列表的暫時錯誤
+    }
+
+    setAiNotice(
+      `批次掃描上載完成：新增圖片 ${imagesAdded} 張、數據表／圖表 ${tablesAdded} 項、出版社參考題 ${refsAdded} 條（略過重複 ${duplicatesSkipped} 項${errors.length > 0 ? `，失敗 ${errors.length} 個檔案` : ""}）。`,
+    );
+  }
+
+  async function handleBatchVerifyPending(ids: string[]) {
+    if (ids.length === 0) return;
+    setBatchVerifying(true);
+    setError(null);
+    try {
+      let totalUpdated = 0;
+      for (let i = 0; i < ids.length; i += 250) {
+        const chunk = ids.slice(i, i + 250);
+        const res = await api.post<{ updatedCount: number }>(
+          "/api/teacher/dbq/media/batch-verify",
+          { ids: chunk, verifiedForStudents: true },
+        );
+        totalUpdated += res.updatedCount;
+      }
+      const idSet = new Set(ids);
+      setMediaItems((prev) =>
+        prev.map((item) =>
+          idSet.has(item.id) ? { ...item, verifiedForStudents: true } : item,
+        ),
+      );
+      setAiNotice(`已一鍵核實並開放 ${totalUpdated} 項史料給學生 AI 出題使用。`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "批次核實失敗");
+    } finally {
+      setBatchVerifying(false);
+    }
+  }
+
   const aiTopicOptions = topics.filter((t) =>
     aiStage === "senior" ? t.id.startsWith("hs-topic-") : !t.id.startsWith("hs-topic-"),
   );
@@ -554,6 +880,18 @@ export function TeacherDbqManager() {
           <button
             type="button"
             className="btn"
+            onClick={() => {
+              setShowMediaLib(true);
+              setTimeout(() => {
+                batchSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }, 50);
+            }}
+          >
+            📂 本機資料夾批次上載（HIST）
+          </button>
+          <button
+            type="button"
+            className="btn"
             onClick={() => setShowMediaLib((prev) => !prev)}
           >
             {showMediaLib
@@ -579,6 +917,242 @@ export function TeacherDbqManager() {
             <p className="text-meta">
               上載漫畫、海報、歷史照片、地圖、CSV／TSV 數據表，或檢索美國國會圖書館（loc.gov）公開館藏匯入伺服器。已核實的史料可於教師與學生 AI 出題時自動配對使用。
             </p>
+          </div>
+
+          {/* 本機 HIST 資料夾自動搜尋及批次上載面板 */}
+          <div
+            ref={batchSectionRef}
+            className="space-y-3 rounded-xl border border-indigo-200 bg-white p-3.5 text-xs"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-indigo-950">
+                  📂 本機資料夾自動搜尋及批次上載（圖片・數據表・出版社題庫）
+                </h3>
+                <p className="text-slate-600 mt-0.5">
+                  選擇本機資料夾（例如{" "}
+                  <code className="rounded bg-slate-100 px-1 py-0.5">
+                    C:\Users\TC-37\OneDrive - PO CHIU CATHOLIC SECONDARY SCHOOL\HIST
+                  </code>
+                  ），系統會自動分流校本圖片／地圖、校本 DOCX 內嵌圖像與數據表，以及出版社題庫（隔離存入伺服器參考庫），並自動排除學生名單與佳作。
+                </p>
+              </div>
+              <input
+                ref={folderInputRef}
+                type="file"
+                multiple
+                className="hidden"
+                onChange={handleFolderSelected}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm shrink-0"
+                disabled={batchUploading}
+                onClick={() => folderInputRef.current?.click()}
+              >
+                📂 選擇本機資料夾掃描
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-lg bg-slate-50 px-3 py-2">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={scanOptions.includeSchoolImages}
+                  disabled={batchUploading}
+                  onChange={(e) =>
+                    setScanOptions((prev) => ({
+                      ...prev,
+                      includeSchoolImages: e.target.checked,
+                    }))
+                  }
+                />
+                <span>校本圖片、地圖與 CSV／TSV 數據表（含高中地圖）</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={scanOptions.includeSchoolDocx}
+                  disabled={batchUploading}
+                  onChange={(e) =>
+                    setScanOptions((prev) => ({
+                      ...prev,
+                      includeSchoolDocx: e.target.checked,
+                    }))
+                  }
+                />
+                <span>從校本 DOCX 自動擷取內嵌圖片與統計表</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={scanOptions.includePublisherRefs}
+                  disabled={batchUploading}
+                  onChange={(e) =>
+                    setScanOptions((prev) => ({
+                      ...prev,
+                      includePublisherRefs: e.target.checked,
+                    }))
+                  }
+                />
+                <span>出版社題庫／模擬卷（🔒 僅存伺服器參考庫）</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={scanOptions.includeExhibitionPhotos}
+                  disabled={batchUploading}
+                  onChange={(e) =>
+                    setScanOptions((prev) => ({
+                      ...prev,
+                      includeExhibitionPhotos: e.target.checked,
+                    }))
+                  }
+                />
+                <span>納入太古展覽實拍照片</span>
+              </label>
+            </div>
+
+            {scannedEntries.length > 0 && (
+              <div className="space-y-2.5 border-t border-slate-200 pt-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="badge badge-accent">
+                    圖片／地圖：{scanCounts.mediaImage}
+                  </span>
+                  <span className="badge badge-accent">
+                    數據表：{scanCounts.mediaTable}
+                  </span>
+                  <span className="badge badge-accent">
+                    校本 DOCX 擷取：{scanCounts.schoolDocx}
+                  </span>
+                  <span className="badge badge-warning">
+                    🔒 出版社參考庫：{scanCounts.publisherRef}
+                  </span>
+                  <span className="badge">自動略過：{scanCounts.skipped}</span>
+                </div>
+
+                <details className="rounded-lg border border-slate-200 bg-slate-50/70 p-2">
+                  <summary className="cursor-pointer font-semibold text-slate-800">
+                    檢視待上載清單（已選 {scanCounts.selected} 項；點按展開可逐項剔除）
+                  </summary>
+                  <div className="mt-2 max-h-56 space-y-1 overflow-y-auto pr-1">
+                    {scannedEntries
+                      .filter((entry) => entry.meta.track !== "skip")
+                      .slice(0, 120)
+                      .map((entry) => (
+                        <label
+                          key={entry.meta.relativePath}
+                          className="flex items-center gap-2 rounded bg-white px-2 py-1 border border-slate-100 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={entry.selected}
+                            disabled={batchUploading}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setDeselectedPaths((prev) => {
+                                const next = new Set(prev);
+                                if (checked) next.delete(entry.meta.relativePath);
+                                else next.add(entry.meta.relativePath);
+                                return next;
+                              });
+                            }}
+                          />
+                          <span className="badge shrink-0">
+                            {entry.meta.track === "publisher-ref-docx"
+                              ? "🔒 參考庫"
+                              : entry.meta.track === "school-docx"
+                                ? "DOCX 擷取"
+                                : DBQ_SOURCE_TYPE_LABELS[entry.meta.sourceType]}
+                          </span>
+                          <span className="badge shrink-0">
+                            {entry.meta.stage === "senior" ? "高中" : "初中"} · {entry.meta.topicId}
+                          </span>
+                          <span className="truncate font-medium text-slate-800">
+                            {entry.meta.title}
+                          </span>
+                          <span className="ml-auto truncate text-[11px] text-slate-400 max-w-[220px]">
+                            {entry.meta.relativePath}
+                          </span>
+                        </label>
+                      ))}
+                  </div>
+                </details>
+
+                {batchProgress && (
+                  <div className="space-y-1.5 rounded-lg border border-indigo-200 bg-indigo-50/50 p-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-indigo-950">
+                      <span>
+                        上載進度：{batchProgress.done} / {batchProgress.total}（
+                        {batchProgress.currentFile}）
+                      </span>
+                      <span>
+                        新增圖 {batchProgress.imagesAdded} · 表 {batchProgress.tablesAdded} · 參考{" "}
+                        {batchProgress.refsAdded} · 略過重複 {batchProgress.duplicatesSkipped}
+                      </span>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-indigo-100">
+                      <div
+                        className="h-full bg-indigo-600 transition-all"
+                        style={{
+                          width: `${Math.round(
+                            (batchProgress.done / Math.max(1, batchProgress.total)) * 100,
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                    {batchProgress.errors.length > 0 && (
+                      <details className="text-red-700">
+                        <summary className="cursor-pointer font-semibold">
+                          查看失敗項目（{batchProgress.errors.length}）
+                        </summary>
+                        <ul className="mt-1 list-disc pl-4 space-y-0.5">
+                          {batchProgress.errors.map((msg, idx) => (
+                            <li key={idx}>{msg}</li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={batchUploading || scanCounts.selected === 0}
+                    onClick={() => void handleRunBatchUpload()}
+                  >
+                    {batchUploading
+                      ? "批次上載中…"
+                      : `⬆️ 開始批次上載（共 ${scanCounts.selected} 個檔案）`}
+                  </button>
+                  {batchUploading ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        batchUploadCancelRef.current = true;
+                      }}
+                    >
+                      ⏹ 停止
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => {
+                        setRawFolderFiles([]);
+                        setDeselectedPaths(new Set());
+                        setBatchProgress(null);
+                      }}
+                    >
+                      清除清單
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
@@ -783,64 +1357,124 @@ export function TeacherDbqManager() {
             </div>
           </div>
 
-          {mediaItems.length > 0 && (
-            <div className="space-y-2">
-              <h3 className="text-xs font-bold text-slate-800">
-                已收錄校本非文字史料（{mediaItems.length} 項）
-              </h3>
-              <div className="grid max-h-72 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2">
-                {mediaItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
-                  >
-                    {item.imageUrl && (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={item.imageUrl}
-                        alt={item.title}
-                        className="h-16 w-16 shrink-0 rounded border border-slate-200 object-cover"
-                      />
+          {mediaItems.length > 0 && (() => {
+            const filteredMedia = mediaItems.filter((item) => {
+              if (mediaStageFilter !== "all" && item.stage !== mediaStageFilter) return false;
+              if (mediaVerifyFilter === "pending" && item.verifiedForStudents) return false;
+              if (mediaVerifyFilter === "verified" && !item.verifiedForStudents) return false;
+              return true;
+            });
+            const pendingIds = filteredMedia
+              .filter((item) => !item.verifiedForStudents)
+              .map((item) => item.id);
+
+            return (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold text-slate-800">
+                    已收錄校本非文字史料（顯示 {filteredMedia.length} / {mediaItems.length} 項）
+                  </h3>
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    {(
+                      [
+                        ["all", "全部狀態"],
+                        ["pending", "待核實"],
+                        ["verified", "已核實"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`chip ${mediaVerifyFilter === key ? "chip--selected" : ""}`}
+                        onClick={() => setMediaVerifyFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    {(
+                      [
+                        ["all", "全部階段"],
+                        ["senior", "高中"],
+                        ["junior", "初中"],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`chip ${mediaStageFilter === key ? "chip--selected" : ""}`}
+                        onClick={() => setMediaStageFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    {pendingIds.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={batchVerifying}
+                        onClick={() => void handleBatchVerifyPending(pendingIds)}
+                      >
+                        {batchVerifying
+                          ? "核實中…"
+                          : `✅ 一鍵核實待核實項目（${pendingIds.length}）`}
+                      </button>
                     )}
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex flex-wrap gap-1">
-                        <span className="badge badge-accent">
-                          {DBQ_SOURCE_TYPE_LABELS[item.sourceType]}
-                        </span>
-                        <span className="badge">{DBQ_STAGE_LABELS[item.stage]}</span>
-                        <span
-                          className={`badge ${
-                            item.verifiedForStudents ? "badge-success" : "badge-warning"
-                          }`}
-                        >
-                          {item.verifiedForStudents ? "已核實（學生可用）" : "待核實"}
-                        </span>
-                      </div>
-                      <p className="truncate font-semibold">{item.title}</p>
-                      <p className="truncate text-slate-500">{item.provenance}</p>
-                      {item.chartData && <DbqSourceChartView chartData={item.chartData} />}
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => void handleToggleMediaVerified(item)}
-                        >
-                          {item.verifiedForStudents ? "取消學生授權" : "核實開放給學生"}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => void handleDeleteMediaItem(item.id)}
-                        >
-                          移除
-                        </button>
+                  </div>
+                </div>
+                <div className="grid max-h-72 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2">
+                  {filteredMedia.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
+                    >
+                      {item.imageUrl && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={item.imageUrl}
+                          alt={item.title}
+                          className="h-16 w-16 shrink-0 rounded border border-slate-200 object-cover"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap gap-1">
+                          <span className="badge badge-accent">
+                            {DBQ_SOURCE_TYPE_LABELS[item.sourceType]}
+                          </span>
+                          <span className="badge">{DBQ_STAGE_LABELS[item.stage]}</span>
+                          <span
+                            className={`badge ${
+                              item.verifiedForStudents ? "badge-success" : "badge-warning"
+                            }`}
+                          >
+                            {item.verifiedForStudents ? "已核實（學生可用）" : "待核實"}
+                          </span>
+                        </div>
+                        <p className="truncate font-semibold">{item.title}</p>
+                        <p className="truncate text-slate-500">{item.provenance}</p>
+                        {item.chartData && <DbqSourceChartView chartData={item.chartData} />}
+                        <div className="flex flex-wrap gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => void handleToggleMediaVerified(item)}
+                          >
+                            {item.verifiedForStudents ? "取消學生授權" : "核實開放給學生"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => void handleDeleteMediaItem(item.id)}
+                          >
+                            移除
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </section>
       )}
 

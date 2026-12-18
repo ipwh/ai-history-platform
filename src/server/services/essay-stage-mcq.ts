@@ -171,7 +171,7 @@ export function buildDeterministicStageMcqPack(
     },
     {
       fieldKey: "yardstick",
-      question: "打算採用哪一把「比較準則（評量量尺）」貫穿全文？",
+      question: "打算用哪一項「比較準則」貫穿全文？",
       multiSelect: false,
       options: [
         {

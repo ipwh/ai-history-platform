@@ -13,6 +13,7 @@ import {
   createDbqMediaItem,
   getDbqAssetById,
   listDbqMediaItems,
+  upsertDbqMediaItem,
 } from "@/server/repositories/dbq";
 
 export const runtime = "nodejs";
@@ -31,6 +32,7 @@ const createMediaSchema = z.object({
   sourceUrl: z.string().trim().url().nullable().optional(),
   originType: dbqMediaOriginSchema.default("school-upload"),
   verifiedForStudents: z.boolean().default(false),
+  deduplicate: z.boolean().default(false),
 });
 
 export async function GET(request: Request) {
@@ -42,7 +44,7 @@ export async function GET(request: Request) {
     const verifiedOnly = searchParams.get("verifiedOnly") === "true";
     const stage = stageRaw === "junior" || stageRaw === "senior" ? stageRaw : undefined;
     return jsonOk({
-      items: listDbqMediaItems({ stage, topicId, verifiedOnly, limit: 150 }),
+      items: listDbqMediaItems({ stage, topicId, verifiedOnly, limit: 400 }),
     });
   });
 }
@@ -62,10 +64,22 @@ export async function POST(request: Request) {
       throw new ApiRouteError("請至少提供上載圖片或結構化數據表。", 400);
     }
 
+    const { deduplicate, ...payload } = body;
+    if (deduplicate) {
+      const result = upsertDbqMediaItem({
+        ...payload,
+        createdBy: teacher?.email ?? "teacher:demo",
+      });
+      return jsonOk(
+        { item: result.item, inserted: result.inserted },
+        result.inserted ? 201 : 200,
+      );
+    }
+
     const item = createDbqMediaItem({
-      ...body,
+      ...payload,
       createdBy: teacher?.email ?? "teacher:demo",
     });
-    return jsonOk({ item }, 201);
+    return jsonOk({ item, inserted: true }, 201);
   });
 }

@@ -56,6 +56,7 @@ export async function POST(request: Request) {
     if (contentType.includes("multipart/form-data")) {
       const form = await request.formData();
       const file = form.get("file");
+      const relativePath = String(form.get("relativePath") ?? "").trim();
       const originRaw = String(form.get("originType") ?? "publisher").trim();
       const originType: "publisher" | "past-paper" =
         originRaw === "past-paper" ? "past-paper" : "publisher";
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
       }
 
       const parsed = parsePipeDbqDocx(extracted.text, {
-        filePath: file.name,
+        filePath: relativePath || file.name,
         originType,
       });
       if (parsed.length === 0) {
@@ -87,17 +88,23 @@ export async function POST(request: Request) {
         );
       }
 
-      const imported = parsed.map(
-        (item) =>
-          upsertDbqReferenceSample({
-            ...item,
-            createdBy,
-          }).sample,
-      );
+      let insertedCount = 0;
+      let skippedDuplicatesCount = 0;
+      const imported = parsed.map((item) => {
+        const res = upsertDbqReferenceSample({
+          ...item,
+          createdBy,
+        });
+        if (res.inserted) insertedCount += 1;
+        else skippedDuplicatesCount += 1;
+        return res.sample;
+      });
       return jsonOk(
         {
           imported,
           count: imported.length,
+          insertedCount,
+          skippedDuplicatesCount,
           sourceFile: file.name,
         },
         201,

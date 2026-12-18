@@ -831,28 +831,21 @@ export function EssayWorkbenchView({
         return (
           <div className="space-y-3">
             <div className="card flex flex-wrap items-center justify-between gap-3 py-3">
-              <div className="space-y-0.5">
-                <p className="text-sm font-bold text-slate-900">選擇作答方式</p>
-                <p className="text-meta">
-                  {answerMode === "direct"
-                    ? "目前為「直接作答」模式，可立即撰寫論述全文並提交 AI 診斷。"
-                    : "目前為「分階段引導」模式，可依步驟建構框架或隨時切換為直接作答。"}
-                </p>
-              </div>
+              <p className="text-sm font-bold text-slate-900">作答方式</p>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   className={`chip ${answerMode === "direct" ? "chip--selected" : ""}`}
                   onClick={() => switchToMode("direct")}
                 >
-                  📝 直接作答（跳過前導步驟）
+                  📝 直接作答
                 </button>
                 <button
                   type="button"
                   className={`chip ${answerMode === "staged" ? "chip--selected" : ""}`}
                   onClick={() => switchToMode("staged")}
                 >
-                  🧭 分階段引導（{visibleStages.length === 2 ? "審題 → PEEL 單段" : "審題 → 大綱 → 段落 → 全文"}）
+                  🧭 分階段引導
                 </button>
               </div>
             </div>
@@ -862,7 +855,7 @@ export function EssayWorkbenchView({
                 className={`grid gap-2 ${visibleStages.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-4"}`}
                 aria-label="選擇論述自學階段"
               >
-                {visibleStages.map((stage, idx) => {
+                {visibleStages.map((stage) => {
                   const att = attemptsByStage[stage];
                   const done = att?.status === "submitted" || att?.status === "revised";
                   const active = activeStage === stage;
@@ -871,7 +864,13 @@ export function EssayWorkbenchView({
                       ? stage === "unpack"
                         ? "1. 審題思考"
                         : "2. 撰寫單段 (PEEL)"
-                      : `${idx + 1}. ${ESSAY_STAGE_SHORT_LABELS[stage]}`;
+                      : stage === "unpack"
+                        ? "1. 審題拆解"
+                        : stage === "outline"
+                          ? "2. 論綱與史實"
+                          : stage === "paragraph"
+                            ? "3. 單段精練"
+                            : "4. 完整論述";
                   return (
                     <button
                       key={stage}
@@ -895,7 +894,6 @@ export function EssayWorkbenchView({
                           <span className="badge badge-warning">草稿中</span>
                         ) : null}
                       </div>
-                      <p className="text-xs text-gray-600 mt-1">{ESSAY_STAGE_LABELS[stage]}</p>
                     </button>
                   );
                 })}
@@ -912,8 +910,8 @@ export function EssayWorkbenchView({
             <h2 className="text-lg font-bold">{ESSAY_STAGE_LABELS[activeStage]}</h2>
             <p className="text-xs text-gray-500 mt-0.5">
               {activeStage === "full"
-                ? `完整論述達 ${ESSAY_FULL_ESTIMATE_MIN_CHARS} 字以上會提供三維診斷及高中參考估算等級區間（目前約 ${liveCharCount} 字）。`
-                : `本階段提供三維形成性診斷與具體修訂建議，協助你先紮穩框架（目前約 ${liveCharCount} 字）。`}
+                ? `達 ${ESSAY_FULL_ESTIMATE_MIN_CHARS} 字以上會提供參考估算等級區間（目前約 ${liveCharCount} 字）。`
+                : `目前約 ${liveCharCount} 字`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -981,25 +979,16 @@ export function EssayWorkbenchView({
         {activeStage === "unpack" || activeStage === "outline" ? (
           <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-3 text-xs space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="font-bold text-indigo-950">
-                  🎯 AI 審題／大綱選擇題（MCQ）引導（可先選方向再自行補充史實）
-                </p>
-                <p className="text-slate-600">
-                  點選不同立場或檢查常見陷阱，系統會自動把思考骨架填入欄位，不代寫全文。
-                </p>
-              </div>
+              <p className="font-bold text-indigo-950">
+                {activeStage === "unpack" ? "🎯 審題選擇題引導" : "🎯 大綱選擇題引導"}
+              </p>
               <button
                 type="button"
                 className="btn btn-sm"
                 disabled={mcqLoading}
                 onClick={() => void toggleMcqScaffold()}
               >
-                {mcqLoading
-                  ? "正在分析題目可能性…"
-                  : mcqOpen
-                    ? "收起 MCQ 引導"
-                    : "🎯 開啟審題／大綱選擇題引導"}
+                {mcqLoading ? "載入中…" : mcqOpen ? "收起引導" : "開啟引導"}
               </button>
             </div>
             {mcqError ? <p className="text-red-700">{mcqError}</p> : null}
@@ -1011,32 +1000,32 @@ export function EssayWorkbenchView({
           essayMode === "s3-bridge" ? (
             <div className="grid gap-3">
               <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-semibold">1. 題目問甚麼？關鍵字與時期</span>
+                <span className="font-semibold">1. 關鍵字與時期</span>
                 {renderMcqHelper("commandWord")}
                 {renderMcqHelper("timeSpanCheck")}
                 <input
                   className="input"
-                  placeholder="例：題目問 1970 年代香港改革在多大程度上改善了市民生活"
+                  placeholder="例：1970年代香港改革如何改善市民生活"
                   value={draft.commandWord ?? ""}
                   onChange={(e) => updateDraft({ commandWord: e.target.value })}
                 />
               </div>
               <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-semibold">2. 我的中心立場或主要答案</span>
+                <span className="font-semibold">2. 我的立場</span>
                 {renderMcqHelper("stance")}
                 <input
                   className="input"
-                  placeholder="例：很大程度上改善了居住與廉潔環境，但部分基層問題仍未徹底解決"
+                  placeholder="例：很大程度上改善了生活，但仍有不足"
                   value={draft.stance ?? ""}
                   onChange={(e) => updateDraft({ stance: e.target.value })}
                 />
               </div>
               <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-semibold">3. 準備舉出的兩個歷史例子或對照角度</span>
+                <span className="font-semibold">3. 兩個歷史例子或對照</span>
                 {renderMcqHelper("otherFactorsPlanned")}
                 <textarea
                   className="input min-h-[76px]"
-                  placeholder="列出你想引用的史實（例如：十年建屋計劃、ICAC、保留傳統文化 vs 政治改革有限）…"
+                  placeholder="例：十年建屋計劃、ICAC、政治改革有限…"
                   value={draft.otherFactorsPlanned ?? ""}
                   onChange={(e) => updateDraft({ otherFactorsPlanned: e.target.value })}
                 />
@@ -1045,63 +1034,61 @@ export function EssayWorkbenchView({
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
               <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-semibold">1. 題目指令詞與核心問法</span>
+                <span className="font-semibold">1. 題目問法</span>
                 {renderMcqHelper("commandWord")}
                 <input
                   className="input"
-                  placeholder="例：「你是否同意（主要受…影響）」／「在多大程度上是分水嶺」"
+                  placeholder="例：是否同意／多大程度上是分水嶺"
                   value={draft.commandWord ?? ""}
                   onChange={(e) => updateDraft({ commandWord: e.target.value })}
                 />
               </div>
               <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-semibold">2. 時間跨度與預計分期</span>
+                <span className="font-semibold">2. 時間範圍與分期</span>
                 {renderMcqHelper("timeSpanCheck")}
                 <input
                   className="input"
-                  placeholder="例：1946–1997，分成戰後初期、70年代、80–97過渡期"
+                  placeholder="例：1946–1997（戰後初期、70年代、80–97年）"
                   value={draft.timeSpanCheck ?? ""}
                   onChange={(e) => updateDraft({ timeSpanCheck: e.target.value })}
                 />
               </div>
               <div className="flex flex-col gap-1.5 text-sm md:col-span-2">
-                <span className="font-semibold">3. 關鍵詞界定與因素歸類邊界（防歸類錯置）</span>
+                <span className="font-semibold">3. 關鍵詞與範圍</span>
                 {renderMcqHelper("keyTermsDefinition")}
                 <textarea
                   className="input min-h-[76px]"
-                  placeholder="界定題目核心詞彙，並釐清哪些屬於題目主角範疇、哪些屬於其他因素範疇…"
+                  placeholder="簡述核心詞義及題目焦點…"
                   value={draft.keyTermsDefinition ?? ""}
                   onChange={(e) => updateDraft({ keyTermsDefinition: e.target.value })}
                 />
               </div>
               <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-semibold">4. 我的中心立場</span>
+                <span className="font-semibold">4. 中心立場</span>
                 {renderMcqHelper("stance")}
                 <input
                   className="input"
-                  placeholder="例：大程度上同意／小程度上同意／鎖定單一最重要角色"
+                  placeholder="例：大程度上同意／小程度上同意"
                   value={draft.stance ?? ""}
                   onChange={(e) => updateDraft({ stance: e.target.value })}
                 />
               </div>
               <div className="flex flex-col gap-1.5 text-sm">
-                <span className="font-semibold">5. 評量量尺（Yardstick）或比較準則</span>
+                <span className="font-semibold">5. 比較準則</span>
                 {renderMcqHelper("yardstick")}
                 <input
                   className="input"
-                  placeholder="例：先決條件 vs. 輔助條件／影響時長／奠定基礎 vs. 實質突破"
+                  placeholder="例：先決條件 vs. 輔助條件／影響時長"
                   value={draft.yardstick ?? ""}
                   onChange={(e) => updateDraft({ yardstick: e.target.value })}
                 />
               </div>
               <div className="flex flex-col gap-1.5 text-sm md:col-span-2">
-                <span className="font-semibold">
-                  6. 必須涵蓋的對照面向（其他因素／延續面／地區多國）
-                </span>
+                <span className="font-semibold">6. 對照面向／其他因素</span>
                 {renderMcqHelper("otherFactorsPlanned")}
                 <textarea
                   className="input min-h-[76px]"
-                  placeholder="列出你計劃比較的其他因素（防「無比較」）、分水嶺延續面，或地區內多個國家…"
+                  placeholder="列出要比較的其他因素、延續面或不同國家…"
                   value={draft.otherFactorsPlanned ?? ""}
                   onChange={(e) => updateDraft({ otherFactorsPlanned: e.target.value })}
                 />
@@ -1115,7 +1102,7 @@ export function EssayWorkbenchView({
           <div className="flex flex-col gap-4">
             {renderMcqHelper("outlineAngles")}
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">中心立場句與評量量尺</span>
+              <span className="font-semibold">中心立場句與比較準則</span>
               <textarea
                 className="input min-h-[70px]"
                 placeholder="用 2–3 句清楚寫出你的立場、預計涵蓋的主要時期及比較準則…"
@@ -1554,7 +1541,7 @@ export function EssayWorkbenchView({
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t" style={{ borderColor: "var(--border)" }}>
           <p className="text-xs text-gray-500">
-            每次提交都會保留版本快照（V1、V2…），方便修訂前後對比進步。
+            提交後會自動保存版本（V1、V2…）。
           </p>
           <button
             type="button"
@@ -1563,10 +1550,10 @@ export function EssayWorkbenchView({
             onClick={() => void handleSubmitForFeedback()}
           >
             {submitting
-              ? "正在分析論證與校本史實…"
+              ? "正在分析…"
               : submissions.length > 0
-                ? `提交修訂稿（V${submissions.length + 1}）並取得 AI 回饋`
-                : "提交並取得 AI 形成性回饋"}
+                ? `提交修訂（V${submissions.length + 1}）`
+                : "提交取得回饋"}
           </button>
         </div>
       </section>

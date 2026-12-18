@@ -16,6 +16,35 @@
 
 ---
 
+## [未發布] — 2026-12-18（四十七）：論述題介面精簡與 500 修正、DBQ 本機 HIST 資料夾雙軌批次上載與 GCS 圖片鏡像
+
+### 新增
+
+- **DBQ 本機 `HIST` 資料夾自動掃描與雙軌批次上載**：
+  - 新增共用瀏覽器／CLI 分類器 [hist-dbq-scanner.ts](src/lib/hist-dbq-scanner.ts)，自動把本機 `HIST` 目錄分流為「校本圖片與地圖（含 `高中\地圖`）」、「CSV／TSV 數據表」、「校本 DOCX 內嵌圖像與數據表擷取」及「🔒 出版社題庫／模擬試卷參考庫（僅存伺服器端 `dbq_reference_samples`，學生永不可見）」，並自動排除學生名單 `.xlsx`/`.xls`、學生佳作、`其它文件`、課業封面、純論述題檔（如 `雅集書本論述題`、`PP2`、`NJCLN`）與不教範圍（`0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`）。
+  - 新增 `POST /api/teacher/dbq/media/import-docx`（自動擷取校本 `.docx` 內嵌 PNG/JPG/WebP/GIF 圖片與 HTML 表格並嘗試產生 SVG 折線／棒形圖，支援重複去重）、`POST /api/teacher/dbq/media/batch-verify`（一鍵批量核實待核實史料）；`GET/POST /api/teacher/dbq/media` 提升列表上限至 400 筆並支援 `deduplicate`；`POST /api/teacher/dbq/references` 支援傳入 `relativePath` 準確推斷階段與課題並回傳 `insertedCount`／`skippedDuplicatesCount`。
+  - [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 新增「📂 本機資料夾批次上載（HIST）」面板（支援 `webkitdirectory` 選擇資料夾、各類來源勾選、待上載清單逐項剔除、超過 4.5 MB 圖片前端自動壓縮、即時進度條／停止控制）及史料庫狀態／階段篩選與「✅ 一鍵核實待核實項目」按鈕。
+  - 新增本機 CLI 工具 [scan-upload-hist-dbq.ts](scripts/scan-upload-hist-dbq.ts)（`npm run dbq:scan-hist`，支援 `--dry-run`、`--apply-local` 及 `--remote`）。
+- **Cloud Run DBQ 圖片資產 GCS 鏡像持久化**：
+  - 新增 [dbq-asset-gcs-mirror.ts](src/server/storage/dbq-asset-gcs-mirror.ts) 並於 [storage/index.ts](src/server/storage/index.ts) 以 `MirroredLocalStorageProvider` 包裝本機儲存；當環境啟用 `BACKUP_BUCKET` 時，存入 `dbq-assets/` 的圖片會自動鏡像至 `gs://<BACKUP_BUCKET>/<BACKUP_PREFIX>/dbq-assets/`，容器冷啟動後若本機檔案遺失會自動由 Cloud Storage 還原並寫回快取。
+
+### 變更
+
+- **進階訓練分頁名稱統一為「論述題」**：[AdvancedSectionTabs.tsx](src/components/AdvancedSectionTabs.tsx)、[advanced/page.tsx](src/app/advanced/page.tsx)、[dbq/page.tsx](src/app/dbq/page.tsx) 與 [essay/page.tsx](src/app/essay/page.tsx) 將分頁卡標題由「歷史論述 (Beta)／初中論述 (Beta)」統一改為「論述題」。
+- **精簡論述工作台階段一（審題拆解）介面文字**：[EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 與 [essay-stage-mcq.ts](src/server/services/essay-stage-mcq.ts) 刪去冗長說明句（如「點選不同立場或檢查常見陷阱…」「本階段提供三維形成性診斷…」）與「評量量尺（Yardstick）」術語，並縮短階段導覽卡、各欄標籤及按鈕文案以降低閱讀壓力。
+
+### 修正
+
+- **修正 AI 生成論述題提交回饋時的 HTTP 500 錯誤**：[essay-feedback.ts](src/server/services/essay-feedback.ts) 的 `collectEssayGroundingSources()` 層一查詢原誤用 `material_documents` 不存在的欄位 `md.title`，導致具有 `blueprint.anchorBlockIds` 的 AI 生成論述題（如 `essay_c31fbb50b78a4f60`）在資料庫有已開放教材時拋出 `SqliteError: no such column: md.title` 並回傳 HTTP 500。已改為查詢 `md.file_name`（去除副檔名作標題）並加上 `try/catch` 保護。
+
+### 驗證
+
+- [tests/essay-self-study.test.ts](tests/essay-self-study.test.ts) 新增錨點教材依據檢索回歸測試（涵蓋 `anchorBlockIds` 與可發布 `material_documents`）；
+- 新增 [tests/dbq-hist-batch-import.test.ts](tests/dbq-hist-batch-import.test.ts) 驗證 `HIST` 分類器、`import-docx` 擷取與去重、`batch-verify`、`references` `relativePath` 推斷與 GCS 鏡像還原；
+- [tests/authz-negative.test.ts](tests/authz-negative.test.ts) 登錄並驗證 `POST /api/teacher/dbq/media/import-docx` 與 `POST /api/teacher/dbq/media/batch-verify` 權限邊界。
+
+---
+
 ## [未發布] — 2026-12-17（四十六）：考試日同樣不計（修訂四十五）
 
 ### 變更

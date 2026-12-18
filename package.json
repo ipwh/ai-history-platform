@@ -18,6 +18,7 @@
     "import:materials": "tsx scripts/import-materials.ts",
     "import:history-docx": "tsx scripts/import-history-docx-assets.ts",
     "dbq:eval": "tsx scripts/dbq-golden-eval.ts",
+    "dbq:scan-hist": "tsx scripts/scan-upload-hist-dbq.ts",
     "generate:questions": "tsx scripts/generate-question-bank.ts",
     "fix:chronology-stem": "tsx scripts/fix-chronology-stem-years.ts",
     "publish:drafts": "tsx scripts/publish-draft-questions.ts",

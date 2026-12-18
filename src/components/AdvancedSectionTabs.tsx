@@ -14,7 +14,7 @@ interface AdvancedSectionTabsProps {
 export function AdvancedSectionTabs({
   active,
   showEssay,
-  essayLabel = "歷史論述 (Beta)",
+  essayLabel = "論述題",
 }: AdvancedSectionTabsProps) {
   return (
     <section className="advanced-header mb-5">

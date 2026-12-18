@@ -11,7 +11,7 @@ export const metadata = { title: `歷史論述自學 (Beta) ｜ ${SITE_NAME}` };
 export default async function EssayPage() {
   const { user, accessState, essayMode, demoMode } = await guardSeniorEssayPage("/essay");
   const showEssay = essayMode !== "denied";
-  const essayLabel = essayMode === "s3-bridge" ? "初中論述 (Beta)" : "歷史論述 (Beta)";
+  const essayLabel = "論述題";
 
   if (essayMode === "denied") {
     if (accessState === "unverified") {

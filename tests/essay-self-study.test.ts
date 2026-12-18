@@ -10,6 +10,7 @@ import { closeDefaultDatabase, getDb } from "@/server/db/connection";
 import { ensureLearner } from "@/server/repositories/learners";
 import {
   addTeacherNoteToEssaySubmission,
+  createEssayPrompt,
   createEssayReferenceSample,
   createEssaySubmission,
   ensureStarterEssayPrompts,
@@ -24,6 +25,7 @@ import {
 } from "@/server/repositories/essays";
 import {
   applyCalibratedBandGuardrails,
+  collectEssayGroundingSources,
   countEssayChars,
   detectOutOfRangeYears,
   detectSimplifiedChineseNotice,
@@ -789,5 +791,94 @@ describe("DSE 歷史科論述題（卷二）自學模組", () => {
     expect(essayRetryFetch).toHaveBeenCalledTimes(2);
     expect(essayRetried.usedDemoFallback).toBe(false);
     expect(essayRetried.prompt.title).toBe("戰後香港工業與金融轉型之主要因素");
+  });
+
+  it("錨點教材依據檢索：帶有 anchorBlockIds 與可發布文件時不會因 md.title 缺失導致 500，並正確擷取 file_name", async () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `INSERT OR IGNORE INTO topics (id, title, description, published, sort_order, created_at, updated_at)
+       VALUES ('hs-topic-1', '二十世紀香港的現代化與蛻變', '', 1, 1, ?, ?)`,
+    ).run(now, now);
+    db.prepare(
+      `INSERT OR IGNORE INTO sections (id, topic_id, title, summary, match_keywords_json, sort_order, created_at, updated_at)
+       VALUES ('sec-hk-econ', 'hs-topic-1', '戰後工業化與金融中心興起', '', '[]', 1, ?, ?)`,
+    ).run(now, now);
+    db.prepare(
+      `INSERT INTO material_documents
+        (id, file_name, kind, mime_type, size_bytes, status, block_count, image_count, topic_id,
+         created_at, student_distribution, rights_confirmed_at, rights_confirmed_by)
+       VALUES ('doc-hk-notes', '中五歷史：香港現代化筆記.docx', 'uploaded',
+               'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+               1024, 'ready', 1, 0, 'hs-topic-1', ?, 1, ?, 'test:setup')`,
+    ).run(now, now);
+    db.prepare(
+      `INSERT INTO material_blocks
+        (id, document_id, topic_id, section_id, sort_order, type, level, text, source_location, created_at)
+       VALUES ('blk-hk-anchor-1', 'doc-hk-notes', 'hs-topic-1', 'sec-hk-econ', 1, 'paragraph', 1,
+               '1950年代大量內地資金、技術與勞動力南來，配合韓戰禁運下香港從轉口港轉型為製造業中心。',
+               '第 2 頁', ?)`,
+    ).run(now);
+
+    const prompt = createEssayPrompt({
+      title: "戰後香港經濟轉型主因",
+      promptText: "「1950 至 1970 年代香港工業起飛主要受本地條件促成。」你是否同意此說？",
+      stage: "senior",
+      curriculumTheme: "A",
+      topicIds: ["hs-topic-1"],
+      sectionIds: ["sec-hk-econ"],
+      essayType: "factor-weighing",
+      timeSpan: "1950–1979",
+      studentHints: {
+        timeSpanHint: "涵蓋 1950 至 1970 年代",
+        keyConcepts: ["轉口港轉型", "加工業"],
+        thinkingAngles: ["本地條件", "國際環境"],
+        comparisonTip: "比較直接推動與結構基礎",
+      },
+      blueprint: {
+        requiredPeriods: ["1950–1959", "1960–1979"],
+        timeBounds: { startYear: 1950, endYear: 1979 },
+        requiredDimensions: ["本地條件", "國際環境"],
+        factorCategories: {
+          targetLabel: "本地條件",
+          targetExamples: ["勞動力", "資金技術"],
+          otherLabel: "國際環境",
+          otherExamples: ["韓戰禁運", "歐美市場"],
+          boundaryWarnings: ["不可把韓戰禁運歸類為本地內部政策"],
+        },
+        keyFactsChecklist: ["韓戰禁運", "加工業"],
+        requiresOtherFactorsComparison: true,
+        requiresContinuityCounter: false,
+        requiresSingleSuperlative: false,
+        requiresMultiCountryRegionalScope: false,
+        commonPitfalls: ["無比較"],
+        comparisonCriteriaHints: ["先決條件與催化條件"],
+        anchorBlockIds: ["blk-hk-anchor-1"],
+      },
+      origin: "ai-reference-draft",
+      status: "published",
+      createdBy: "student:test-anchor",
+    });
+
+    const grounding = collectEssayGroundingSources(prompt, "1950年代香港由轉口貿易轉向輕工業製造。");
+    expect(grounding.sources.length).toBeGreaterThanOrEqual(1);
+    expect(grounding.sources[0]?.documentTitle).toBe("中五歷史：香港現代化筆記");
+    expect(grounding.sources[0]?.excerpt).toContain("1950年代大量內地資金");
+
+    const outcome = await evaluateEssaySubmission({
+      prompt,
+      stage: "unpack",
+      draft: {
+        commandWord: "同意程度與主因比較",
+        timeSpanCheck: "1950–1979 年",
+        stance: "大程度上同意本地條件為基礎",
+        yardstick: "區分結構基礎與外部催化條件",
+        otherFactorsPlanned: "對照韓戰禁運與歐美市場需求",
+      },
+      previousSubmission: null,
+    });
+    expect(outcome.feedback.stage).toBe("unpack");
+    expect(outcome.feedback.sources[0]?.documentTitle).toBe("中五歷史：香港現代化筆記");
   });
 });

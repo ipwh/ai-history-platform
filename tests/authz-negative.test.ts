@@ -326,6 +326,19 @@ const ROUTES: RouteCase[] = [
     body: { title: "測試", provenance: "" },
   },
   {
+    target: "POST /api/teacher/dbq/media/import-docx",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/media/import-docx/route"),
+  },
+  {
+    target: "POST /api/teacher/dbq/media/batch-verify",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/media/batch-verify/route"),
+    body: { ids: ["missing-media"], verifiedForStudents: true },
+  },
+  {
     target: "PATCH /api/teacher/dbq/media/[mediaId]",
     method: "PATCH",
     adminOnly: false,
