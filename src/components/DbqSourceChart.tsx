@@ -133,6 +133,144 @@ export function DbqSourceChartView({ chartData }: { chartData: DbqSourceChart })
     );
   }
 
+  if (chartType === "horizontal-bar") {
+    const hWidth = 560;
+    const hPadLeft = 116;
+    const hPadRight = 54;
+    const hPadTop = 20;
+    const hPadBottom = 34;
+    const rowH = Math.max(36, series.length * 16 + 14);
+    const hHeight = hPadTop + hPadBottom + categories.length * rowH;
+    const hPlotW = hWidth - hPadLeft - hPadRight;
+
+    const hAllVals = series.flatMap((s) => categories.map((_, idx) => s.values[idx] ?? 0));
+    const hRawMax = Math.max(0, ...hAllVals);
+    const hRawMin = Math.min(0, ...hAllVals);
+    const hMax = hRawMax === hRawMin ? hRawMax + 10 : hRawMax * 1.15;
+    const hMin = hRawMin < 0 ? hRawMin * 1.15 : 0;
+    const hRange = Math.max(1e-6, hMax - hMin);
+    const xFor = (val: number) => hPadLeft + ((val - hMin) / hRange) * hPlotW;
+    const zeroX = xFor(0);
+    const hTicks = [0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+      const val = hMin + ratio * hRange;
+      return { val, x: xFor(val) };
+    });
+
+    return (
+      <figure className="space-y-2 rounded-lg border border-slate-200 bg-white p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <figcaption className="text-xs font-bold text-slate-800">
+            📊 {title || "歷史統計圖表"}
+          </figcaption>
+          {unit && <span className="text-[11px] text-slate-500">單位：{unit}</span>}
+        </div>
+        <svg
+          viewBox={`0 0 ${hWidth} ${hHeight}`}
+          className="w-full"
+          role="img"
+          aria-label={title || "歷史橫向棒形圖"}
+        >
+          <title>{title || "歷史橫向棒形圖"}</title>
+          {hTicks.map((t, idx) => (
+            <g key={idx}>
+              <line
+                x1={t.x}
+                y1={hPadTop}
+                x2={t.x}
+                y2={hHeight - hPadBottom}
+                stroke="#e2e8f0"
+                strokeWidth="1"
+              />
+              <text
+                x={t.x}
+                y={hHeight - 12}
+                textAnchor="middle"
+                fontSize="10"
+                fill="#64748b"
+              >
+                {formatTick(t.val)}
+              </text>
+            </g>
+          ))}
+          <line
+            x1={zeroX}
+            y1={hPadTop}
+            x2={zeroX}
+            y2={hHeight - hPadBottom}
+            stroke="#94a3b8"
+            strokeWidth="1.2"
+          />
+          {categories.map((cat, cIdx) => {
+            const rowTop = hPadTop + cIdx * rowH;
+            const innerH = rowH - 10;
+            const barH = Math.max(8, innerH / series.length - 2);
+            const firstBarY = rowTop + (rowH - series.length * (barH + 2)) / 2;
+            return (
+              <g key={cIdx}>
+                <text
+                  x={hPadLeft - 8}
+                  y={rowTop + rowH / 2 + 3.5}
+                  textAnchor="end"
+                  fontSize="10"
+                  fill="#334155"
+                >
+                  {cat.length > 10 ? `${cat.slice(0, 9)}…` : cat}
+                </text>
+                {series.map((s, sIdx) => {
+                  const val = s.values[cIdx] ?? 0;
+                  const valX = xFor(val);
+                  const rectX = Math.min(valX, zeroX);
+                  const rectW = Math.max(2, Math.abs(zeroX - valX));
+                  const y = firstBarY + sIdx * (barH + 2);
+                  const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+                  return (
+                    <g key={sIdx}>
+                      <rect
+                        x={rectX}
+                        y={y}
+                        width={rectW}
+                        height={barH}
+                        rx="2"
+                        fill={color}
+                      />
+                      <text
+                        x={val >= 0 ? rectX + rectW + 4 : rectX - 4}
+                        y={y + barH / 2 + 3.5}
+                        textAnchor={val >= 0 ? "start" : "end"}
+                        fontSize="9.5"
+                        fontWeight="600"
+                        fill="#334155"
+                      >
+                        {formatTick(val)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })}
+        </svg>
+        {series.length > 1 && (
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-1 text-[11px] text-slate-700">
+            {series.map((s, idx) => (
+              <span key={idx} className="flex items-center gap-1">
+                <span
+                  className="inline-block h-2.5 w-2.5 rounded-sm"
+                  style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }}
+                />
+                {s.name}
+              </span>
+            ))}
+          </div>
+        )}
+      </figure>
+    );
+  }
+
+  const hasNegative = series.some((s) => categories.some((_, cIdx) => (s.values[cIdx] ?? 0) < 0));
+  const effectiveCartesianType =
+    chartType === "stacked-bar" && hasNegative ? "bar" : chartType;
+
   const width = 560;
   const height = 260;
   const padLeft = 56;
@@ -142,10 +280,19 @@ export function DbqSourceChartView({ chartData }: { chartData: DbqSourceChart })
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
-  const allValues = series.flatMap((s) => categories.map((_, idx) => s.values[idx] ?? 0));
+  const colSums =
+    effectiveCartesianType === "stacked-bar"
+      ? categories.map((_, cIdx) =>
+          series.reduce((sum, s) => sum + Math.max(0, s.values[cIdx] ?? 0), 0),
+        )
+      : [];
+  const allValues =
+    effectiveCartesianType === "stacked-bar"
+      ? colSums
+      : series.flatMap((s) => categories.map((_, idx) => s.values[idx] ?? 0));
   const rawMax = Math.max(0, ...allValues);
-  const rawMin = Math.min(0, ...allValues);
-  const maxVal = rawMax === rawMin ? rawMax + 10 : rawMax * 1.12;
+  const rawMin = effectiveCartesianType === "stacked-bar" ? 0 : Math.min(0, ...allValues);
+  const maxVal = rawMax === rawMin ? rawMax + 10 : rawMax * 1.15;
   const minVal = rawMin < 0 ? rawMin * 1.12 : 0;
   const range = Math.max(1e-6, maxVal - minVal);
 
@@ -206,7 +353,72 @@ export function DbqSourceChartView({ chartData }: { chartData: DbqSourceChart })
           strokeWidth="1.2"
         />
 
-        {chartType === "bar" &&
+        {effectiveCartesianType === "stacked-bar" &&
+          categories.map((cat, cIdx) => {
+            const barW = Math.min(48, Math.max(16, stepW * 0.56));
+            const x = padLeft + cIdx * stepW + (stepW - barW) / 2;
+            const total = colSums[cIdx] ?? 0;
+            let accVal = 0;
+            return (
+              <g key={cIdx}>
+                {series.map((s, sIdx) => {
+                  const val = Math.max(0, s.values[cIdx] ?? 0);
+                  if (val === 0) return null;
+                  const bottomY = yFor(accVal);
+                  const topY = yFor(accVal + val);
+                  accVal += val;
+                  const rectH = Math.max(1, bottomY - topY);
+                  const color = CHART_COLORS[sIdx % CHART_COLORS.length];
+                  return (
+                    <g key={sIdx}>
+                      <rect
+                        x={x}
+                        y={topY}
+                        width={barW}
+                        height={rectH}
+                        fill={color}
+                        stroke="#ffffff"
+                        strokeWidth="1"
+                      />
+                      {rectH >= 15 && (
+                        <text
+                          x={x + barW / 2}
+                          y={topY + rectH / 2 + 3.5}
+                          textAnchor="middle"
+                          fontSize="9"
+                          fontWeight="600"
+                          fill="#ffffff"
+                        >
+                          {formatTick(val)}
+                        </text>
+                      )}
+                    </g>
+                  );
+                })}
+                <text
+                  x={x + barW / 2}
+                  y={yFor(total) - 5}
+                  textAnchor="middle"
+                  fontSize="9.5"
+                  fontWeight="700"
+                  fill="#1e293b"
+                >
+                  {formatTick(total)}
+                </text>
+                <text
+                  x={padLeft + cIdx * stepW + stepW / 2}
+                  y={height - 16}
+                  textAnchor="middle"
+                  fontSize="10"
+                  fill="#334155"
+                >
+                  {cat.length > 10 ? `${cat.slice(0, 9)}…` : cat}
+                </text>
+              </g>
+            );
+          })}
+
+        {effectiveCartesianType === "bar" &&
           categories.map((cat, cIdx) => {
             const groupPad = Math.max(4, stepW * 0.16);
             const innerW = Math.max(8, stepW - groupPad * 2);

@@ -319,12 +319,12 @@ export function ensureStarterDbqPrompts(): void {
     }
   }
 
-  // 冪等回填內建種子漫畫的靜態 SVG 圖檔路徑，確保舊資料庫也能顯示漫畫圖片
+  // 冪等回填內建種子漫畫的靜態 SVG 圖檔路徑，以及數據表／圖表結構化資料（tableData／chartData）
   const backfillSourcesStmt = db.prepare(
     `UPDATE dbq_prompts SET sources_json = ?, updated_at = ? WHERE id = ? AND created_by = 'system'`,
   );
   for (const seed of STARTER_DBQ_PROMPTS) {
-    if (!seed.sources.some((s) => Boolean(s.imageUrl))) continue;
+    if (!seed.sources.some((s) => Boolean(s.imageUrl || s.tableData || s.chartData))) continue;
     const row = db
       .prepare("SELECT sources_json FROM dbq_prompts WHERE id = ? AND created_by = 'system'")
       .get(seed.id) as { sources_json: string } | undefined;
@@ -333,14 +333,23 @@ export function ensureStarterDbqPrompts(): void {
     let changed = false;
     const patchedSources = currentSources.map((src, idx) => {
       const seedSrc = seed.sources[idx] ?? seed.sources.find((s) => s.label === src.label);
-      if (!seedSrc?.imageUrl || src.imageUrl?.trim()) return src;
-      changed = true;
-      return {
-        ...src,
-        imageUrl: seedSrc.imageUrl,
-        imageAlt: src.imageAlt || seedSrc.imageAlt,
-        imageCaption: src.imageCaption || seedSrc.imageCaption,
-      };
+      if (!seedSrc) return src;
+      const next = { ...src };
+      if (seedSrc.imageUrl && !src.imageUrl?.trim()) {
+        next.imageUrl = seedSrc.imageUrl;
+        next.imageAlt = src.imageAlt || seedSrc.imageAlt;
+        next.imageCaption = src.imageCaption || seedSrc.imageCaption;
+        changed = true;
+      }
+      if (seedSrc.tableData && !src.tableData) {
+        next.tableData = seedSrc.tableData;
+        changed = true;
+      }
+      if (seedSrc.chartData && !src.chartData) {
+        next.chartData = seedSrc.chartData;
+        changed = true;
+      }
+      return next;
     });
     if (changed) {
       backfillSourcesStmt.run(JSON.stringify(patchedSources), now, seed.id);

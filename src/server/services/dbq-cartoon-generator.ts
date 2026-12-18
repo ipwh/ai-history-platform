@@ -6,9 +6,15 @@
  *      自動呼叫 Gemini / Vertex AI 原生生圖模型繪製復古報章政治漫畫並寫入 `dbq_assets`。
  *   2. Cloud Run 重啟後 `/tmp/data/uploads` 暫存遺失時，可依原題目資料描述即時重繪寫回原儲存位置。
  */
+import { inferCartoonOrPosterSourceType } from "@/lib/dbq-source-display";
 import { getServerConfig, isDemoLlmMode, type ServerConfig } from "../config";
 import { newId } from "../db/connection";
-import { fetchGcpMetadataAccessToken } from "../llm/chat-client";
+import {
+  fetchGcpMetadataAccessToken,
+  requestGeminiJsonCompletion,
+  requestJsonCompletion,
+  type ChatMessage,
+} from "../llm/chat-client";
 import {
   createDbqAssetRecord,
   getDbqAssetById,
@@ -112,26 +118,90 @@ function resolveCartoonImageModels(): string[] {
   return Array.from(new Set(list));
 }
 
-function buildCartoonPrompt(source: {
-  sourceType: string;
-  title: string;
-  provenance: string;
-  content: string;
-  imageAlt?: string;
-}): string {
+export interface CartoonTextRequirements {
+  bottomCaption: string | null;
+  requiredLabels: string[];
+}
+
+export function extractCartoonTextRequirements(description: string): CartoonTextRequirements {
+  const text = description.trim();
+  if (!text) {
+    return { bottomCaption: null, requiredLabels: [] };
+  }
+
+  const bottomMatch =
+    /(?:漫畫|圖畫|畫面)?(?:下方|底部|底端|正下方|圖下)(?:有|寫有|寫著|印有|附有|標示|配以)?(?:一行|一段|一句)?(?:文字|標題|旁白|圖說|對白|字句|說明)?[：:\s]*[「『"“]([^」』"”]{2,48})[」』"”]/.exec(
+      text,
+    ) ??
+    /(?:旁白|配文|圖說)(?:寫著|寫道|寫有|為)?[：:\s]*[「『"“]([^」』"”]{2,48})[」』"”]/.exec(
+      text,
+    );
+  const bottomCaption = bottomMatch?.[1]?.trim() || null;
+
+  const labels: string[] = [];
+  const seen = new Set<string>();
+  const labelRe = /[「『]([^」』]{1,48})[」』]/g;
+  let match: RegExpExecArray | null;
+  while ((match = labelRe.exec(text)) !== null) {
+    const label = match[1].trim();
+    if (!label || label === bottomCaption || seen.has(label)) continue;
+    seen.add(label);
+    labels.push(label);
+  }
+
+  return {
+    bottomCaption,
+    requiredLabels: labels,
+  };
+}
+
+export function buildCartoonPrompt(
+  source: {
+    sourceType: string;
+    title: string;
+    provenance: string;
+    content: string;
+    imageAlt?: string;
+  },
+  retryFeedback?: string,
+): string {
   const kindText =
     source.sourceType === "poster"
       ? "historical propaganda or public notice poster illustration"
       : "classic 20th-century editorial political cartoon";
   const description = source.imageAlt?.trim() || source.content.trim();
-  return [
+  const requirements = extractCartoonTextRequirements(description);
+
+  const lines = [
     `Create a clear, high-contrast ${kindText} suitable for a secondary school history exam (HKDSE DBQ).`,
     "Visual style: vintage newspaper ink-line drawing with subtle cross-hatching and muted sepia/parchment paper tone, clean composition, no watermarks, no modern UI frames.",
     `Title / Topic: ${source.title}`,
     `Historical context / Provenance: ${source.provenance}`,
-    `Scene details to depict faithfully: ${description}`,
-    "If there are labels, signs, or speech bubbles shown in the scene description, render short, legible Traditional Chinese labels matching the description (or clear symbolic emblems if labels are long).",
-  ].join("\n");
+    `Scene details to depict faithfully (include EVERY character, object, action, and prop described): ${description}`,
+    "Typography rule: ALL in-scene labels, signs, speech bubbles, and captions MUST be rendered in crisp, bold, legible Traditional Chinese (繁體中文) dark-ink lettering — NEVER omit them, NEVER replace them with blank shapes, and NEVER convert to Simplified Chinese or gibberish.",
+  ];
+
+  if (requirements.requiredLabels.length > 0) {
+    lines.push(
+      `MANDATORY IN-SCENE TEXT LABELS (every single item below MUST appear clearly inside the scene on its corresponding object, umbrella, sign, or speech bubble): ${requirements.requiredLabels
+        .map((label) => `「${label}」`)
+        .join("、")}.`,
+    );
+  }
+
+  if (requirements.bottomCaption) {
+    lines.push(
+      `MANDATORY BOTTOM CAPTION BAR: Along the bottom edge inside the cartoon border, reserve a clean horizontal off-white/parchment caption strip and print this EXACT Traditional Chinese text centered in large, crisp dark-ink lettering: 「${requirements.bottomCaption}」.`,
+    );
+  }
+
+  if (retryFeedback?.trim()) {
+    lines.push(
+      `CRITICAL CORRECTION FROM PREVIOUS DRAFT: ${retryFeedback.trim()} Ensure every missing or illegible Traditional Chinese word is prominently and unmistakably drawn.`,
+    );
+  }
+
+  return lines.join("\n");
 }
 
 function extractImageFromResponse(
@@ -160,20 +230,11 @@ function extFromMime(mimeType: string): string {
   return ".png";
 }
 
-async function generateCartoonImage(source: {
-  sourceType: string;
-  title: string;
-  provenance: string;
-  content: string;
-  imageAlt?: string;
-}): Promise<{ bytes: Buffer; mimeType: string } | null> {
-  const config = getServerConfig();
-  const endpoint = resolveImageEndpoint(config);
-  if (!endpoint) return null;
-
-  const models = resolveCartoonImageModels();
-  const promptText = buildCartoonPrompt(source);
-
+async function requestImageFromModels(
+  endpoint: ImageGenerationEndpoint,
+  models: string[],
+  promptText: string,
+): Promise<{ bytes: Buffer; mimeType: string } | null> {
   for (const model of models) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), CARTOON_GENERATION_TIMEOUT_MS);
@@ -245,39 +306,168 @@ async function generateCartoonImage(source: {
   return null;
 }
 
+async function verifyCartoonImageWithVision(
+  image: { bytes: Buffer; mimeType: string },
+  source: { title: string },
+  requirements: CartoonTextRequirements,
+  config: ServerConfig,
+): Promise<{ passed: boolean; missingTexts: string[] }> {
+  const expectedTexts = [
+    ...requirements.requiredLabels,
+    ...(requirements.bottomCaption ? [requirements.bottomCaption] : []),
+  ];
+  if (expectedTexts.length === 0) {
+    return { passed: true, missingTexts: [] };
+  }
+  const v = config.visionLlm;
+  if (!v.configured || !v.baseUrl || !v.model) {
+    return { passed: true, missingTexts: [] };
+  }
+
+  try {
+    const messages: ChatMessage[] = [
+      {
+        role: "system",
+        content:
+          "你是歷史科政治漫畫品質核查員。請檢查附圖是否已清晰繪出所有指定繁體中文標語與底部文字。只輸出單一 JSON 物件：{ passed: boolean, missingTexts: string[], notes?: string }。",
+      },
+      {
+        role: "user",
+        content: [
+          `漫畫主題：${source.title}`,
+          "請逐項核對以下必備繁體中文文字是否已在附圖中清晰可見（不可遺漏、不可嚴重亂碼或變成無意義字元）：",
+          ...expectedTexts.map((t, i) => `${i + 1}. 「${t}」`),
+          "若全部皆可辨識，請回傳 { \"passed\": true, \"missingTexts\": [] }；若有任一項缺失或無法辨識，請設 passed: false 並於 missingTexts 列出遺漏的文字字串。",
+        ].join("\n"),
+        images: [
+          {
+            mimeType: image.mimeType,
+            base64: image.bytes.toString("base64"),
+            label: source.title,
+          },
+        ],
+      },
+    ];
+
+    const vOpts = {
+      apiKey: v.apiKey ?? "",
+      baseUrl: v.baseUrl,
+      model: v.model,
+      authMode: v.provider === "vertex-gemini" ? ("vertex-adc" as const) : ("api-key" as const),
+      timeoutMs: 15_000,
+      maxTokens: 512,
+      thinking: null,
+      reasoningEffort: null,
+      temperature: 0,
+    };
+
+    const res =
+      v.provider === "openai-compatible"
+        ? await requestJsonCompletion(vOpts, messages, "dbq-cartoon-verify")
+        : await requestGeminiJsonCompletion(vOpts, messages);
+
+    const obj = (res.data ?? {}) as Record<string, unknown>;
+    const passed = Boolean(obj.passed);
+    const missingTexts = Array.isArray(obj.missingTexts)
+      ? obj.missingTexts
+          .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+          .map((item) => item.trim())
+      : [];
+
+    if (passed) {
+      return { passed: true, missingTexts: [] };
+    }
+    return {
+      passed: false,
+      missingTexts: missingTexts.length > 0 ? missingTexts : expectedTexts,
+    };
+  } catch (err) {
+    console.warn(
+      "[dbq-cartoon-generator] Vision verification skipped after error:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return { passed: true, missingTexts: [] };
+  }
+}
+
+async function generateCartoonImage(source: {
+  sourceType: string;
+  title: string;
+  provenance: string;
+  content: string;
+  imageAlt?: string;
+}): Promise<{ bytes: Buffer; mimeType: string } | null> {
+  const config = getServerConfig();
+  const endpoint = resolveImageEndpoint(config);
+  if (!endpoint) return null;
+
+  const models = resolveCartoonImageModels();
+  const description = source.imageAlt?.trim() || source.content.trim();
+  const requirements = extractCartoonTextRequirements(description);
+  const promptText = buildCartoonPrompt(source);
+
+  const firstImage = await requestImageFromModels(endpoint, models, promptText);
+  if (!firstImage) return null;
+
+  if (requirements.requiredLabels.length > 0 || requirements.bottomCaption !== null) {
+    const verification = await verifyCartoonImageWithVision(
+      firstImage,
+      source,
+      requirements,
+      config,
+    );
+    if (!verification.passed && verification.missingTexts.length > 0) {
+      console.warn(
+        `[dbq-cartoon-generator] Vision check flagged missing cartoon text (${verification.missingTexts.join("、")}); retrying once.`,
+      );
+      const retryPrompt = buildCartoonPrompt(
+        source,
+        `上一次生成遺漏或未能清晰辨識以下必備繁體中文文字：${verification.missingTexts
+          .map((t) => `「${t}」`)
+          .join("、")}`,
+      );
+      const retriedImage = await requestImageFromModels(endpoint, models, retryPrompt);
+      if (retriedImage) return retriedImage;
+    }
+  }
+
+  return firstImage;
+}
+
 async function runEnsureDbqPromptCartoonImages(
   promptId: string,
 ): Promise<{ updated: boolean; generatedCount: number }> {
   const prompt = getDbqPromptInternal(promptId);
   if (!prompt) return { updated: false, generatedCount: 0 };
 
-  const visualIndices: number[] = [];
+  const visualEntries: { index: number; visualType: "cartoon" | "poster" }[] = [];
   for (let i = 0; i < prompt.sources.length; i += 1) {
     const src = prompt.sources[i];
-    if (src.sourceType !== "cartoon" && src.sourceType !== "poster") continue;
+    const visualType = inferCartoonOrPosterSourceType(src);
+    if (!visualType) continue;
     if (!src.imageUrl?.trim()) {
-      visualIndices.push(i);
+      visualEntries.push({ index: i, visualType });
       continue;
     }
     if (src.imageUrl.startsWith("/api/dbq/assets/")) {
       const assetId = extractAssetIdFromSource(src);
       if (!assetId) {
-        visualIndices.push(i);
+        visualEntries.push({ index: i, visualType });
         continue;
       }
       const asset = getDbqAssetById(assetId);
       if (!asset) {
-        visualIndices.push(i);
+        visualEntries.push({ index: i, visualType });
         continue;
       }
       const existingBytes = await readStoredFile(asset.storageLocator);
       if (!existingBytes) {
-        visualIndices.push(i);
+        visualEntries.push({ index: i, visualType });
       }
     }
   }
 
-  if (visualIndices.length === 0) {
+  if (visualEntries.length === 0) {
     return { updated: false, generatedCount: 0 };
   }
   if (!canGenerateDbqCartoonImage()) {
@@ -288,9 +478,9 @@ async function runEnsureDbqPromptCartoonImages(
   const storage = resolveStorageProvider();
   let generatedCount = 0;
 
-  for (const idx of visualIndices) {
+  for (const { index: idx, visualType } of visualEntries) {
     const src = nextSources[idx];
-    const generated = await generateCartoonImage(src);
+    const generated = await generateCartoonImage({ ...src, sourceType: visualType });
     if (!generated) continue;
 
     const existingAssetId = extractAssetIdFromSource(src);
@@ -300,10 +490,11 @@ async function runEnsureDbqPromptCartoonImages(
       await storage.save(existingAsset.storageLocator, generated.bytes);
       nextSources[idx] = {
         ...src,
+        sourceType: visualType,
         assetId: existingAsset.id,
         imageUrl: `/api/dbq/assets/${existingAsset.id}`,
         imageAlt: src.imageAlt || src.content || src.title,
-        imageCaption: src.imageCaption || src.title,
+        ...(src.imageCaption ? { imageCaption: src.imageCaption } : {}),
       };
       generatedCount += 1;
       continue;
@@ -321,10 +512,11 @@ async function runEnsureDbqPromptCartoonImages(
     });
     nextSources[idx] = {
       ...src,
+      sourceType: visualType,
       assetId,
       imageUrl: `/api/dbq/assets/${assetId}`,
       imageAlt: src.imageAlt || src.content || src.title,
-      imageCaption: src.imageCaption || src.title,
+      ...(src.imageCaption ? { imageCaption: src.imageCaption } : {}),
     };
     generatedCount += 1;
   }
@@ -373,16 +565,19 @@ export async function regenerateMissingCartoonAsset(
       const matchingSource =
         prompt.sources.find(
           (src) =>
-            (src.sourceType === "cartoon" || src.sourceType === "poster") &&
+            inferCartoonOrPosterSourceType(src) !== null &&
             extractAssetIdFromSource(src) === asset.id,
         ) ??
-        prompt.sources.find(
-          (src) => src.sourceType === "cartoon" || src.sourceType === "poster",
-        );
+        prompt.sources.find((src) => inferCartoonOrPosterSourceType(src) !== null);
 
       if (!matchingSource) return null;
 
-      const generated = await generateCartoonImage(matchingSource);
+      const resolvedType =
+        inferCartoonOrPosterSourceType(matchingSource) ?? matchingSource.sourceType;
+      const generated = await generateCartoonImage({
+        ...matchingSource,
+        sourceType: resolvedType,
+      });
       if (!generated) return null;
 
       await resolveStorageProvider().save(asset.storageLocator, generated.bytes);

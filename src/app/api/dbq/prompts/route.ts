@@ -2,8 +2,13 @@ import { dbqStageSchema } from "@/lib/dbq-types";
 import { levelFromClassName } from "@/lib/student-level";
 import { SENIOR_SECONDARY_LEVEL } from "@/lib/types";
 import { getRequestUser, resolveLearnerId } from "@/server/auth/guards";
+import { getServerConfig } from "@/server/config";
 import { handleRoute, jsonOk } from "@/server/http";
-import { listPublishedDbqPromptsForStudent } from "@/server/repositories/dbq";
+import {
+  listDbqMediaItems,
+  listPublishedDbqPromptsForStudent,
+} from "@/server/repositories/dbq";
+import { isTutorWebSearchProviderReady } from "@/server/services/tutor-web-search-provider";
 
 export const runtime = "nodejs";
 
@@ -27,9 +32,30 @@ export async function GET(request: Request) {
           ? "junior"
           : "senior";
 
+    const verifiedItems = listDbqMediaItems({ verifiedOnly: true, limit: 200 });
+    const verifiedMediaCountsByTopic: Record<string, number> = {};
+    for (const item of verifiedItems) {
+      verifiedMediaCountsByTopic[item.topicId] =
+        (verifiedMediaCountsByTopic[item.topicId] ?? 0) + 1;
+    }
+
+    const webCfg = getServerConfig().webSupplement;
+    const webSourcesEnabled =
+      webCfg.enabled &&
+      webCfg.mode !== "off" &&
+      webCfg.allowlist.length > 0 &&
+      (webCfg.searchEndpoint !== null ||
+        isTutorWebSearchProviderReady(webCfg.provider) ||
+        (webCfg.provider.fallback != null &&
+          isTutorWebSearchProviderReady(webCfg.provider.fallback)));
+
     return jsonOk({
       defaultStage,
       prompts,
+      aiCapabilities: {
+        verifiedMediaCountsByTopic,
+        webSourcesEnabled,
+      },
     });
   });
 }

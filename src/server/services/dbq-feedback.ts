@@ -1,3 +1,4 @@
+import { inferCartoonOrPosterSourceType } from "../../lib/dbq-source-display";
 import {
   DBQ_SKILL_META,
   dbqFeedbackSchema,
@@ -572,13 +573,17 @@ export function applyDbqSubCalibratedGuardrail(input: {
   }
 
   // 3. 漫畫／海報／態度推論題（>= 3 分）：只有態度結論、沒有線索推論
-  const hasVisualSource = prompt.sources.some(
-    (s) => s.sourceType === "cartoon" || s.sourceType === "poster" || s.sourceType === "photo" || s.sourceType === "map",
-  );
+  const hasVisualSource = prompt.sources.some((s) => {
+    const effectiveType = inferCartoonOrPosterSourceType(s) ?? s.sourceType;
+    return effectiveType === "cartoon" || effectiveType === "poster" || effectiveType === "photo" || effectiveType === "map";
+  });
   const isAttitudeOrCartoon =
     /態度|立場|看法|訊息|漫畫|海報|宣傳畫/.test(sub.question) ||
     (prompt.subSkills ?? []).includes("cartoon-reading") ||
-    prompt.sources.some((s) => s.sourceType === "cartoon" || s.sourceType === "poster");
+    prompt.sources.some((s) => {
+      const effectiveType = inferCartoonOrPosterSourceType(s) ?? s.sourceType;
+      return effectiveType === "cartoon" || effectiveType === "poster";
+    });
   if (isAttitudeOrCartoon && sub.marks >= 3) {
     const shortOpinionOnly = trimmed.length < 18 && !hasSourceCue;
     if (shortOpinionOnly || Boolean(llmFlags?.missingVisualClue)) {
@@ -953,8 +958,21 @@ export async function evaluateDbqSubmission(input: {
     .map((s) => {
       const tablePreview = s.tableData ? `\n${formatTableDataForPrompt(s.tableData)}` : "";
       const chartPreview = s.chartData ? `\n${formatChartDataForPrompt(s.chartData)}` : "";
+      if (tablePreview || chartPreview) {
+        return `【${s.label}：${s.title}】（${s.provenance}｜學生端只見下方圖表／表格，不顯示文字描述）${tablePreview}${chartPreview}`;
+      }
+      const effectiveType = inferCartoonOrPosterSourceType(s) ?? s.sourceType;
+      const isVisualWithImage =
+        (effectiveType === "cartoon" ||
+          effectiveType === "poster" ||
+          effectiveType === "photo" ||
+          effectiveType === "map") &&
+        Boolean(s.imageUrl?.trim());
+      if (isVisualWithImage) {
+        return `【${s.label}：${s.title}】（${s.provenance}｜學生端只見圖像，不顯示文字描述）\n[圖像線索參考] ${s.imageAlt || s.content}`;
+      }
       const imgNote = s.imageAlt ? `\n[圖像描述] ${s.imageAlt}` : "";
-      return `【${s.label}：${s.title}】（${s.provenance}）\n${s.content}${tablePreview}${chartPreview}${imgNote}`;
+      return `【${s.label}：${s.title}】（${s.provenance}）\n${s.content}${imgNote}`;
     })
     .join("\n\n");
 

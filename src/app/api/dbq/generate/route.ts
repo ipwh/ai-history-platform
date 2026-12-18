@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  dbqDataFormatSchema,
   dbqExamFormatSchema,
   dbqSkillSchema,
   dbqStageSchema,
@@ -25,6 +26,7 @@ const studentGenerateDbqSchema = z.object({
   skillType: dbqSkillSchema,
   examFormat: dbqExamFormatSchema.optional(),
   subSkills: z.array(dbqSubSkillSchema).optional(),
+  preferredDataFormat: dbqDataFormatSchema.optional(),
   customFocus: z.string().trim().max(200).optional(),
   useWebSources: z.boolean().optional(),
   preferNonTextFromLibrary: z.boolean().optional(),
@@ -72,6 +74,7 @@ export async function POST(request: Request) {
       skillType: body.skillType,
       examFormat: body.examFormat,
       subSkills: body.subSkills,
+      preferredDataFormat: body.preferredDataFormat,
       customFocus: body.customFocus,
       useWebSources: body.useWebSources,
       preferNonTextFromLibrary: body.preferNonTextFromLibrary,
@@ -90,6 +93,7 @@ export async function POST(request: Request) {
         prompt: publicPrompt,
         usedDemoFallback: outcome.usedDemoFallback,
         warnings: outcome.warnings,
+        meta: outcome.meta,
       },
       201,
     );

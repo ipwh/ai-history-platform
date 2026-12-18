@@ -1,4 +1,5 @@
 import { inferChartDataFromSource } from "@/lib/dbq-chart-inference";
+import { inferCartoonOrPosterSourceType } from "@/lib/dbq-source-display";
 import { resolveLearnerId } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, requireParam } from "@/server/http";
 import {
@@ -30,7 +31,7 @@ export async function GET(
 
     const hasMissingCartoonImage = prompt.sources.some(
       (src) =>
-        (src.sourceType === "cartoon" || src.sourceType === "poster") &&
+        inferCartoonOrPosterSourceType(src) !== null &&
         !src.imageUrl?.trim() &&
         !inferChartDataFromSource(src),
     );

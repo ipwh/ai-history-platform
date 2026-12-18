@@ -20,10 +20,11 @@ import { resolveStorageProvider } from "../storage";
 import { isBlockedWebAddress, isIpLiteralHost } from "./tutor-web-allowlist";
 import {
   collectTutorWebSupplement,
-  TUTOR_WEB_MAX_BUDGET_MS,
   type TutorWebPromptSource,
   type TutorWebSupplementConfig,
 } from "./tutor-web-supplement";
+
+const DBQ_WEB_BUDGET_MS = 5_000;
 
 const LOC_ALLOWED_HOSTS = ["loc.gov", "www.loc.gov", "tile.loc.gov", "cdn.loc.gov"] as const;
 const LOC_FETCH_TIMEOUT_MS = 8_000;
@@ -157,12 +158,13 @@ export async function collectDbqWebTextSources(input: {
       query,
       topicId: input.topicId,
       grounding: "not-covered",
+      maxBudgetMs: DBQ_WEB_BUDGET_MS,
       config: {
         ...config,
         mode: "always",
         maxSources: Math.min(config.maxSources, 3),
-        budgetMs: TUTOR_WEB_MAX_BUDGET_MS,
-        fetchTimeoutMs: Math.min(config.fetchTimeoutMs, TUTOR_WEB_MAX_BUDGET_MS),
+        budgetMs: DBQ_WEB_BUDGET_MS,
+        fetchTimeoutMs: 4_500,
       },
     });
     return {

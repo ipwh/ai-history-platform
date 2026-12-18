@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GET as getDbqAsset } from "@/app/api/dbq/assets/[assetId]/route";
 import { GET as getDbqPrompt } from "@/app/api/dbq/prompts/[promptId]/route";
+import {
+  inferCartoonOrPosterSourceType,
+  resolveDbqSourceDisplay,
+} from "@/lib/dbq-source-display";
 import { closeDefaultDatabase, getDb } from "@/server/db/connection";
 import {
   createDbqPrompt,
@@ -13,9 +17,12 @@ import {
 } from "@/server/repositories/dbq";
 import { STARTER_DBQ_PROMPTS } from "@/server/seed/dbq-starter-prompts";
 import {
+  buildCartoonPrompt,
   canGenerateDbqCartoonImage,
   ensureDbqPromptCartoonImages,
+  extractCartoonTextRequirements,
 } from "@/server/services/dbq-cartoon-generator";
+import { normalizeGeneratedDbqPayload } from "@/server/services/dbq-generator";
 import { removeStoredFile } from "@/server/storage";
 import { freshTestDatabasePath } from "./test-database";
 
@@ -265,8 +272,27 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
       createdBy: "student:stu-demo",
     });
 
-    const fetchMock = vi.fn(async () =>
-      new Response(
+    const imageGenUrls: string[] = [];
+    const visionCheckUrls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("gemini-3.8-flash")) {
+        visionCheckUrls.push(url);
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: JSON.stringify({ passed: true, missingTexts: [] }) }],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      imageGenUrls.push(url);
+      return new Response(
         JSON.stringify({
           candidates: [
             {
@@ -284,8 +310,8 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
           ],
         }),
         { status: 200, headers: { "content-type": "application/json" } },
-      ),
-    );
+      );
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     // 1. 讀取題目時自動補繪漫畫
@@ -298,7 +324,8 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
     const imageUrl: string = promptJson.prompt.sources[0].imageUrl;
     const assetId: string = promptJson.prompt.sources[0].assetId;
     expect(imageUrl).toBe(`/api/dbq/assets/${assetId}`);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(imageGenUrls).toHaveLength(1);
+    expect(visionCheckUrls).toHaveLength(1);
 
     // 2. 模擬 Cloud Run 重啟後 /tmp 暫存檔遺失
     const assetRecord = getDbqAssetById(assetId)!;
@@ -312,7 +339,8 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
     expect(assetRes.headers.get("Content-Type")).toBe("image/png");
     const returnedBytes = Buffer.from(await assetRes.arrayBuffer());
     expect(returnedBytes.byteLength).toBeGreaterThan(0);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(imageGenUrls).toHaveLength(2);
+    expect(visionCheckUrls).toHaveLength(2);
   });
 
   it("所有內建種子漫畫題均附有存在於 public/dbq-cartoons 的 SVG 圖檔，且 ensureStarterDbqPrompts 冪等回填舊資料庫", () => {
@@ -360,5 +388,284 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
     expect(restored.sources.find((s) => s.sourceType === "cartoon")?.imageUrl).toBe(
       targetSeed.source.imageUrl,
     );
+  });
+
+  it("extractCartoonTextRequirements 與 buildCartoonPrompt 強制納入畫面標籤與底部文字且不允許以符號代替", () => {
+    const desc =
+      "背景中英、法兩國領袖站在遠處，神情猶豫，其中一人手持寫有「綏靖政策」的雨傘。漫畫下方有一行文字：「他以為英法不會為波蘭而戰？」";
+    const reqs = extractCartoonTextRequirements(desc);
+    expect(reqs.requiredLabels).toEqual(["綏靖政策"]);
+    expect(reqs.bottomCaption).toBe("他以為英法不會為波蘭而戰？");
+
+    const promptText = buildCartoonPrompt({
+      sourceType: "cartoon",
+      title: "1939 年歐洲危機政治漫畫",
+      provenance: "改編自戰間期報章漫畫",
+      content: desc,
+    });
+    expect(promptText).toContain("MANDATORY IN-SCENE TEXT LABELS");
+    expect(promptText).toContain("「綏靖政策」");
+    expect(promptText).toContain("MANDATORY BOTTOM CAPTION BAR");
+    expect(promptText).toContain("「他以為英法不會為波蘭而戰？」");
+    expect(promptText).not.toContain("symbolic emblems");
+  });
+
+  it("當視覺模型檢查發現漫畫遺漏「綏靖政策」或底部文字時，自動帶入修正指示重繪一次並保留新圖", async () => {
+    process.env.VISION_LLM_PROVIDER = "vertex";
+    process.env.VERTEX_PROJECT_ID = "pccss-ai-history";
+    process.env.VERTEX_LOCATION = "global";
+    process.env.VISION_LLM_MODEL = "gemini-3.8-flash";
+    process.env.VERTEX_ACCESS_TOKEN = "test-adc-token";
+
+    const desc =
+      "背景中英、法兩國領袖站在遠處，神情猶豫，其中一人手持寫有「綏靖政策」的雨傘。漫畫下方有一行文字：「他以為英法不會為波蘭而戰？」";
+    const prompt = createDbqPrompt({
+      id: "dbq_fcac12e032fb4b7a",
+      title: "二戰前夕歐洲局勢",
+      stage: "senior",
+      topicId: "hs-topic-4",
+      skillType: "clue-inference",
+      sources: [
+        {
+          label: "資料 A",
+          title: "1939 年波蘭危機政治漫畫",
+          provenance: "改編自西方時事漫畫",
+          sourceType: "cartoon",
+          content: desc,
+        },
+        {
+          label: "資料 B",
+          title: "歐洲局勢述評",
+          provenance: "校本整理",
+          sourceType: "text",
+          content: "「英法最終因德國入侵波蘭而對德宣戰。」",
+        },
+      ],
+      subQuestions: [
+        {
+          id: "q1",
+          label: "(a)",
+          question: "資料 A 的漫畫傳達甚麼訊息？",
+          marks: 3,
+          skillHint: "觀察雨傘文字與下方標題。",
+          markingPoints: ["指出「綏靖政策」與對波蘭危機的誤判"],
+        },
+      ],
+      status: "published",
+      createdBy: "student:stu-fcac",
+    });
+
+    const FIRST_PNG = Buffer.from("first-image").toString("base64");
+    const RETRIED_PNG = Buffer.from("retried-image-with-labels").toString("base64");
+    const imageGenPrompts: string[] = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (url.includes("gemini-3.8-flash")) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        passed: false,
+                        missingTexts: ["綏靖政策", "他以為英法不會為波蘭而戰？"],
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      const promptStr = String(body.contents?.[0]?.parts?.[0]?.text ?? "");
+      imageGenPrompts.push(promptStr);
+      const isRetry = imageGenPrompts.length === 2;
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: "image/png",
+                      data: isRetry ? RETRIED_PNG : FIRST_PNG,
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const outcome = await ensureDbqPromptCartoonImages(prompt.id);
+    expect(outcome).toEqual({ updated: true, generatedCount: 1 });
+    expect(imageGenPrompts).toHaveLength(2);
+    expect(imageGenPrompts[1]).toContain("CRITICAL CORRECTION FROM PREVIOUS DRAFT");
+    expect(imageGenPrompts[1]).toContain("「綏靖政策」");
+    expect(imageGenPrompts[1]).toContain("「他以為英法不會為波蘭而戰？」");
+
+    const updated = getDbqPromptInternal(prompt.id)!;
+    const assetRes = await getDbqAsset(
+      new Request(`http://localhost:3000${updated.sources[0].imageUrl}`),
+      { params: Promise.resolve({ assetId: updated.sources[0].assetId! }) },
+    );
+    expect(assetRes.status).toBe(200);
+    const savedText = Buffer.from(await assetRes.arrayBuffer()).toString("utf8");
+    expect(savedText).toBe("retried-image-with-labels");
+    // 確認未自動把 title 寫進 imageCaption
+    expect(updated.sources[0].imageCaption).toBeUndefined();
+  });
+
+  it("誤標為 text 的政治漫畫（如 dbq_f87bc9fa6f594219 資料 B）會自動修復為 cartoon 並補繪圖片，且不誤判純文字海報引文", async () => {
+    const misclassifiedCartoon = {
+      label: "資料 B",
+      title: "戰後香港政制改革漫畫",
+      provenance: "改寫自1960年代香港報章政治漫畫",
+      sourceType: "text" as const,
+      imageCaption: "戰後改革呼聲與殖民管治的張力。",
+      content:
+        "漫畫中，港督站在標示「立法局」的講台上，手持「委任議員」名單。台下有代表「華人社會」的人群高舉「要求民選代表」標語，另一旁代表「英國政府」的人物則手持「循序漸進」告示牌。背景繪有「楊慕琦計劃」文件被放入標示「擱置」的抽屜，而「葛量洪改革」則以小型諮詢委員會形式出現。",
+    };
+
+    expect(inferCartoonOrPosterSourceType(misclassifiedCartoon)).toBe("cartoon");
+
+    // 所有內建種子純文字史料（含「1974 年廉政公署宣傳海報文字與創署宗旨」）均不得被誤判為漫畫或海報
+    for (const seed of STARTER_DBQ_PROMPTS) {
+      for (const src of seed.sources) {
+        if (src.sourceType === "text") {
+          expect(
+            inferCartoonOrPosterSourceType(src),
+            `${seed.id} ${src.label} (${src.title}) 不應被誤判`,
+          ).toBeNull();
+        }
+      }
+    }
+
+    // normalizeGeneratedDbqPayload 會把新生成但誤標為 text 的政治漫畫自動更正為 cartoon
+    const normalized = normalizeGeneratedDbqPayload(
+      {
+        title: "戰後香港政制改革",
+        sources: [
+          {
+            label: "資料 A",
+            title: "港督講話節錄",
+            provenance: "1952 年香港官方文件",
+            sourceType: "text",
+            content: "「香港應維持行政穩定。」",
+          },
+          misclassifiedCartoon,
+        ],
+        subQuestions: [
+          { label: "(a)", question: "根據資料 A，港督立場為何？", marks: 3, markingPoints: ["維持穩定"] },
+          { label: "(b)", question: "根據資料 B 的漫畫，指出民意與政府立場差異。", marks: 4, markingPoints: ["民選與循序漸進"] },
+          { label: "(c)", question: "參考資料 A 及 B，並就你所知，評析戰後香港政制改革。", marks: 8, markingPoints: ["結合史實"] },
+        ],
+      },
+      { stage: "senior", skillType: "compare-sources" },
+    ) as { sources: { sourceType: string; imageAlt?: string }[] };
+    expect(normalized.sources[1].sourceType).toBe("cartoon");
+    expect(normalized.sources[1].imageAlt).toContain("港督站在標示「立法局」的講台上");
+
+    // 模擬資料庫已存在誤標為 text 且缺圖的既有題組 dbq_f87bc9fa6f594219
+    process.env.VISION_LLM_PROVIDER = "vertex";
+    process.env.VERTEX_PROJECT_ID = "pccss-ai-history";
+    process.env.VERTEX_LOCATION = "global";
+    process.env.VISION_LLM_MODEL = "gemini-3.8-flash";
+    process.env.VERTEX_ACCESS_TOKEN = "test-adc-token";
+
+    createDbqPrompt({
+      id: "dbq_f87bc9fa6f594219",
+      title: "戰後香港政制演變",
+      stage: "senior",
+      topicId: "hs-topic-1",
+      skillType: "compare-sources",
+      sources: [
+        {
+          label: "資料 A",
+          title: "1950 年代香港憲制報告",
+          provenance: "改寫自香港檔案",
+          sourceType: "text",
+          content: "「當時立法局議員仍由港督委任產生。」",
+        },
+        misclassifiedCartoon,
+      ],
+      subQuestions: [
+        {
+          id: "q1",
+          label: "(a)",
+          question: "根據資料 B，漫畫反映香港政制存在甚麼張力？",
+          marks: 3,
+          skillHint: "觀察標語與告示牌。",
+          markingPoints: ["華人要求民選代表 vs 英國政府主張循序漸進"],
+        },
+      ],
+      status: "published",
+      createdBy: "student:stu-f87",
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("gemini-3.8-flash")) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [{ text: JSON.stringify({ passed: true, missingTexts: [] }) }],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: "image/png",
+                      data: ONE_BY_ONE_PNG_BASE64,
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await getDbqPrompt(
+      new Request("http://localhost:3000/api/dbq/prompts/dbq_f87bc9fa6f594219?learnerId=stu-f87"),
+      { params: Promise.resolve({ promptId: "dbq_f87bc9fa6f594219" }) },
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    const repairedSource = json.prompt.sources[1];
+    expect(repairedSource.sourceType).toBe("cartoon");
+    expect(repairedSource.imageUrl).toMatch(/^\/api\/dbq\/assets\/dbqimg_/);
+
+    const display = resolveDbqSourceDisplay(repairedSource);
+    expect(display.effectiveSourceType).toBe("cartoon");
+    expect(display.showImage).toBe(true);
+    expect(display.showContent).toBe(false);
+    expect(display.showImageCaption).toBe(false);
   });
 });

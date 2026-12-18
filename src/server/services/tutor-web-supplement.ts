@@ -139,6 +139,7 @@ export async function collectTutorWebSupplement(input: {
   /** 本次教材 grounding 的結果；`not-covered-only` 模式據此決定是否抓網 */
   grounding: "grounded" | "not-covered";
   config: TutorWebSupplementConfig;
+  maxBudgetMs?: number;
 }): Promise<TutorWebSupplementResult> {
   const { config } = input;
   const skip = (status: TutorWebSupplementStatus): TutorWebSupplementResult => ({
@@ -172,7 +173,8 @@ export async function collectTutorWebSupplement(input: {
 
   // 整體時間預算：搜尋與抓取共用同一個 deadline。超時就放棄（`failed`），
   // 令外網永遠不會把主回答的首字推遲超過 budgetMs。
-  const budgetMs = Math.min(Math.max(config.budgetMs, 200), TUTOR_WEB_MAX_BUDGET_MS);
+  const maxCap = Math.min(Math.max(input.maxBudgetMs ?? TUTOR_WEB_MAX_BUDGET_MS, 200), 8_000);
+  const budgetMs = Math.min(Math.max(config.budgetMs, 200), maxCap);
   let timer: NodeJS.Timeout | undefined;
   const work = (async (): Promise<TutorWebSupplementResult> => {
     let candidates: TutorWebCandidate[];

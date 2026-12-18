@@ -1,4 +1,4 @@
-import type { DbqChartSeries, DbqSourceChart, DbqSourceTable } from "./dbq-types";
+import type { DbqChartSeries, DbqChartType, DbqSourceChart, DbqSourceTable } from "./dbq-types";
 
 function parseCsvLine(line: string): string[] {
   const cells: string[] = [];
@@ -95,7 +95,7 @@ function parseNumericCell(cell: string): number | null {
  */
 export function tableToChartData(
   table: DbqSourceTable,
-  chartType: "bar" | "line" | "pie",
+  chartType: DbqChartType,
   title?: string,
   unit?: string,
 ): DbqSourceChart | null {
@@ -127,8 +127,13 @@ export function tableToChartData(
 
   if (series.length === 0) return null;
 
+  const resolvedChartType: DbqChartType =
+    chartType === "stacked-bar" && series.some((s) => s.values.some((v) => v < 0))
+      ? "bar"
+      : chartType;
+
   return {
-    chartType,
+    chartType: resolvedChartType,
     ...(title?.trim() ? { title: title.trim() } : {}),
     ...(unit?.trim() ? { unit: unit.trim() } : {}),
     categories,

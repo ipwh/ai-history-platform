@@ -18,15 +18,17 @@
 
 ## 二、學生工作坊互動功能（`/dbq` 與 `/dbq/[promptId]`）
 
-1. **多模態史料呈現**（[DbqWorkbenchView.tsx](../src/components/DbqWorkbenchView.tsx) & [DbqSourceChart.tsx](../src/components/DbqSourceChart.tsx)）：
-   - **圖像資料與燈箱放大**：支援政治漫畫（`cartoon`）、歷史海報（`poster`）、照片（`photo`）與地圖（`map`），點擊圖片即可於頁面內放大檢視細節。內建 5 張原創示範政治漫畫 SVG（[public/dbq-cartoons/](../public/dbq-cartoons/)），遇未配圖之漫畫題組（含既有資料庫或 AI 新建題組）時透過 [dbq-cartoon-generator.ts](../src/server/services/dbq-cartoon-generator.ts) 按需以 Vertex AI／Gemini 圖像生成自動補全。
-   - **結構化數據表格與純 SVG 圖表**：除標準邊框數據表（`tableData`）外，支援內建純 SVG 柱狀圖、折線圖與圓餅圖（`chartData`），支援將教師貼上的 CSV／TSV 數據自動轉換繪圖（[dbq-table-parser.ts](../src/lib/dbq-table-parser.ts)），並透過 [dbq-chart-inference.ts](../src/lib/dbq-chart-inference.ts) 自動從 `tableData`、全形管線表格或含數字時序描述文字推斷及正規化統計圖表，防止數據／示意圖史料僅顯示純文字。
+1. **多模態史料呈現與純視覺顯示規則**（[DbqWorkbenchView.tsx](../src/components/DbqWorkbenchView.tsx)、[DbqSourceChart.tsx](../src/components/DbqSourceChart.tsx)、[dbq-source-display.ts](../src/lib/dbq-source-display.ts)）：
+   - **純視覺／圖表史料不重複文字描述**：透過 `resolveDbqSourceDisplay` 及 `inferCartoonOrPosterSourceType` 統一判斷顯示方案；當漫畫、海報、照片或地圖已具備圖片時，學生作答頁隱藏 `content` 文字描述，漫畫並隱藏 `圖說`（且以 `source.title` 作為 `imageAltText` 避免洩漏畫面線索）；若舊題或 AI 生成題被誤標為 `"text"` 但實為政治漫畫／宣傳海報，讀取（`GET /api/dbq/prompts/[promptId]`）與批改時會自動修復類型並按需補繪圖片。
+   - **圖像資料與燈箱放大**：支援政治漫畫（`cartoon`）、歷史海報（`poster`）、照片（`photo`）與地圖（`map`），點擊圖片即可於頁面內放大檢視細節。內建 5 張原創示範政治漫畫 SVG（[public/dbq-cartoons/](../public/dbq-cartoons/)），遇未配圖之漫畫題組時透過 [dbq-cartoon-generator.ts](../src/server/services/dbq-cartoon-generator.ts) 按需以 Vertex AI／Gemini 圖像生成自動補全，並以 `extractCartoonTextRequirements` 抽出必須保留的繁體中文標籤／底部文字，配合 Vision LLM 視覺核對及最多 1 次自動重繪；圖片資產串流（`GET /api/dbq/assets/[assetId]`）啟用 `Cache-Control: private, max-age=300`（未核實或草稿仍嚴格阻擋）。
+   - **結構化數據表格與 5 款純 SVG 圖表**：除標準邊框數據表（`tableData`，19 則內建表格種子史料已於 `ensureStarterDbqPrompts` 冪等回填）外，支援 **5 款內建純 SVG 統計圖表**——**垂直棒形圖（`bar`）**、**橫向棒形圖（`horizontal-bar`）**、**堆疊棒形圖（`stacked-bar`，遇負值自動回退 `bar`）**、**折線圖（`line`）**與**圓餅圖（`pie`）**（`chartData`），支援將教師貼上的 CSV／TSV 數據自動轉換繪圖（[dbq-table-parser.ts](../src/lib/dbq-table-parser.ts)），並透過 [dbq-chart-inference.ts](../src/lib/dbq-chart-inference.ts) 自動從 `tableData`、全形管線表格或含數字時序描述文字推斷及正規化圖表；AI 生成圖表若在 `content` 提及未繪製的額外維度（例如「圖中另標示…」）亦會自動重試補全（[dbq-generator.ts](../src/server/services/dbq-generator.ts)），並於圖表／表格成功渲染時隱藏文字敘述。
    - **Vision 多模態出題與批改**（[chat-client.ts](../src/server/llm/chat-client.ts)）：使用 Gemini 或支援視覺的 OpenAI 相容引擎時，伺服器會直接把資料圖片編碼為多模態附件送入模型，實現「看圖出題」與「看圖核對畫面線索批改」（若引擎為純文字 DeepSeek 則自動降級文字模式並提醒）。
+   - **AI 自訂出題介面順序與數據格式自選**（[DbqHubView.tsx](../src/components/DbqHubView.tsx)）：學生可於選填表單依次設定自訂焦點、題型、微技能、**數據呈現方式**（`preferredDataFormat`：自動或指定 5 款圖表／數據表之一）及兩個參考來源勾選框後，再按置於表單下方的「✨ 立即 AI 生成新題」按鈕；介面同步顯示目前課題已核實史料數與外網參考開關狀態（`aiCapabilities`），生成後亦標記配對／參考結果（`meta`）。
    - **紙筆作答拍照 OCR 轉錄**（[HandwritingPhotoUploader.tsx](../src/components/HandwritingPhotoUploader.tsx)、`POST /api/handwriting/ocr`）：學生可於各分題作答框下方拍攝或上載 1–3 頁手寫答案（瀏覽器端壓縮、伺服器記憶體內即時轉錄、不寫入永久儲存），核對文字後提交批改。
    - **精簡史料出處與題庫主視覺**（[dbq-types.ts](../src/lib/dbq-types.ts)、[DbqHubView.tsx](../src/components/DbqHubView.tsx)）：以 `formatConciseProvenance` 將冗長來源註記濃縮為「取材自…／改寫自…」，並於 `/advanced` 突出「📚 平台精選題庫」主視覺篩選與「全部／🏛️ 平台精選題庫／✨ 我的 AI 題目」標籤。
 2. **校本非文字史料庫與權威官網參考**：
-   - **校本非文字史料庫（`dbq_media_library`）**：教師可於管理後台上載圖片、貼上 CSV／TSV 數據，或檢索美國國會圖書館（`loc.gov`）公有領域歷史圖像（經伺服器防 SSRF 檢查下載落盤，預設待核實）。經教師核實開放後，學生端 AI 出題可安全配對該等真實圖像與數據素材。
-   - **白名單官網文字參考**（[dbq-web-sources.ts](../src/server/services/dbq-web-sources.ts)）：在啟用 `TUTOR_WEB_SUPPLEMENT_ENABLED` 時，教師與學生端 AI 生成 DBQ 皆可參考白名單權威官網文字摘錄並標註 `sourceUrl` 出處。
+   - **校本非文字史料庫（`dbq_media_library`）**：教師可於 `/teacher/dbq` 上載圖片、貼上 CSV／TSV 數據，或檢索美國國會圖書館（`loc.gov`）公有領域歷史圖像（經伺服器防 SSRF 檢查下載落盤，**預設待核實 `verified_for_students = 0`**）。只有經教師手動核實開放後，學生端 AI 出題才能透過 `collectNonTextDirectives` 配對真實圖片與數據素材；若該課題尚未有任何已核實入庫圖片，AI 會回退至生成示範漫畫或統計圖表。`GET /api/dbq/prompts` 會按課題回傳已核實史料數量（`aiCapabilities.verifiedMediaCountsByTopic`）。
+   - **白名單官網文字參考**（[dbq-web-sources.ts](../src/server/services/dbq-web-sources.ts)）：在啟用 `TUTOR_WEB_SUPPLEMENT_ENABLED` 及搜尋供應商（主要／後備 `Brave → DeepSeek`）就緒時，教師與學生端 AI 生成 DBQ 可參考白名單權威官網的**文字摘錄**並標註 `sourceUrl` 出處（**僅限文字補充，不會直接抓取外部網站圖片**）。透過 [tutor-web-supplement.ts](../src/server/services/tutor-web-supplement.ts) 新增之可選 `maxBudgetMs` 參數，DBQ 出題採用獨立的 **5,000 ms** 搜尋與抓取預算（學伴即時對話維持 2,000 ms 上限），並於 `GET /api/dbq/prompts` 回報 `aiCapabilities.webSourcesEnabled`。
 3. **初中 BD 答題鷹架（`scaffold`）**：
    - 初中分題可配摺疊「🪜 開啟答題鷹架」，提供思考步驟（`stepQuestions`）、二選一立場引導（`binaryChoicePrompt`）及一鍵插入作答框的句式骨架（`sentenceStarters`），絕不洩露標準答案。
 4. **高中逐步史料摘錄筆記（`inquirySteps`）**：
@@ -39,7 +41,7 @@
 
 ## 三、確定性評核校準與護欄（[dbq-feedback.ts](../src/server/services/dbq-feedback.ts)）
 
-`applyDbqSubCalibratedGuardrail` 及 `detectVerbatimSourceCopy` 於 AI 模型批改與離線後備批改時一律套用，對齊香港考評局及校本評卷標準：
+`applyDbqSubCalibratedGuardrail` 及 `detectVerbatimSourceCopy` 於 AI 模型批改與離線後備批改時一律套用，並結合 `inferCartoonOrPosterSourceType` 涵蓋被誤標類型的漫畫／海報史料（批改提示詞亦明確標明學生端僅見圖像／圖表／表格，不重複呈現隱藏的文字描述），對齊香港考評局及校本評卷標準：
 
 1. **高分綜合題（≥ 6 分）雙軌檢查**：未見結合「個人所知史實」或欠缺資料引證時，該分題得分上限封頂於 **50%**，並配發對應微攻略卡。
 2. **雙資料／多資料比較檢查**：題幹要求並用「資料 A 及資料 B」但作答漏引其一，得分上限調整為 **75%**（`missing-second-source`）。
@@ -67,9 +69,10 @@
 - `POST /api/teacher/dbq/assets`：教師圖片資產上載端點（魔術位元驗證 PNG／JPG／WebP／GIF，≤ 5 MB）。
 - `GET / POST /api/teacher/dbq/media` & `PATCH / DELETE /api/teacher/dbq/media/[mediaId]`：教師專用校本非文字史料庫管理及核實狀態切換。
 - `GET / POST /api/teacher/dbq/web-images`：教師專用美國國會圖書館（`loc.gov`）公有領域歷史圖像檢索與防 SSRF 下載匯入（預設待核實）。
-- `GET /api/dbq/assets/[assetId]`：圖片資產權限守門與串流端點。
+- `GET /api/dbq/prompts` & `GET /api/dbq/prompts/[promptId]`：列出或讀取已發布／本人 AI 生成之 DBQ 題組；`prompts` 端點同時回傳 `aiCapabilities`（各課題已核實非文字史料數 `verifiedMediaCountsByTopic` 及 `webSourcesEnabled`），單題端點並自動修復誤標漫畫類型與回填 `tableData`／`chartData`。
+- `GET /api/dbq/assets/[assetId]`：圖片資產權限守門與串流端點（`Cache-Control: private, max-age=300`）。
 - `POST /api/handwriting/ocr`：學生與教職員紙筆拍照手寫 OCR 轉錄端點（優先使用 `visionLlm` 多模態視覺副引擎——Cloud Run 正式環境為 `VISION_LLM_PROVIDER=vertex` + `gemini-3.8-flash` 經 ADC 認證，亦支援 `GEMINI_API_KEY` 或 `OCR_API_KEY` Google Cloud Vision 後備；計入 AI 配額，相片不寫入永久儲存）。
-- `POST /api/teacher/dbq/generate` & `POST /api/dbq/generate`：支援可選 `examFormat`、`subSkills`、`useWebSources`、`preferNonTextFromLibrary`（教師端另支援 `attachedMediaIds`、`inlineAssets`、`pastedTableData`）；生成器（[dbq-generator.ts](../src/server/services/dbq-generator.ts)）優先透過 `findTutorGrounding` 檢索校本教材、參照 `listDbqReferenceSamples` 的配分結構（不複製原文），純文字請求續用 DeepSeek 低成本主引擎，附帶非文字圖像時自動路由至 `visionLlm`（Vertex AI Gemini 3.8 Flash）讀圖命題與批改，並執行 `checkDbqAnswerability` 與相似度檢核。
+- `POST /api/teacher/dbq/generate` & `POST /api/dbq/generate`：支援可選 `examFormat`、`subSkills`、`preferredDataFormat`（指定 5 款純 SVG 圖表或 `table`）、`useWebSources`、`preferNonTextFromLibrary`（教師端另支援 `attachedMediaIds`、`inlineAssets`、`pastedTableData`）並回傳生成統計 `meta`；生成器（[dbq-generator.ts](../src/server/services/dbq-generator.ts)）優先透過 `findTutorGrounding` 檢索校本教材、參照 `listDbqReferenceSamples` 的配分結構（不複製原文），純文字請求續用 DeepSeek 低成本主引擎，附帶非文字圖像時自動路由至 `visionLlm`（Vertex AI Gemini 3.8 Flash）讀圖命題與批改，並執行 `checkDbqAnswerability` 與相似度檢核。
 
 ---
 
@@ -81,4 +84,4 @@
    - 自動略過 Mac AppleDouble 檔（`._*`）、暫存檔（`~$*`）、默書，以及高中不設單元（`0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`），並過濾跨課題錯貼段落。
 2. **DBQ 校準測試**：
    - `npm run dbq:eval`（[scripts/dbq-golden-eval.ts](../scripts/dbq-golden-eval.ts)）：於隔離暫存資料庫執行 8 項確定性校準案例。
-   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts tests/dbq-multimodal-and-web.test.ts tests/dbq-junior-three-subquestions.test.ts tests/dbq-cartoon-generation.test.ts tests/dbq-chart-inference.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿／未核實圖片存取守門、純 SVG 圖表推斷與轉換、漫畫缺圖自動生成與示範 SVG 回填、初中 60 題 `(a)(b)(c)` 12 分擴充、Vision 訊息序列化、美國國會圖書館匯入防 SSRF 檢查與資料隔離。
+   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts tests/dbq-multimodal-and-web.test.ts tests/dbq-junior-three-subquestions.test.ts tests/dbq-cartoon-generation.test.ts tests/dbq-chart-inference.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿／未核實圖片存取守門、純視覺史料顯示規則、漫畫文字 Vision 核對重繪與示範 SVG 回填、5 款純 SVG 圖表推斷轉換與漏繪維度重試、`aiCapabilities`／`preferredDataFormat`／`meta`、初中 60 題 `(a)(b)(c)` 12 分擴充、Vision 訊息序列化、美國國會圖書館匯入防 SSRF 檢查與資料隔離。

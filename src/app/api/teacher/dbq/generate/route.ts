@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import {
   DBQ_SOURCE_TYPES,
+  dbqChartTypeSchema,
+  dbqDataFormatSchema,
   dbqExamFormatSchema,
   dbqSkillSchema,
   dbqSourceTableSchema,
@@ -26,7 +28,7 @@ const pastedTableSchema = z.object({
   title: z.string().trim().max(160).optional(),
   provenance: z.string().trim().max(200).optional(),
   tableData: dbqSourceTableSchema,
-  chartType: z.enum(["bar", "line", "pie"]).optional(),
+  chartType: dbqChartTypeSchema.optional(),
   unit: z.string().trim().max(40).optional(),
 });
 
@@ -37,6 +39,7 @@ const generateRequestSchema = z.object({
   skillType: dbqSkillSchema,
   examFormat: dbqExamFormatSchema.optional(),
   subSkills: z.array(dbqSubSkillSchema).optional(),
+  preferredDataFormat: dbqDataFormatSchema.optional(),
   customFocus: z.string().trim().max(300).optional(),
   attachedMediaIds: z.array(z.string().trim().min(1)).max(2).optional(),
   inlineAssets: z.array(inlineAssetSchema).max(2).optional(),
@@ -58,6 +61,7 @@ export async function POST(request: Request) {
         skillType: body.skillType,
         examFormat: body.examFormat,
         subSkills: body.subSkills,
+        preferredDataFormat: body.preferredDataFormat,
         customFocus: body.customFocus,
         attachedMediaIds: body.attachedMediaIds,
         inlineAssets: body.inlineAssets,

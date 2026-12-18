@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 
 import {
+  DBQ_CHART_TYPES,
+  DBQ_CHART_TYPE_LABELS,
   DBQ_EXAM_FORMATS,
   DBQ_EXAM_FORMAT_LABELS,
   DBQ_SKILLS,
@@ -12,6 +14,7 @@ import {
   DBQ_STAGE_LABELS,
   DBQ_SUB_SKILLS,
   DBQ_SUB_SKILL_LABELS,
+  type DbqChartType,
   type DbqExamFormat,
   type DbqMediaItem,
   type DbqPromptStatus,
@@ -73,7 +76,7 @@ export function TeacherDbqManager() {
   const [aiCsvText, setAiCsvText] = useState("");
   const [aiCsvTitle, setAiCsvTitle] = useState("");
   const [aiCsvProv, setAiCsvProv] = useState("");
-  const [aiCsvChartType, setAiCsvChartType] = useState<"none" | "bar" | "line" | "pie">("bar");
+  const [aiCsvChartType, setAiCsvChartType] = useState<"none" | DbqChartType>("bar");
   const [aiCsvUnit, setAiCsvUnit] = useState("");
   const [aiUseWebSources, setAiUseWebSources] = useState(true);
   const [aiAutoPublish, setAiAutoPublish] = useState(false);
@@ -90,7 +93,7 @@ export function TeacherDbqManager() {
   const [libYear, setLibYear] = useState("");
   const [libSummary, setLibSummary] = useState("");
   const [libCsvText, setLibCsvText] = useState("");
-  const [libChartType, setLibChartType] = useState<"none" | "bar" | "line" | "pie">("none");
+  const [libChartType, setLibChartType] = useState<"none" | DbqChartType>("none");
   const [libAsset, setLibAsset] = useState<{ assetId: string; imageUrl: string } | null>(null);
   const [libSaving, setLibSaving] = useState(false);
   const [locQuery, setLocQuery] = useState("");
@@ -118,7 +121,7 @@ export function TeacherDbqManager() {
   const [sourceContent, setSourceContent] = useState("");
   const [createAsset, setCreateAsset] = useState<{ assetId: string; imageUrl: string } | null>(null);
   const [createCsvText, setCreateCsvText] = useState("");
-  const [createChartType, setCreateChartType] = useState<"none" | "bar" | "line" | "pie">("none");
+  const [createChartType, setCreateChartType] = useState<"none" | DbqChartType>("none");
   const [subQuestionText, setSubQuestionText] = useState("");
   const [subMarks, setSubMarks] = useState(4);
   const [subPointsText, setSubPointsText] = useState("");
@@ -285,7 +288,7 @@ export function TeacherDbqManager() {
             title?: string;
             provenance?: string;
             tableData: NonNullable<ReturnType<typeof parseDelimitedTableText>>;
-            chartType?: "bar" | "line" | "pie";
+            chartType?: DbqChartType;
             unit?: string;
           }
         | undefined;
@@ -695,12 +698,14 @@ export function TeacherDbqManager() {
                   <select
                     className="rounded border border-slate-300 px-2 py-0.5"
                     value={libChartType}
-                    onChange={(e) => setLibChartType(e.target.value as "none" | "bar" | "line" | "pie")}
+                    onChange={(e) => setLibChartType(e.target.value as "none" | DbqChartType)}
                   >
                     <option value="none">只顯示表格</option>
-                    <option value="bar">附柱狀圖</option>
-                    <option value="line">附折線圖</option>
-                    <option value="pie">附圓餅圖</option>
+                    {DBQ_CHART_TYPES.map((ct) => (
+                      <option key={ct} value={ct}>
+                        附{DBQ_CHART_TYPE_LABELS[ct]}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <textarea
@@ -1076,11 +1081,13 @@ export function TeacherDbqManager() {
                   <select
                     className="rounded border border-slate-300 bg-white px-2 py-0.5"
                     value={aiCsvChartType}
-                    onChange={(e) => setAiCsvChartType(e.target.value as "none" | "bar" | "line" | "pie")}
+                    onChange={(e) => setAiCsvChartType(e.target.value as "none" | DbqChartType)}
                   >
-                    <option value="bar">純表＋柱狀圖</option>
-                    <option value="line">純表＋折線圖</option>
-                    <option value="pie">純表＋圓餅圖</option>
+                    {DBQ_CHART_TYPES.map((ct) => (
+                      <option key={ct} value={ct}>
+                        純表＋{DBQ_CHART_TYPE_LABELS[ct]}
+                      </option>
+                    ))}
                     <option value="none">只顯示數據表</option>
                   </select>
                 </div>
@@ -1307,12 +1314,14 @@ export function TeacherDbqManager() {
                 <select
                   className="rounded border border-slate-300 px-2 py-0.5"
                   value={createChartType}
-                  onChange={(e) => setCreateChartType(e.target.value as "none" | "bar" | "line" | "pie")}
+                  onChange={(e) => setCreateChartType(e.target.value as "none" | DbqChartType)}
                 >
                   <option value="none">只顯示表格</option>
-                  <option value="bar">附柱狀圖</option>
-                  <option value="line">附折線圖</option>
-                  <option value="pie">附圓餅圖</option>
+                  {DBQ_CHART_TYPES.map((ct) => (
+                    <option key={ct} value={ct}>
+                      附{DBQ_CHART_TYPE_LABELS[ct]}
+                    </option>
+                  ))}
                 </select>
               </div>
               <textarea

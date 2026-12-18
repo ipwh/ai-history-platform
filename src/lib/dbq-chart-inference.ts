@@ -2,6 +2,7 @@ import { parseDelimitedTableText } from "./dbq-table-parser";
 import {
   dbqSourceChartSchema,
   type DbqChartSeries,
+  type DbqChartType,
   type DbqSource,
   type DbqSourceChart,
   type DbqSourceTable,
@@ -16,8 +17,10 @@ interface ParsedQuantity {
 }
 
 const CHART_KEYWORD_RE =
-  /示意圖|折線圖|柱狀圖|棒形圖|圓餅圖|餅圖|統計圖|趨勢圖|增長圖|數據圖|圖表/;
+  /示意圖|折線圖|柱狀圖|棒形圖|條形圖|圓餅圖|餅圖|統計圖|趨勢圖|增長圖|數據圖|圖表/;
 const PIE_KEYWORD_RE = /圓餅|餅圖|比例|佔比|份額|比重/;
+const STACKED_BAR_KEYWORD_RE = /堆疊|組成結構|結構比重/;
+const HORIZONTAL_BAR_KEYWORD_RE = /橫向棒形|橫向柱狀|條形圖/;
 const BAR_KEYWORD_RE = /柱狀|棒形|條形/;
 const LINE_KEYWORD_RE = /折線|趨勢|增長|變化|走勢|示意圖/;
 
@@ -56,10 +59,28 @@ function parseQuantityString(raw: unknown): ParsedQuantity | null {
   return { value: num, scaleKind, unitLabel };
 }
 
+function extractBaseUnit(unitLabel: string): string {
+  const u = unitLabel.trim().replace(/％/g, "%");
+  if (!u) return "";
+  if (u === "%") return "%";
+  return u.replace(/^[千萬億]/, "");
+}
+
 function normalizeScaleValues(
   items: ParsedQuantity[],
-): { values: number[]; inferredUnit: string } {
+): { values: number[]; inferredUnit: string } | null {
   const scales = new Set(items.map((i) => i.scaleKind));
+  if (scales.has("pct") && Array.from(scales).some((s) => s !== "pct")) {
+    return null;
+  }
+
+  const baseUnits = new Set(
+    items.map((i) => extractBaseUnit(i.unitLabel)).filter((u) => u.length > 0),
+  );
+  if (baseUnits.size > 1) {
+    return null;
+  }
+
   const units = items.map((i) => i.unitLabel).filter(Boolean);
   const nonEmptyUnit = units[0] ?? "";
 
@@ -102,9 +123,11 @@ function chooseChartType(
   content: string,
   categories: string[],
   series: DbqChartSeries[],
-): "line" | "bar" | "pie" {
+): DbqChartType {
   const combined = `${title} ${content}`;
+  const temporalCount = categories.filter(isTemporalCategory).length;
   if (
+    temporalCount < 2 &&
     series.length === 1 &&
     PIE_KEYWORD_RE.test(combined) &&
     series[0].values.every((v) => v >= 0) &&
@@ -112,10 +135,19 @@ function chooseChartType(
   ) {
     return "pie";
   }
+  if (
+    series.length > 1 &&
+    STACKED_BAR_KEYWORD_RE.test(combined) &&
+    series.every((s) => s.values.every((v) => v >= 0))
+  ) {
+    return "stacked-bar";
+  }
+  if (HORIZONTAL_BAR_KEYWORD_RE.test(title)) {
+    return "horizontal-bar";
+  }
   if (BAR_KEYWORD_RE.test(title)) {
     return "bar";
   }
-  const temporalCount = categories.filter(isTemporalCategory).length;
   if (LINE_KEYWORD_RE.test(combined) && temporalCount >= 2) {
     return "line";
   }
@@ -128,10 +160,29 @@ function chooseChartType(
   return "bar";
 }
 
-function coerceChartType(rawType: unknown, categories: string[]): "line" | "bar" | "pie" {
+function coerceChartType(rawType: unknown, categories: string[]): DbqChartType {
   if (typeof rawType === "string") {
     const low = rawType.trim().toLowerCase();
     if (low === "line" || low === "折線圖") return "line";
+    if (
+      low === "horizontal-bar" ||
+      low === "horizontal_bar" ||
+      low === "hbar" ||
+      low === "橫向棒形圖" ||
+      low === "橫向柱狀圖" ||
+      low === "條形圖"
+    ) {
+      return "horizontal-bar";
+    }
+    if (
+      low === "stacked-bar" ||
+      low === "stacked_bar" ||
+      low === "堆疊棒形圖" ||
+      low === "堆疊柱狀圖" ||
+      low === "結構棒形圖"
+    ) {
+      return "stacked-bar";
+    }
     if (low === "bar" || low === "柱狀圖" || low === "棒形圖") return "bar";
     if (low === "pie" || low === "圓餅圖" || low === "餅圖") return "pie";
   }
@@ -196,7 +247,9 @@ export function coerceLooseChartData(raw: unknown): DbqSourceChart | null {
     }
     if (!allValid || parsedQuantities.length === 0) continue;
 
-    const { values, inferredUnit } = normalizeScaleValues(parsedQuantities);
+    const normalized = normalizeScaleValues(parsedQuantities);
+    if (!normalized) continue;
+    const { values, inferredUnit } = normalized;
     if (!unit && inferredUnit) {
       unit = inferredUnit;
     }
@@ -223,6 +276,11 @@ export function coerceLooseChartData(raw: unknown): DbqSourceChart | null {
     if (vals.some((v) => v < 0) || vals.every((v) => v <= 0)) {
       candidate.chartType = "bar";
     }
+  } else if (
+    candidate.chartType === "stacked-bar" &&
+    candidate.series.some((s) => s.values.some((v) => v < 0))
+  ) {
+    candidate.chartType = "bar";
   }
 
   const checked = dbqSourceChartSchema.safeParse(candidate);
@@ -281,7 +339,9 @@ function tableToInferredChart(
     }
     if (validCount < 2) continue;
 
-    const { values, inferredUnit: colUnit } = normalizeScaleValues(parsedCells);
+    const normalized = normalizeScaleValues(parsedCells);
+    if (!normalized) continue;
+    const { values, inferredUnit: colUnit } = normalized;
     if (!inferredUnit && colUnit) inferredUnit = colUnit;
     series.push({
       name: table.headers[col]?.trim() || `數據 ${col}`,
@@ -398,20 +458,28 @@ function inferFromMultilineKeyValue(
       const categories = lineEntries.map((e) => e.category);
       const series: DbqChartSeries[] = [];
       let inferredUnit = "";
+      let mixedUnitDetected = false;
       for (let sIdx = 0; sIdx < firstRowCount; sIdx += 1) {
         const quantities = multiClauseRows.map((r) => r[sIdx].q);
-        const { values, inferredUnit: u } = normalizeScaleValues(quantities);
+        const normalized = normalizeScaleValues(quantities);
+        if (!normalized) {
+          mixedUnitDetected = true;
+          break;
+        }
+        const { values, inferredUnit: u } = normalized;
         if (!inferredUnit && u) inferredUnit = u;
         series.push({ name: seriesNames[sIdx], values });
       }
-      const chartType = chooseChartType(title, content, categories, series);
-      return {
-        chartType,
-        ...(title.trim() ? { title: title.trim() } : {}),
-        ...(inferredUnit ? { unit: inferredUnit } : {}),
-        categories,
-        series,
-      };
+      if (!mixedUnitDetected && series.length > 0) {
+        const chartType = chooseChartType(title, content, categories, series);
+        return {
+          chartType,
+          ...(title.trim() ? { title: title.trim() } : {}),
+          ...(inferredUnit ? { unit: inferredUnit } : {}),
+          categories,
+          series,
+        };
+      }
     }
   }
 
@@ -427,7 +495,9 @@ function inferFromMultilineKeyValue(
 
   if (categories.length < 2 || new Set(categories).size < 2) return null;
 
-  const { values, inferredUnit } = normalizeScaleValues(quantities);
+  const normalized = normalizeScaleValues(quantities);
+  if (!normalized) return null;
+  const { values, inferredUnit } = normalized;
   const series: DbqChartSeries[] = [{ name: title.trim() || "數值", values }];
   const chartType = chooseChartType(title, content, categories, series);
 
@@ -476,7 +546,9 @@ function inferFromInlineChronology(
 
   if (categories.length < 2) return null;
 
-  const { values, inferredUnit } = normalizeScaleValues(quantities);
+  const normalized = normalizeScaleValues(quantities);
+  if (!normalized) return null;
+  const { values, inferredUnit } = normalized;
   const series: DbqChartSeries[] = [{ name: title.trim() || "統計數據", values }];
   const chartType = chooseChartType(title, content, categories, series);
 

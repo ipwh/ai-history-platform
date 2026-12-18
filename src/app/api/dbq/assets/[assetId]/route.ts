@@ -52,7 +52,7 @@ export async function GET(
     const headers: Record<string, string> = {
       "Content-Type": contentType,
       "Content-Length": String(bytes.byteLength),
-      "Cache-Control": "private, max-age=3600",
+      "Cache-Control": "private, max-age=300",
       "X-Content-Type-Options": "nosniff",
     };
     if (contentType === "image/svg+xml") {

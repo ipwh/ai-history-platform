@@ -1,4 +1,4 @@
-import type { DbqSourceChart, DbqSourceTable } from "@/lib/dbq-types";
+import { DBQ_CHART_TYPE_LABELS, type DbqSourceChart, type DbqSourceTable } from "@/lib/dbq-types";
 import type { ChatImageAttachment } from "../llm/chat-client";
 import { getDbqAssetById } from "../repositories/dbq";
 import { readStoredFile } from "../storage";
@@ -47,8 +47,7 @@ export function formatTableDataForPrompt(table: DbqSourceTable): string {
 }
 
 export function formatChartDataForPrompt(chart: DbqSourceChart): string {
-  const chartLabel =
-    chart.chartType === "bar" ? "柱狀圖" : chart.chartType === "line" ? "折線圖" : "圓餅圖";
+  const chartLabel = DBQ_CHART_TYPE_LABELS[chart.chartType] ?? "統計圖表";
   const unitSuffix = chart.unit ? `（單位：${chart.unit}）` : "";
   const seriesLines = chart.series
     .map(

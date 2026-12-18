@@ -136,8 +136,48 @@ export const dbqChartSeriesSchema = z.object({
 });
 export type DbqChartSeries = z.infer<typeof dbqChartSeriesSchema>;
 
+export const DBQ_CHART_TYPES = [
+  "bar",
+  "horizontal-bar",
+  "stacked-bar",
+  "line",
+  "pie",
+] as const;
+export type DbqChartType = (typeof DBQ_CHART_TYPES)[number];
+export const dbqChartTypeSchema = z.enum(DBQ_CHART_TYPES);
+
+export const DBQ_CHART_TYPE_LABELS: Record<DbqChartType, string> = {
+  bar: "棒形圖",
+  "horizontal-bar": "橫向棒形圖",
+  "stacked-bar": "堆疊棒形圖",
+  line: "折線圖",
+  pie: "圓餅圖",
+};
+
+export const DBQ_DATA_FORMATS = [
+  "auto",
+  "line",
+  "bar",
+  "horizontal-bar",
+  "stacked-bar",
+  "pie",
+  "table",
+] as const;
+export type DbqDataFormat = (typeof DBQ_DATA_FORMATS)[number];
+export const dbqDataFormatSchema = z.enum(DBQ_DATA_FORMATS);
+
+export const DBQ_DATA_FORMAT_LABELS: Record<DbqDataFormat, string> = {
+  auto: "自動配搭（由 AI 依史料性質選取）",
+  line: "折線圖（時間趨勢）",
+  bar: "直向棒形圖（分組對比）",
+  "horizontal-bar": "橫向棒形圖（長標籤／排名比較）",
+  "stacked-bar": "堆疊棒形圖（總量與結構組成）",
+  pie: "圓餅圖（單期佔比份額）",
+  table: "統計數據表（多維度／混合單位）",
+};
+
 export const dbqSourceChartSchema = z.object({
-  chartType: z.enum(["bar", "line", "pie"]),
+  chartType: dbqChartTypeSchema,
   title: z.string().optional(),
   unit: z.string().optional(),
   categories: z.array(z.string().min(1)).min(1),

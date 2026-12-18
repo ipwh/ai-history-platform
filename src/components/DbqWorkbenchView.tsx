@@ -12,7 +12,7 @@ import {
   type DbqPromptPublic,
   type DbqSubmissionRecord,
 } from "@/lib/dbq-types";
-import { inferChartDataFromSource } from "@/lib/dbq-chart-inference";
+import { resolveDbqSourceDisplay } from "@/lib/dbq-source-display";
 import { DBQ_STRATEGY_MICRO_CARDS } from "@/lib/history-scaffolds";
 import { api, getLearnerId } from "@/lib/api-client";
 import { DbqSourceChartView } from "@/components/DbqSourceChart";
@@ -197,27 +197,29 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
             </summary>
             <div className="mt-3 space-y-4">
               {prompt.sources.map((src) => {
-                const effectiveChartData = src.chartData ?? inferChartDataFromSource(src);
+                const display = resolveDbqSourceDisplay(src, {
+                  imageFailed: Boolean(src.imageUrl && failedImageUrls[src.imageUrl]),
+                });
                 return (
                 <article key={src.label} className="source-box space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="badge badge-accent">{src.label}</span>
-                      <span className="badge">{DBQ_SOURCE_TYPE_LABELS[src.sourceType]}</span>
+                      <span className="badge">{DBQ_SOURCE_TYPE_LABELS[display.effectiveSourceType]}</span>
                     </div>
                     <span className="text-meta" title={src.provenance}>
                       {formatConciseProvenance(src.provenance)}
                     </span>
                   </div>
                   <h2 className="text-sm font-bold">{src.title}</h2>
-                  {src.imageUrl && !failedImageUrls[src.imageUrl] ? (
+                  {display.showImage ? (
                     <div className="space-y-1">
                       <button
                         type="button"
                         onClick={() =>
                           setLightboxImage({
                             url: src.imageUrl!,
-                            alt: src.imageAlt || src.title,
+                            alt: display.imageAltText,
                           })
                         }
                         className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left"
@@ -225,7 +227,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={src.imageUrl}
-                          alt={src.imageAlt || src.title}
+                          alt={display.imageAltText}
                           className="max-h-72 w-full object-contain"
                           onError={() =>
                             setFailedImageUrls((prev) => ({
@@ -237,18 +239,20 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                       </button>
                       <p className="text-meta">點擊圖片可放大檢視細節</p>
                     </div>
-                  ) : !effectiveChartData && (src.sourceType === "cartoon" || src.sourceType === "poster") && (
+                  ) : display.showImageFallbackNotice && (
                     <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
-                      🖼️ {DBQ_SOURCE_TYPE_LABELS[src.sourceType]}圖片暫未能載入，以下為畫面文字描述：
+                      🖼️ {DBQ_SOURCE_TYPE_LABELS[display.effectiveSourceType]}圖片暫未能載入，以下為畫面文字描述：
                     </p>
                   )}
-                  {effectiveChartData && <DbqSourceChartView chartData={effectiveChartData} />}
-                  {src.tableData && src.tableData.headers.length > 0 && (
+                  {display.showChart && display.effectiveChartData && (
+                    <DbqSourceChartView chartData={display.effectiveChartData} />
+                  )}
+                  {display.showTable && display.effectiveTableData && (
                     <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
                       <table className="min-w-full border-collapse text-xs">
                         <thead>
                           <tr className="bg-slate-100 text-left">
-                            {src.tableData.headers.map((header, idx) => (
+                            {display.effectiveTableData.headers.map((header, idx) => (
                               <th
                                 key={idx}
                                 className="border-b border-slate-200 px-2.5 py-1.5 font-semibold text-slate-800"
@@ -259,7 +263,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                           </tr>
                         </thead>
                         <tbody>
-                          {src.tableData.rows.map((row, rIdx) => (
+                          {display.effectiveTableData.rows.map((row, rIdx) => (
                             <tr key={rIdx} className="odd:bg-white even:bg-slate-50/60">
                               {row.map((cell, cIdx) => (
                                 <td
@@ -275,8 +279,10 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                       </table>
                     </div>
                   )}
-                  <p className="whitespace-pre-line text-sm leading-relaxed">{src.content}</p>
-                  {src.imageCaption && (
+                  {display.showContent && (
+                    <p className="whitespace-pre-line text-sm leading-relaxed">{src.content}</p>
+                  )}
+                  {display.showImageCaption && src.imageCaption && (
                     <p className="text-meta italic">圖說：{src.imageCaption}</p>
                   )}
                   {src.sourceUrl && src.sourceUrl.startsWith("https://") && (
