@@ -1,0 +1,295 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { closeDefaultDatabase, getDb, newId } from "@/server/db/connection";
+import {
+  createDbqAssetRecord,
+  createDbqMediaItem,
+  getDbqMediaItemById,
+} from "@/server/repositories/dbq";
+import { reviewAndApplyDbqMediaItem } from "@/server/services/dbq-media-ai-review";
+import { resolveStorageProvider } from "@/server/storage";
+
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+describe("DBQ 校本史料 AI 讀圖與文件脈絡自動核實", () => {
+  let tempDir: string;
+  const savedEnv: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    closeDefaultDatabase();
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "hk-history-dbq-aireview-"));
+    for (const key of [
+      "APP_DATABASE_PATH",
+      "APP_UPLOADS_DIR",
+      "HISTORY_ALLOW_UNSAFE_DEMO_MODE",
+      "LLM_PROVIDER",
+      "GEMINI_API_KEY",
+      "VISION_LLM_PROVIDER",
+      "VISION_LLM_MODEL",
+      "VERTEX_PROJECT_ID",
+      "VERTEX_ACCESS_TOKEN",
+      "AUTH_SECRET",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+    ]) {
+      savedEnv[key] = process.env[key];
+    }
+    process.env.APP_DATABASE_PATH = path.join(tempDir, "test.db");
+    process.env.APP_UPLOADS_DIR = path.join(tempDir, "uploads");
+    process.env.HISTORY_ALLOW_UNSAFE_DEMO_MODE = "true";
+    process.env.LLM_PROVIDER = "mock";
+    delete process.env.AUTH_SECRET;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.GOOGLE_CLIENT_SECRET;
+    getDb();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    closeDefaultDatabase();
+    for (const [key, val] of Object.entries(savedEnv)) {
+      if (val === undefined) delete process.env[key];
+      else process.env[key] = val;
+    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  async function seedImageMediaItem(overrides: Partial<{ title: string; provenance: string; visualSummary: string; topicId: string }> = {}) {
+    const assetId = newId("dbqimg");
+    const locator = await resolveStorageProvider().save(`dbq-assets/${assetId}.png`, TINY_PNG);
+    createDbqAssetRecord({
+      id: assetId,
+      promptId: null,
+      storageLocator: locator,
+      mimeType: "image/png",
+      altText: overrides.title ?? "Theme A-p120-map-C",
+    });
+    return createDbqMediaItem({
+      stage: "senior",
+      topicId: overrides.topicId ?? "hs-topic-4",
+      sourceType: "map",
+      title: overrides.title ?? "Theme A-p120-map-C",
+      provenance: overrides.provenance ?? "高中教學地圖（1 香港的現代化與蛻變）",
+      visualSummary: overrides.visualSummary ?? "文件脈絡：1970年代香港工業邨與新市鎮發展地圖",
+      assetId,
+      originType: "school-upload",
+      verifiedForStudents: false,
+    });
+  }
+
+  it("未設定視覺模型時保守回傳 needs-review，絕不自動開放給學生", async () => {
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.VISION_LLM_PROVIDER;
+    delete process.env.VERTEX_PROJECT_ID;
+
+    const item = await seedImageMediaItem();
+    const outcome = await reviewAndApplyDbqMediaItem(item, { autoApprove: true });
+
+    expect(outcome.decision).toBe("needs-review");
+    expect(outcome.item?.verifiedForStudents).toBe(false);
+    expect(getDbqMediaItemById(item.id)?.verifiedForStudents).toBe(false);
+  });
+
+  it("Vertex Vision AI 讀圖與文件脈絡判定通過時，自動精準命名、修正課題並核實開放", async () => {
+    process.env.VISION_LLM_PROVIDER = "vertex";
+    process.env.VERTEX_PROJECT_ID = "test-project";
+    process.env.VISION_LLM_MODEL = "gemini-3.8-flash";
+    process.env.VERTEX_ACCESS_TOKEN = "fake-vertex-token";
+
+    const item = await seedImageMediaItem();
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      decision: "approve",
+                      confidence: "high",
+                      reason: "地圖清晰顯示 1970 年代香港新市鎮與工業分佈，屬高中課題一教學內容。",
+                      stage: "senior",
+                      topicId: "hs-topic-1",
+                      sourceType: "map",
+                      suggestedTitle: "1970年代香港新市鎮與工業邨分佈圖",
+                      suggestedProvenance: "高中香港史地圖（Theme A p120）",
+                      suggestedYearLabel: "1970年代",
+                      visualSummary: "圖示標示沙田、屯門及荃灣新市鎮與工業區擴展情況。",
+                      flags: {
+                        isExcludedScope: false,
+                        isAnswerKeyOrTeacherOnly: false,
+                        isDecorativeOrIrrelevant: false,
+                        hasStudentPii: false,
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const outcome = await reviewAndApplyDbqMediaItem(item, { autoApprove: true });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const reqInit = fetchSpy.mock.calls[0]?.[1];
+    const reqBody = JSON.parse(String(reqInit?.body)) as {
+      contents: { parts: { inlineData?: { mimeType: string; data: string }; text?: string }[] }[];
+    };
+    expect(
+      reqBody.contents[0]?.parts.some((p) => p.inlineData?.mimeType === "image/png"),
+    ).toBe(true);
+
+    expect(outcome.decision).toBe("approve");
+    expect(outcome.updated).toBe(true);
+    expect(outcome.item?.verifiedForStudents).toBe(true);
+    expect(outcome.item?.topicId).toBe("hs-topic-1");
+    expect(outcome.item?.title).toBe("1970年代香港新市鎮與工業邨分佈圖");
+    expect(getDbqMediaItemById(item.id)?.verifiedForStudents).toBe(true);
+  });
+
+  it("確定性安全護欄：即使模型誤判 approve，只要觸發不教範圍／答案頁旗標即強制 reject 並可自動刪除", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.LLM_PROVIDER = "gemini";
+
+    const excludedItem = await seedImageMediaItem({
+      title: "東南亞殖民獨立地圖",
+      visualSummary: "1954年越南與印尼獨立運動範圍",
+    });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      decision: "approve",
+                      confidence: "high",
+                      reason: "此圖涉及 3.2 東南亞獨立進程，屬不教單元。",
+                      stage: "senior",
+                      topicId: "hs-topic-3",
+                      sourceType: "map",
+                      suggestedTitle: "東南亞殖民獨立地圖",
+                      suggestedProvenance: "教學地圖",
+                      suggestedYearLabel: "1954",
+                      visualSummary: "越南與印尼地圖",
+                      flags: {
+                        isExcludedScope: true,
+                        isAnswerKeyOrTeacherOnly: false,
+                        isDecorativeOrIrrelevant: false,
+                        hasStudentPii: false,
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const outcome = await reviewAndApplyDbqMediaItem(excludedItem, {
+      autoApprove: true,
+      autoDeleteRejected: true,
+    });
+
+    expect(outcome.decision).toBe("reject");
+    expect(outcome.deleted).toBe(true);
+    expect(getDbqMediaItemById(excludedItem.id)).toBeNull();
+  });
+
+  it("POST /api/teacher/dbq/media/ai-review 端點支援批次審核數據表史料", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.LLM_PROVIDER = "gemini";
+
+    const tableItem = createDbqMediaItem({
+      stage: "senior",
+      topicId: "hs-topic-2",
+      sourceType: "table",
+      title: "1978-1990 深圳工業產值",
+      provenance: "校本工作紙數據",
+      tableData: {
+        headers: ["年份", "工業總產值（億元）"],
+        rows: [
+          ["1978", "0.6"],
+          ["1990", "161.3"],
+        ],
+      },
+      verifiedForStudents: false,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      decision: "approve",
+                      confidence: "high",
+                      reason: "清晰顯示改革開放後深圳經濟特區工業產值增長，切合課題二。",
+                      stage: "senior",
+                      topicId: "hs-topic-2",
+                      sourceType: "table",
+                      suggestedTitle: "1978–1990年深圳工業總產值統計表",
+                      suggestedProvenance: "校本中國改革開放教材",
+                      suggestedYearLabel: "1978–1990",
+                      visualSummary: "數據顯示 1978 至 1990 年深圳工業總產值大幅增長。",
+                      flags: {
+                        isExcludedScope: false,
+                        isAnswerKeyOrTeacherOnly: false,
+                        isDecorativeOrIrrelevant: false,
+                        hasStudentPii: false,
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const route = await import("@/app/api/teacher/dbq/media/ai-review/route");
+    const res = await route.POST(
+      new Request("http://localhost/api/teacher/dbq/media/ai-review", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          ids: [tableItem.id],
+          autoApprove: true,
+          autoDeleteRejected: false,
+        }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      summary: { approved: number; needsReview: number; rejected: number };
+      results: { decision: string; item: { verifiedForStudents: boolean; title: string } }[];
+    };
+    expect(body.summary.approved).toBe(1);
+    expect(body.results[0]?.item.verifiedForStudents).toBe(true);
+    expect(body.results[0]?.item.title).toBe("1978–1990年深圳工業總產值統計表");
+  });
+});

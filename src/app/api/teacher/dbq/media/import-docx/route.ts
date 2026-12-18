@@ -164,6 +164,7 @@ export async function POST(request: Request) {
 
     const yearLabel = extractYearLabel(`${baseName} ${rawText.slice(0, 300)}`);
     const imageSourceType = inferDocxImageSourceType(baseName, rawText);
+    const docContextExcerpt = rawText.replace(/\s+/g, " ").trim().slice(0, 260);
 
     const items: DbqMediaItem[] = [];
     let createdImages = 0;
@@ -228,7 +229,9 @@ export async function POST(request: Request) {
         title,
         provenance: `校本教材（${baseName}）`,
         yearLabel,
-        visualSummary: `擷取自校本文件《${baseName}》第 ${imageIndex} 張圖像`,
+        visualSummary: docContextExcerpt
+          ? `擷取自校本文件《${baseName}》第 ${imageIndex} 張圖像｜文件脈絡：${docContextExcerpt}`.slice(0, 500)
+          : `擷取自校本文件《${baseName}》第 ${imageIndex} 張圖像`,
         assetId,
         originType: "docx-import",
         verifiedForStudents: verifiedParam,

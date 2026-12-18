@@ -173,6 +173,25 @@ export function TeacherDbqManager() {
   const [mediaStageFilter, setMediaStageFilter] = useState<DbqStage | "all">("all");
   const [batchVerifying, setBatchVerifying] = useState(false);
 
+  // AI 讀圖及文件脈絡自動核實
+  const [autoAiReviewAfterUpload, setAutoAiReviewAfterUpload] = useState(true);
+  const [aiReviewAutoDeleteRejected, setAiReviewAutoDeleteRejected] = useState(false);
+  const [aiReviewing, setAiReviewing] = useState(false);
+  const aiReviewCancelRef = useRef(false);
+  const [aiReviewProgress, setAiReviewProgress] = useState<{
+    done: number;
+    total: number;
+    currentTitle: string;
+    approved: number;
+    needsReview: number;
+    rejected: number;
+    deleted: number;
+    failed: number;
+  } | null>(null);
+  const [aiReviewVerdicts, setAiReviewVerdicts] = useState<
+    Record<string, { decision: "approve" | "needs-review" | "reject"; reason: string; confidence: string }>
+  >({});
+
   // 伺服器端 DBQ 參考樣本庫（永不對學生公開）
   const [showRefs, setShowRefs] = useState(false);
   const [references, setReferences] = useState<DbqReferenceSample[]>([]);
@@ -653,6 +672,7 @@ export function TeacherDbqManager() {
     let refsAdded = 0;
     let duplicatesSkipped = 0;
     const errors: string[] = [];
+    const newlyAddedMediaIds: string[] = [];
 
     setBatchProgress({
       done: 0,
@@ -700,7 +720,10 @@ export function TeacherDbqManager() {
             },
           );
           if (res.inserted === false) duplicatesSkipped += 1;
-          else imagesAdded += 1;
+          else {
+            imagesAdded += 1;
+            newlyAddedMediaIds.push(res.item.id);
+          }
         } else if (meta.track === "media-table") {
           const text = await file.text();
           const parsedTable = parseDelimitedTableText(text);
@@ -733,7 +756,10 @@ export function TeacherDbqManager() {
             },
           );
           if (res.inserted === false) duplicatesSkipped += 1;
-          else tablesAdded += 1;
+          else {
+            tablesAdded += 1;
+            newlyAddedMediaIds.push(res.item.id);
+          }
         } else if (meta.track === "school-docx") {
           const form = new FormData();
           form.append("file", file);
@@ -748,12 +774,18 @@ export function TeacherDbqManager() {
             createdImages?: number;
             createdTables?: number;
             skippedDuplicates?: number;
+            items?: DbqMediaItem[];
             error?: string;
           };
           if (!resp.ok) throw new Error(data.error || "擷取校本 DOCX 失敗");
           imagesAdded += data.createdImages ?? 0;
           tablesAdded += data.createdTables ?? 0;
           duplicatesSkipped += data.skippedDuplicates ?? 0;
+          for (const entryItem of data.items ?? []) {
+            if (!entryItem.verifiedForStudents) {
+              newlyAddedMediaIds.push(entryItem.id);
+            }
+          }
         } else if (meta.track === "publisher-ref-docx") {
           const form = new FormData();
           form.append("file", file);
@@ -810,6 +842,149 @@ export function TeacherDbqManager() {
     setAiNotice(
       `批次掃描上載完成：新增圖片 ${imagesAdded} 張、數據表／圖表 ${tablesAdded} 項、出版社參考題 ${refsAdded} 條（略過重複 ${duplicatesSkipped} 項${errors.length > 0 ? `，失敗 ${errors.length} 個檔案` : ""}）。`,
     );
+
+    if (
+      autoAiReviewAfterUpload &&
+      !batchUploadCancelRef.current &&
+      newlyAddedMediaIds.length > 0
+    ) {
+      await handleRunAiMediaReview(Array.from(new Set(newlyAddedMediaIds)));
+    }
+  }
+
+  async function handleRunAiMediaReview(targetIds: string[]) {
+    if (targetIds.length === 0) return;
+    aiReviewCancelRef.current = false;
+    setAiReviewing(true);
+    setError(null);
+
+    let done = 0;
+    let approved = 0;
+    let needsReview = 0;
+    let rejected = 0;
+    let deleted = 0;
+    let failed = 0;
+
+    setAiReviewProgress({
+      done: 0,
+      total: targetIds.length,
+      currentTitle: "準備進行 AI 讀圖與脈絡判定…",
+      approved: 0,
+      needsReview: 0,
+      rejected: 0,
+      deleted: 0,
+      failed: 0,
+    });
+
+    for (let i = 0; i < targetIds.length; i += 2) {
+      if (aiReviewCancelRef.current) break;
+      const chunk = targetIds.slice(i, i + 2);
+      const firstTitle =
+        mediaItems.find((m) => m.id === chunk[0])?.title ?? `史料 ${i + 1}`;
+      setAiReviewProgress({
+        done,
+        total: targetIds.length,
+        currentTitle: firstTitle,
+        approved,
+        needsReview,
+        rejected,
+        deleted,
+        failed,
+      });
+
+      try {
+        const res = await api.post<{
+          results: {
+            id: string;
+            decision: "approve" | "needs-review" | "reject";
+            confidence: "high" | "medium" | "low";
+            reason: string;
+            deleted: boolean;
+            item: DbqMediaItem | null;
+          }[];
+          summary: {
+            approved: number;
+            needsReview: number;
+            rejected: number;
+            deleted: number;
+            failed: number;
+          };
+        }>("/api/teacher/dbq/media/ai-review", {
+          ids: chunk,
+          autoApprove: true,
+          autoDeleteRejected: aiReviewAutoDeleteRejected,
+        });
+
+        approved += res.summary.approved;
+        needsReview += res.summary.needsReview;
+        rejected += res.summary.rejected;
+        deleted += res.summary.deleted;
+        failed += res.summary.failed;
+
+        setAiReviewVerdicts((prev) => {
+          const next = { ...prev };
+          for (const entry of res.results) {
+            next[entry.id] = {
+              decision: entry.decision,
+              reason: entry.reason,
+              confidence: entry.confidence,
+            };
+          }
+          return next;
+        });
+
+        setMediaItems((prev) => {
+          const deletedSet = new Set(
+            res.results.filter((r) => r.deleted).map((r) => r.id),
+          );
+          const updatedMap = new Map(
+            res.results
+              .filter((r) => !r.deleted && r.item)
+              .map((r) => [r.id, r.item!]),
+          );
+          return prev
+            .filter((item) => !deletedSet.has(item.id))
+            .map((item) => updatedMap.get(item.id) ?? item);
+        });
+      } catch (err) {
+        failed += chunk.length;
+        setError(err instanceof Error ? err.message : "AI 讀圖核實失敗");
+      }
+
+      done += chunk.length;
+    }
+
+    setAiReviewProgress({
+      done,
+      total: targetIds.length,
+      currentTitle: aiReviewCancelRef.current ? "已手動停止" : "完成",
+      approved,
+      needsReview,
+      rejected,
+      deleted,
+      failed,
+    });
+    setAiReviewing(false);
+    setAiNotice(
+      `AI 讀圖及脈絡審核完成：自動核實開放 ${approved} 項、建議教師覆核 ${needsReview} 項、建議淘汰／排除 ${rejected} 項${deleted > 0 ? `（已自動移除 ${deleted} 項）` : ""}${failed > 0 ? `（失敗 ${failed} 項）` : ""}。`,
+    );
+  }
+
+  async function handleDeleteRejectedItems(ids: string[]) {
+    if (ids.length === 0) return;
+    setError(null);
+    let removed = 0;
+    for (const id of ids) {
+      try {
+        await api.delete(`/api/teacher/dbq/media/${encodeURIComponent(id)}`);
+        removed += 1;
+      } catch {
+        // 繼續刪除其餘項目
+      }
+    }
+    const idSet = new Set(ids);
+    setMediaItems((prev) => prev.filter((m) => !idSet.has(m.id)));
+    setAiNotice(`已移除 ${removed} 項 AI 建議淘汰史料。`);
   }
 
   async function handleBatchVerifyPending(ids: string[]) {
@@ -1010,6 +1185,15 @@ export function TeacherDbqManager() {
                   }
                 />
                 <span>納入太古展覽實拍照片</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium text-indigo-900">
+                <input
+                  type="checkbox"
+                  checked={autoAiReviewAfterUpload}
+                  disabled={batchUploading || aiReviewing}
+                  onChange={(e) => setAutoAiReviewAfterUpload(e.target.checked)}
+                />
+                <span>🤖 上載後自動以 AI 讀圖及文件內容核實分類並開放可用史料</span>
               </label>
             </div>
 
@@ -1367,6 +1551,9 @@ export function TeacherDbqManager() {
             const pendingIds = filteredMedia
               .filter((item) => !item.verifiedForStudents)
               .map((item) => item.id);
+            const rejectedIds = filteredMedia
+              .filter((item) => aiReviewVerdicts[item.id]?.decision === "reject")
+              .map((item) => item.id);
 
             return (
               <div className="space-y-2">
@@ -1408,21 +1595,90 @@ export function TeacherDbqManager() {
                       </button>
                     ))}
                     {pendingIds.length > 0 && (
+                      <>
+                        <label className="inline-flex items-center gap-1 cursor-pointer text-[11px] text-slate-600 px-1">
+                          <input
+                            type="checkbox"
+                            checked={aiReviewAutoDeleteRejected}
+                            disabled={aiReviewing}
+                            onChange={(e) => setAiReviewAutoDeleteRejected(e.target.checked)}
+                          />
+                          <span>自動刪不適用</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={aiReviewing || batchVerifying}
+                          onClick={() => void handleRunAiMediaReview(pendingIds)}
+                        >
+                          {aiReviewing
+                            ? "🤖 AI 讀圖核實中…"
+                            : `🤖 AI 讀圖自動核實（${pendingIds.length}）`}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={batchVerifying || aiReviewing}
+                          onClick={() => void handleBatchVerifyPending(pendingIds)}
+                        >
+                          {batchVerifying
+                            ? "核實中…"
+                            : `✅ 全部直接核實（${pendingIds.length}）`}
+                        </button>
+                      </>
+                    )}
+                    {rejectedIds.length > 0 && !aiReviewing && (
                       <button
                         type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={batchVerifying}
-                        onClick={() => void handleBatchVerifyPending(pendingIds)}
+                        className="btn btn-sm text-red-700 border-red-300"
+                        onClick={() => void handleDeleteRejectedItems(rejectedIds)}
                       >
-                        {batchVerifying
-                          ? "核實中…"
-                          : `✅ 一鍵核實待核實項目（${pendingIds.length}）`}
+                        🗑️ 移除 AI 建議淘汰項目（{rejectedIds.length}）
                       </button>
                     )}
                   </div>
                 </div>
+                {aiReviewProgress && (
+                  <div className="space-y-1.5 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-emerald-950">
+                      <span>
+                        🤖 AI 讀圖與文件脈絡審核進度：{aiReviewProgress.done} /{" "}
+                        {aiReviewProgress.total}（{aiReviewProgress.currentTitle}）
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span>
+                          通過 {aiReviewProgress.approved} · 複核 {aiReviewProgress.needsReview} ·
+                          淘汰 {aiReviewProgress.rejected}
+                        </span>
+                        {aiReviewing && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => {
+                              aiReviewCancelRef.current = true;
+                            }}
+                          >
+                            ⏹ 停止 AI 核實
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-emerald-100">
+                      <div
+                        className="h-full bg-emerald-600 transition-all"
+                        style={{
+                          width: `${Math.round(
+                            (aiReviewProgress.done / Math.max(1, aiReviewProgress.total)) * 100,
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
                 <div className="grid max-h-72 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2">
-                  {filteredMedia.map((item) => (
+                  {filteredMedia.map((item) => {
+                    const aiVerdict = aiReviewVerdicts[item.id];
+                    return (
                     <div
                       key={item.id}
                       className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
@@ -1451,6 +1707,24 @@ export function TeacherDbqManager() {
                         </div>
                         <p className="truncate font-semibold">{item.title}</p>
                         <p className="truncate text-slate-500">{item.provenance}</p>
+                        {aiVerdict && (
+                          <p
+                            className={`rounded px-2 py-1 text-[11px] ${
+                              aiVerdict.decision === "approve"
+                                ? "bg-emerald-50 text-emerald-900"
+                                : aiVerdict.decision === "reject"
+                                  ? "bg-red-50 text-red-900"
+                                  : "bg-amber-50 text-amber-900"
+                            }`}
+                          >
+                            {aiVerdict.decision === "approve"
+                              ? "✅ AI 已讀圖核實："
+                              : aiVerdict.decision === "reject"
+                                ? "🚫 AI 建議淘汰："
+                                : "🔎 AI 建議複核："}
+                            {aiVerdict.reason}
+                          </p>
+                        )}
                         {item.chartData && <DbqSourceChartView chartData={item.chartData} />}
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           <button
@@ -1470,7 +1744,8 @@ export function TeacherDbqManager() {
                         </div>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               </div>
             );

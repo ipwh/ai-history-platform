@@ -23,7 +23,8 @@
 - **DBQ 本機 `HIST` 資料夾自動掃描與雙軌批次上載**：
   - 新增共用瀏覽器／CLI 分類器 [hist-dbq-scanner.ts](src/lib/hist-dbq-scanner.ts)，自動把本機 `HIST` 目錄分流為「校本圖片與地圖（含 `高中\地圖`）」、「CSV／TSV 數據表」、「校本 DOCX 內嵌圖像與數據表擷取」及「🔒 出版社題庫／模擬試卷參考庫（僅存伺服器端 `dbq_reference_samples`，學生永不可見）」，並自動排除學生名單 `.xlsx`/`.xls`、學生佳作、`其它文件`、課業封面、純論述題檔（如 `雅集書本論述題`、`PP2`、`NJCLN`）與不教範圍（`0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`）。
   - 新增 `POST /api/teacher/dbq/media/import-docx`（自動擷取校本 `.docx` 內嵌 PNG/JPG/WebP/GIF 圖片與 HTML 表格並嘗試產生 SVG 折線／棒形圖，支援重複去重）、`POST /api/teacher/dbq/media/batch-verify`（一鍵批量核實待核實史料）；`GET/POST /api/teacher/dbq/media` 提升列表上限至 400 筆並支援 `deduplicate`；`POST /api/teacher/dbq/references` 支援傳入 `relativePath` 準確推斷階段與課題並回傳 `insertedCount`／`skippedDuplicatesCount`。
-  - [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 新增「📂 本機資料夾批次上載（HIST）」面板（支援 `webkitdirectory` 選擇資料夾、各類來源勾選、待上載清單逐項剔除、超過 4.5 MB 圖片前端自動壓縮、即時進度條／停止控制）及史料庫狀態／階段篩選與「✅ 一鍵核實待核實項目」按鈕。
+  - [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 新增「📂 本機資料夾批次上載（HIST）」面板（支援 `webkitdirectory` 選擇資料夾、各類來源勾選、待上載清單逐項剔除、超過 4.5 MB 圖片前端自動壓縮、即時進度條／停止控制）及史料庫狀態／階段篩選與「✅ 全部直接核實」／「🤖 AI 讀圖自動核實」按鈕；支援於批次上載後自動接續執行 AI 讀圖核實。
+  - 新增 [dbq-media-ai-review.ts](src/server/services/dbq-media-ai-review.ts) 與 `POST /api/teacher/dbq/media/ai-review`：透過 `visionLlm`（Cloud Run 採 Vertex AI Gemini 3.8 Flash）同時閱讀圖片內容與 DOCX 文件脈絡，自動排除不教範圍（`0 引言`、`3.2 東南亞`、`4.3.2 其他主要衝突`）、答案頁、純裝飾圖示與學生私隱照片，自動修正課題、重寫清晰繁體中文標題與摘要並核實開放；低信心或缺視覺模型時保守標記為 `needs-review`，另支援一鍵清除 AI 建議淘汰項目。
   - 新增本機 CLI 工具 [scan-upload-hist-dbq.ts](scripts/scan-upload-hist-dbq.ts)（`npm run dbq:scan-hist`，支援 `--dry-run`、`--apply-local` 及 `--remote`）。
 - **Cloud Run DBQ 圖片資產 GCS 鏡像持久化**：
   - 新增 [dbq-asset-gcs-mirror.ts](src/server/storage/dbq-asset-gcs-mirror.ts) 並於 [storage/index.ts](src/server/storage/index.ts) 以 `MirroredLocalStorageProvider` 包裝本機儲存；當環境啟用 `BACKUP_BUCKET` 時，存入 `dbq-assets/` 的圖片會自動鏡像至 `gs://<BACKUP_BUCKET>/<BACKUP_PREFIX>/dbq-assets/`，容器冷啟動後若本機檔案遺失會自動由 Cloud Storage 還原並寫回快取。
@@ -40,8 +41,8 @@
 ### 驗證
 
 - [tests/essay-self-study.test.ts](tests/essay-self-study.test.ts) 新增錨點教材依據檢索回歸測試（涵蓋 `anchorBlockIds` 與可發布 `material_documents`）；
-- 新增 [tests/dbq-hist-batch-import.test.ts](tests/dbq-hist-batch-import.test.ts) 驗證 `HIST` 分類器、`import-docx` 擷取與去重、`batch-verify`、`references` `relativePath` 推斷與 GCS 鏡像還原；
-- [tests/authz-negative.test.ts](tests/authz-negative.test.ts) 登錄並驗證 `POST /api/teacher/dbq/media/import-docx` 與 `POST /api/teacher/dbq/media/batch-verify` 權限邊界。
+- 新增 [tests/dbq-hist-batch-import.test.ts](tests/dbq-hist-batch-import.test.ts) 與 [tests/dbq-media-ai-review.test.ts](tests/dbq-media-ai-review.test.ts) 驗證 `HIST` 分類器、`import-docx` 擷取與去重、`batch-verify`、AI 讀圖及脈絡自動核實與安全護欄、`references` `relativePath` 推斷與 GCS 鏡像還原；
+- [tests/authz-negative.test.ts](tests/authz-negative.test.ts) 登錄並驗證 `POST /api/teacher/dbq/media/import-docx`、`POST /api/teacher/dbq/media/batch-verify` 與 `POST /api/teacher/dbq/media/ai-review` 權限邊界。
 
 ---
 

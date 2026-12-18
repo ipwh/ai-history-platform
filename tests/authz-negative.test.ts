@@ -339,6 +339,13 @@ const ROUTES: RouteCase[] = [
     body: { ids: ["missing-media"], verifiedForStudents: true },
   },
   {
+    target: "POST /api/teacher/dbq/media/ai-review",
+    method: "POST",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/media/ai-review/route"),
+    body: { ids: ["missing-media"] },
+  },
+  {
     target: "PATCH /api/teacher/dbq/media/[mediaId]",
     method: "PATCH",
     adminOnly: false,

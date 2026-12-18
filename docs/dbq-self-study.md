@@ -27,7 +27,7 @@
    - **紙筆作答拍照 OCR 轉錄**（[HandwritingPhotoUploader.tsx](../src/components/HandwritingPhotoUploader.tsx)、`POST /api/handwriting/ocr`）：學生可於各分題作答框下方拍攝或上載 1–3 頁手寫答案（瀏覽器端壓縮、伺服器記憶體內即時轉錄、不寫入永久儲存），核對文字後提交批改。
    - **精簡史料出處與題庫主視覺**（[dbq-types.ts](../src/lib/dbq-types.ts)、[DbqHubView.tsx](../src/components/DbqHubView.tsx)）：以 `formatConciseProvenance` 將冗長來源註記濃縮為「取材自…／改寫自…」，並於 `/advanced` 突出「📚 平台精選題庫」主視覺篩選與「全部／🏛️ 平台精選題庫／✨ 我的 AI 題目」標籤。
 2. **校本非文字史料庫與權威官網參考**：
-   - **校本非文字史料庫（`dbq_media_library`）**：教師可於 `/teacher/dbq` 單張上載圖片、貼上 CSV／TSV 數據、檢索美國國會圖書館（`loc.gov`）公有領域歷史圖像（經伺服器防 SSRF 檢查下載落盤），或使用**「📂 本機資料夾批次上載（HIST）」**一次掃描本機教學資料夾，自動分流校本圖片／地圖（含 `高中\地圖`）、CSV／TSV、校本 `.docx` 內嵌圖片與數據表，以及出版社題庫（嚴格隔離寫入 `dbq_reference_samples`），並自動排除學生名單 `.xlsx` 與佳作（**全部新增史料預設待核實 `verified_for_students = 0`**，教師可預覽後按「✅ 一鍵核實待核實項目」開放）。只有經教師核實開放後，學生端 AI 出題才能透過 `collectNonTextDirectives` 配對真實圖片與數據素材；若該課題尚未有任何已核實入庫圖片，AI 會回退至生成示範漫畫或統計圖表。`GET /api/dbq/prompts` 會按課題回傳已核實史料數量（`aiCapabilities.verifiedMediaCountsByTopic`）。
+   - **校本非文字史料庫（`dbq_media_library`）**：教師可於 `/teacher/dbq` 單張上載圖片、貼上 CSV／TSV 數據、檢索美國國會圖書館（`loc.gov`）公有領域歷史圖像（經伺服器防 SSRF 檢查下載落盤），或使用**「📂 本機資料夾批次上載（HIST）」**一次掃描本機教學資料夾，自動分流校本圖片／地圖（含 `高中\地圖`）、CSV／TSV、校本 `.docx` 內嵌圖片與數據表（附帶文件文字脈絡），以及出版社題庫（嚴格隔離寫入 `dbq_reference_samples`），並自動排除學生名單 `.xlsx` 與佳作（**全部新增史料預設待核實 `verified_for_students = 0`**）。教師可於上載後自動或手動執行**「🤖 AI 讀圖自動核實」**（[dbq-media-ai-review.ts](../src/server/services/dbq-media-ai-review.ts)），由視覺模型同時讀圖與文件脈絡判定是否合格、自動精準重命名與修正課題、排除答案頁／不教單元／純裝飾圖示／學生私隱並核實開放（或一鍵手動核實／移除淘汰項目）。只有經核實開放後，學生端 AI 出題才能透過 `collectNonTextDirectives` 配對真實圖片與數據素材；若該課題尚未有任何已核實入庫圖片，AI 會回退至生成示範漫畫或統計圖表。`GET /api/dbq/prompts` 會按課題回傳已核實史料數量（`aiCapabilities.verifiedMediaCountsByTopic`）。
    - **白名單官網文字參考**（[dbq-web-sources.ts](../src/server/services/dbq-web-sources.ts)）：在啟用 `TUTOR_WEB_SUPPLEMENT_ENABLED` 及搜尋供應商（主要／後備 `Brave → DeepSeek`）就緒時，教師與學生端 AI 生成 DBQ 可參考白名單權威官網的**文字摘錄**並標註 `sourceUrl` 出處（**僅限文字補充，不會直接抓取外部網站圖片**）。透過 [tutor-web-supplement.ts](../src/server/services/tutor-web-supplement.ts) 新增之可選 `maxBudgetMs` 參數，DBQ 出題採用獨立的 **5,000 ms** 搜尋與抓取預算（學伴即時對話維持 2,000 ms 上限），並於 `GET /api/dbq/prompts` 回報 `aiCapabilities.webSourcesEnabled`。
 3. **初中 BD 答題鷹架（`scaffold`）**：
    - 初中分題可配摺疊「🪜 開啟答題鷹架」，提供思考步驟（`stepQuestions`）、二選一立場引導（`binaryChoicePrompt`）及一鍵插入作答框的句式骨架（`sentenceStarters`），絕不洩露標準答案。
@@ -68,8 +68,9 @@
 - `GET / POST /api/teacher/dbq/references` & `DELETE /api/teacher/dbq/references/[sampleId]`：教師專用 DBQ 參考樣本庫管理（支援上載 `.docx`／`.txt` 自動抽離結構摘要，並支援傳入 `relativePath` 推斷年級與課題及自動去重回報）。
 - `POST /api/teacher/dbq/assets`：教師圖片資產上載端點（魔術位元驗證 PNG／JPG／WebP／GIF，≤ 5 MB）。
 - `GET / POST /api/teacher/dbq/media` & `PATCH / DELETE /api/teacher/dbq/media/[mediaId]`：教師專用校本非文字史料庫管理（`GET` 上限 400 筆、`POST` 支援 `deduplicate` 去重）及核實狀態切換。
-- `POST /api/teacher/dbq/media/import-docx`：由校本 `.docx` 自動擷取內嵌圖像（過濾小圖示並去重）與 HTML 表格（自動產生折線／棒形圖）寫入 `dbq_assets` 與 `dbq_media_library`。
+- `POST /api/teacher/dbq/media/import-docx`：由校本 `.docx` 自動擷取內嵌圖像（附帶文件脈絡、過濾小圖示並去重）與 HTML 表格（自動產生折線／棒形圖）寫入 `dbq_assets` 與 `dbq_media_library`。
 - `POST /api/teacher/dbq/media/batch-verify`：教師一鍵批量切換待核實史料的 `verifiedForStudents` 開放狀態。
+- `POST /api/teacher/dbq/media/ai-review`：透過 `visionLlm`（Vertex AI Gemini 3.8 Flash）同時讀圖及文件脈絡判定史料是否適合學生、自動修正課題與繁體中文標題並核實開放（每次最多 10 筆，帶確定性安全與不教範圍護欄）。
 - `GET / POST /api/teacher/dbq/web-images`：教師專用美國國會圖書館（`loc.gov`）公有領域歷史圖像檢索與防 SSRF 下載匯入（預設待核實）。
 - `GET /api/dbq/prompts` & `GET /api/dbq/prompts/[promptId]`：列出或讀取已發布／本人 AI 生成之 DBQ 題組；`prompts` 端點同時回傳 `aiCapabilities`（各課題已核實非文字史料數 `verifiedMediaCountsByTopic` 及 `webSourcesEnabled`），單題端點並自動修復誤標漫畫類型與回填 `tableData`／`chartData`。
 - `GET /api/dbq/assets/[assetId]`：圖片資產權限守門與串流端點（`Cache-Control: private, max-age=300`）。
@@ -89,4 +90,4 @@
    - 支援 `--apply-local`（寫入本機資料庫與圖片儲存）及 `--remote <網址>`（配合 `--admin-token` 或 `--cookie` 上載至遠端伺服器）
 3. **DBQ 校準與批次上載測試**：
    - `npm run dbq:eval`（[scripts/dbq-golden-eval.ts](../scripts/dbq-golden-eval.ts)）：於隔離暫存資料庫執行 8 項確定性校準案例。
-   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts tests/dbq-multimodal-and-web.test.ts tests/dbq-junior-three-subquestions.test.ts tests/dbq-cartoon-generation.test.ts tests/dbq-chart-inference.test.ts tests/dbq-hist-batch-import.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿／未核實圖片存取守門、純視覺史料顯示規則、漫畫文字 Vision 核對重繪與示範 SVG 回填、5 款純 SVG 圖表推斷轉換與漏繪維度重試、`aiCapabilities`／`preferredDataFormat`／`meta`、初中 60 題 `(a)(b)(c)` 12 分擴充、Vision 訊息序列化、美國國會圖書館匯入防 SSRF 檢查、`HIST` 批次掃描與 DOCX 擷取及 GCS 鏡像還原。
+   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts tests/dbq-multimodal-and-web.test.ts tests/dbq-junior-three-subquestions.test.ts tests/dbq-cartoon-generation.test.ts tests/dbq-chart-inference.test.ts tests/dbq-hist-batch-import.test.ts tests/dbq-media-ai-review.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿／未核實圖片存取守門、純視覺史料顯示規則、漫畫文字 Vision 核對重繪與示範 SVG 回填、5 款純 SVG 圖表推斷轉換與漏繪維度重試、`aiCapabilities`／`preferredDataFormat`／`meta`、初中 60 題 `(a)(b)(c)` 12 分擴充、Vision 訊息序列化、美國國會圖書館匯入防 SSRF 檢查、`HIST` 批次掃描與 DOCX 擷取、GCS 鏡像還原及 AI 讀圖與文件脈絡自動核實。
