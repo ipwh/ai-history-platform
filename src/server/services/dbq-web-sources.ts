@@ -11,11 +11,16 @@
  */
 import { lookup } from "node:dns/promises";
 
-import type { DbqSourceType, DbqStage } from "@/lib/dbq-types";
+import type { DbqMediaItem, DbqSourceType, DbqStage } from "@/lib/dbq-types";
 import type { TutorWebSupplementStatus } from "@/lib/types";
 import { getServerConfig } from "../config";
 import { newId } from "../db/connection";
-import { createDbqAssetRecord, createDbqMediaItem } from "../repositories/dbq";
+import {
+  createDbqAssetRecord,
+  createDbqMediaItem,
+  listDbqMediaItems,
+} from "../repositories/dbq";
+import { listCuratedVisualsForTopic } from "../seed/hkdse-historical-visuals";
 import { resolveStorageProvider } from "../storage";
 import { isBlockedWebAddress, isIpLiteralHost } from "./tutor-web-allowlist";
 import {
@@ -27,6 +32,7 @@ import {
 const DBQ_WEB_BUDGET_MS = 5_000;
 
 const LOC_ALLOWED_HOSTS = ["loc.gov", "www.loc.gov", "tile.loc.gov", "cdn.loc.gov"] as const;
+const WIKIMEDIA_ALLOWED_HOSTS = ["commons.wikimedia.org", "upload.wikimedia.org"] as const;
 const LOC_FETCH_TIMEOUT_MS = 8_000;
 const MAX_IMPORT_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECT_HOPS = 3;
@@ -38,6 +44,7 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
 ]);
 
 export type LocImageCategory = "all" | "cartoon" | "poster" | "photo" | "map";
+export type PublicDomainImageProvider = "loc" | "wikimedia";
 
 export interface LocImageCandidate {
   id: string;
@@ -48,6 +55,11 @@ export interface LocImageCandidate {
   rightsNote: string;
   description: string;
   suggestedSourceType: DbqSourceType;
+  provider?: PublicDomainImageProvider;
+}
+
+export interface PublicDomainImageCandidate extends LocImageCandidate {
+  provider: PublicDomainImageProvider;
 }
 
 export interface DbqWebTextResult {
@@ -59,6 +71,23 @@ export function isAllowedLocHost(hostname: string): boolean {
   const host = hostname.trim().toLowerCase().replace(/\.+$/, "");
   if (!host || isIpLiteralHost(host)) return false;
   return LOC_ALLOWED_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+}
+
+export function isAllowedWikimediaHost(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase().replace(/\.+$/, "");
+  if (!host || isIpLiteralHost(host)) return false;
+  return WIKIMEDIA_ALLOWED_HOSTS.some(
+    (allowed) => host === allowed || host.endsWith(`.${allowed}`),
+  );
+}
+
+function isAllowedHostForProvider(
+  hostname: string,
+  provider: PublicDomainImageProvider,
+): boolean {
+  return provider === "wikimedia"
+    ? isAllowedWikimediaHost(hostname)
+    : isAllowedLocHost(hostname);
 }
 
 function extFromImageMime(mimeType: string): string {
@@ -76,18 +105,23 @@ function normalizeMimeType(rawHeader: string | null): string | null {
   return ALLOWED_IMAGE_MIME_TYPES.has(base) ? base : null;
 }
 
-async function assertSafeLocHttpsUrl(rawUrl: string): Promise<URL> {
+async function assertSafeProviderHttpsUrl(
+  rawUrl: string,
+  provider: PublicDomainImageProvider,
+): Promise<URL> {
+  const label = provider === "wikimedia" ? "Wikimedia Commons" : "美國國會圖書館";
+  const domainHint = provider === "wikimedia" ? "wikimedia.org" : "loc.gov";
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
   } catch {
-    throw new Error("無效的國會圖書館圖片網址。");
+    throw new Error(`無效的${label}圖片網址。`);
   }
   if (parsed.protocol !== "https:") {
     throw new Error("只允許透過 HTTPS 匯入圖片。");
   }
-  if (!isAllowedLocHost(parsed.hostname)) {
-    throw new Error("只允許從美國國會圖書館官方網域（loc.gov）匯入圖片。");
+  if (!isAllowedHostForProvider(parsed.hostname, provider)) {
+    throw new Error(`只允許從${label}官方網域（${domainHint}）匯入圖片。`);
   }
 
   let resolved: { address: string }[];
@@ -288,9 +322,227 @@ export function parseLocSearchPayload(
       rightsNote: rightsNote.slice(0, 160),
       description,
       suggestedSourceType: inferLocSourceType(title, subjects, category),
+      provider: "loc",
     });
   }
   return candidates;
+}
+
+function stripHtmlTags(raw: string): string {
+  return raw
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function getExtMetaValue(
+  extmetadata: Record<string, unknown> | undefined,
+  key: string,
+): string {
+  if (!extmetadata) return "";
+  const entry = extmetadata[key];
+  if (!entry || typeof entry !== "object") return "";
+  const raw = (entry as { value?: unknown }).value;
+  if (typeof raw !== "string") return "";
+  return stripHtmlTags(raw);
+}
+
+/**
+ * 純函式解析 Wikimedia Commons API JSON 回應，過濾非圖片／SVG／非自由版權項目。
+ */
+export function parseWikimediaSearchPayload(
+  payload: unknown,
+  category?: LocImageCategory,
+): PublicDomainImageCandidate[] {
+  if (!payload || typeof payload !== "object") return [];
+  const pages = (payload as { query?: { pages?: Record<string, unknown> } }).query?.pages;
+  if (!pages || typeof pages !== "object") return [];
+
+  const freeLicensePattern =
+    /public domain|\bpd\b|\bcc0\b|\bcc[\s-]*by\b|no restrictions|creative commons/i;
+  const nonFreePattern = /fair use|non-free|copyrighted|all rights reserved|restricted/i;
+  const candidates: PublicDomainImageCandidate[] = [];
+
+  for (const rawPage of Object.values(pages)) {
+    if (!rawPage || typeof rawPage !== "object") continue;
+    const page = rawPage as Record<string, unknown>;
+    const infoList = Array.isArray(page.imageinfo) ? page.imageinfo : [];
+    const info = infoList[0] && typeof infoList[0] === "object"
+      ? (infoList[0] as Record<string, unknown>)
+      : null;
+    if (!info) continue;
+
+    const rawMime = typeof info.mime === "string" ? info.mime.trim().toLowerCase() : "";
+    const normalizedMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+    if (!ALLOWED_IMAGE_MIME_TYPES.has(normalizedMime)) continue;
+
+    const extMeta =
+      info.extmetadata && typeof info.extmetadata === "object"
+        ? (info.extmetadata as Record<string, unknown>)
+        : undefined;
+    const licenseShort = getExtMetaValue(extMeta, "LicenseShortName");
+    const usageTerms = getExtMetaValue(extMeta, "UsageTerms");
+    const combinedLicense = `${licenseShort} ${usageTerms}`.trim();
+    const copyrighted = getExtMetaValue(extMeta, "Copyrighted").toLowerCase();
+    const isFreeLicense = freeLicensePattern.test(combinedLicense) || copyrighted === "false";
+    if (!isFreeLicense) continue;
+    if (nonFreePattern.test(combinedLicense) && !freeLicensePattern.test(combinedLicense)) continue;
+
+    const thumbUrl = typeof info.thumburl === "string" ? info.thumburl.trim() : "";
+    const fullUrl = typeof info.url === "string" ? info.url.trim() : "";
+    const chosenImageUrl = (() => {
+      for (const candidate of [thumbUrl, fullUrl]) {
+        if (!candidate) continue;
+        try {
+          const parsed = new URL(candidate);
+          if (parsed.protocol === "https:" && isAllowedWikimediaHost(parsed.hostname)) {
+            return parsed.toString();
+          }
+        } catch {
+          continue;
+        }
+      }
+      return null;
+    })();
+    if (!chosenImageUrl) continue;
+
+    const rawDescUrl =
+      typeof info.descriptionurl === "string" ? info.descriptionurl.trim() : "";
+    let sourceUrl = "";
+    try {
+      const parsedSource = new URL(rawDescUrl);
+      if (parsedSource.protocol !== "https:" || !isAllowedWikimediaHost(parsedSource.hostname)) {
+        continue;
+      }
+      sourceUrl = parsedSource.toString();
+    } catch {
+      continue;
+    }
+
+    const pageTitle = typeof page.title === "string" ? page.title.trim() : "";
+    const cleanTitle = pageTitle
+      .replace(/^File:/i, "")
+      .replace(/\.[a-z0-9]{2,5}$/i, "")
+      .replace(/_/g, " ")
+      .trim() || "Wikimedia Commons 歷史圖像";
+
+    const artist = getExtMetaValue(extMeta, "Artist");
+    const dateLabel = getExtMetaValue(extMeta, "DateTimeOriginal") || "年份不詳";
+    const desc = getExtMetaValue(extMeta, "ImageDescription");
+    const credit = getExtMetaValue(extMeta, "Credit");
+    const summaryParts = [
+      desc,
+      artist ? `作者：${artist}` : "",
+      credit ? `來源：${credit}` : "",
+    ].filter(Boolean);
+    const description = summaryParts.join("｜").slice(0, 260) || cleanTitle;
+
+    const rightsNote = licenseShort
+      ? `${licenseShort}（Wikimedia Commons，請教師核對教學用途）`
+      : "公有領域／免版稅（Wikimedia Commons，請教師核對檔案頁授權）";
+    const id =
+      page.pageid !== undefined && page.pageid !== null
+        ? `wm-${String(page.pageid)}`
+        : sourceUrl;
+
+    candidates.push({
+      id,
+      title: cleanTitle.slice(0, 140),
+      dateLabel: dateLabel.slice(0, 60),
+      sourceUrl,
+      imageUrl: chosenImageUrl,
+      rightsNote: rightsNote.slice(0, 160),
+      description,
+      suggestedSourceType: inferLocSourceType(cleanTitle, [desc], category),
+      provider: "wikimedia",
+    });
+  }
+  return candidates;
+}
+
+/**
+ * 搜尋 Wikimedia Commons 公有領域／自由授權歷史圖片（僅供教師端挑選）。
+ */
+export async function searchWikimediaPublicDomainImages(input: {
+  query: string;
+  category?: LocImageCategory;
+  limit?: number;
+}): Promise<PublicDomainImageCandidate[]> {
+  const cleanQuery = input.query.trim().slice(0, 120);
+  if (!cleanQuery) return [];
+
+  const categoryTerm =
+    input.category === "cartoon"
+      ? "cartoon"
+      : input.category === "poster"
+        ? "poster"
+        : input.category === "map"
+          ? "map"
+          : input.category === "photo"
+            ? "photo"
+            : "";
+  const wordCount = cleanQuery.split(/\s+/).filter(Boolean).length;
+  const baseQuery =
+    wordCount <= 2 ? [cleanQuery, categoryTerm].filter(Boolean).join(" ") : cleanQuery;
+  const fullQuery = `${baseQuery} filetype:bitmap`;
+  const limit = Math.min(Math.max(input.limit ?? 8, 1), 16);
+  // 提高 gsrlimit，以便過濾非圖片／非自由檔案後仍能回傳足夠候選圖
+  const fetchLimit = Math.min(limit * 2, 24);
+  const buildUrl = (gsr: string) =>
+    `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6` +
+    `&gsrsearch=${encodeURIComponent(gsr)}&gsrlimit=${fetchLimit}` +
+    `&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata%7Csize&iiurlwidth=960&format=json`;
+
+  const doFetch = async (targetUrl: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), LOC_FETCH_TIMEOUT_MS);
+    try {
+      return await fetch(targetUrl, {
+        method: "GET",
+        headers: {
+          accept: "application/json",
+          "user-agent": "PCCSS-History-Platform/1.0 (Educational DBQ Authoring)",
+        },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const runSearch = async (gsr: string) => {
+    const targetUrl = buildUrl(gsr);
+    let response = await doFetch(targetUrl);
+    for (let retry = 0; retry < 2 && response.status === 429; retry += 1) {
+      await sleepMs(8_000);
+      response = await doFetch(targetUrl);
+    }
+    if (!response.ok) {
+      throw new Error(`Wikimedia Commons 搜尋回應 HTTP ${response.status}`);
+    }
+    const payload = (await response.json()) as unknown;
+    return parseWikimediaSearchPayload(payload, input.category).slice(0, limit);
+  };
+
+  const primaryResults = await runSearch(fullQuery);
+  if (primaryResults.length > 0) return primaryResults;
+
+  const stopWords = new Set(["the", "of", "in", "and", "to", "for", "at", "a", "an"]);
+  const simplifiedTokens = cleanQuery
+    .split(/\s+/)
+    .filter((w) => w.length > 1 && !stopWords.has(w.toLowerCase()))
+    .slice(0, 3);
+  const fallbackQuery = simplifiedTokens.join(" ");
+  if (fallbackQuery && fallbackQuery !== fullQuery) {
+    return runSearch(fallbackQuery);
+  }
+  return [];
 }
 
 /**
@@ -340,10 +592,11 @@ export async function searchLocPublicDomainImages(input: {
 }
 
 /**
- * 經防 SSRF 檢查後下載美國國會圖書館圖片至伺服器儲存層，建立 `dbq_assets` 與
- * `dbq_media_library` 記錄（預設 `verifiedForStudents = false`，待教師核實後方可予學生使用）。
+ * 經防 SSRF 檢查後下載公有領域館藏圖片（LOC 或 Wikimedia Commons）至伺服器儲存層，
+ * 建立 `dbq_assets` 與 `dbq_media_library` 記錄（預設 `verifiedForStudents = false`）。
  */
-export async function importLocImageToDbqAsset(input: {
+export async function importPublicDomainImageToDbqAsset(input: {
+  provider?: PublicDomainImageProvider;
   stage: DbqStage;
   topicId: string;
   sourceType: DbqSourceType;
@@ -355,43 +608,55 @@ export async function importLocImageToDbqAsset(input: {
   imageUrl: string;
   createdBy: string;
 }) {
-  let currentUrl = await assertSafeLocHttpsUrl(input.imageUrl);
-  const sourceRef = await assertSafeLocHttpsUrl(input.sourceUrl);
+  const provider: PublicDomainImageProvider = input.provider ?? "loc";
+  const providerLabel = provider === "wikimedia" ? "Wikimedia Commons" : "國會圖書館";
+  let currentUrl = await assertSafeProviderHttpsUrl(input.imageUrl, provider);
+  const sourceRef = await assertSafeProviderHttpsUrl(input.sourceUrl, provider);
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LOC_FETCH_TIMEOUT_MS);
-  let finalResponse: Response | null = null;
-
-  try {
+  const fetchWithRedirects = async (): Promise<Response> => {
+    let targetUrl = currentUrl;
     for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop += 1) {
-      const res = await fetch(currentUrl.toString(), {
-        method: "GET",
-        redirect: "manual",
-        headers: {
-          "user-agent": "PCCSS-History-Platform/1.0 (Educational DBQ Authoring)",
-        },
-        signal: controller.signal,
-      });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), LOC_FETCH_TIMEOUT_MS);
+      let res: Response;
+      try {
+        res = await fetch(targetUrl.toString(), {
+          method: "GET",
+          redirect: "manual",
+          headers: {
+            "user-agent": "PCCSS-History-Platform/1.0 (Educational DBQ Authoring)",
+          },
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
 
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get("location");
         if (!location) throw new Error("圖片下載重新導向缺少目標位址。");
-        const nextUrl = new URL(location, currentUrl);
-        currentUrl = await assertSafeLocHttpsUrl(nextUrl.toString());
+        const nextUrl = new URL(location, targetUrl);
+        targetUrl = await assertSafeProviderHttpsUrl(nextUrl.toString(), provider);
+        currentUrl = targetUrl;
         continue;
       }
 
-      if (!res.ok) {
-        throw new Error(`下載國會圖書館圖片失敗（HTTP ${res.status}）。`);
-      }
-      finalResponse = res;
-      break;
+      return res;
     }
+    throw new Error("圖片下載重新導向次數過多。");
+  };
 
-    if (!finalResponse) {
-      throw new Error("圖片下載重新導向次數過多。");
-    }
+  let finalResponse = await fetchWithRedirects();
+  for (let retry = 0; retry < 2 && finalResponse.status === 429; retry += 1) {
+    await sleepMs(6_000);
+    finalResponse = await fetchWithRedirects();
+  }
 
+  if (!finalResponse.ok) {
+    throw new Error(`下載${providerLabel}圖片失敗（HTTP ${finalResponse.status}）。`);
+  }
+
+  {
     const mimeType = normalizeMimeType(finalResponse.headers.get("content-type"));
     if (!mimeType) {
       throw new Error("遠端檔案不是支援的圖片格式（僅支援 PNG／JPG／WebP／GIF）。");
@@ -414,21 +679,174 @@ export async function importLocImageToDbqAsset(input: {
       altText: input.title,
     });
 
+    const defaultProvenance =
+      provider === "wikimedia"
+        ? "Wikimedia Commons 公有領域館藏"
+        : "Library of Congress 公開館藏";
     return createDbqMediaItem({
       stage: input.stage,
       topicId: input.topicId,
       sourceType: input.sourceType,
       title: input.title,
-      provenance: input.provenance || "Library of Congress 公開館藏",
+      provenance: input.provenance || defaultProvenance,
       yearLabel: input.yearLabel ?? "",
       visualSummary: input.visualSummary ?? "",
       assetId,
       sourceUrl: sourceRef.toString(),
-      originType: "loc-public-domain",
+      originType:
+        provider === "wikimedia" ? "wikimedia-public-domain" : "loc-public-domain",
       verifiedForStudents: false,
       createdBy: input.createdBy,
     });
-  } finally {
-    clearTimeout(timer);
   }
+}
+
+/**
+ * 向下相容：下載美國國會圖書館（loc.gov）圖片至伺服器儲存層。
+ */
+export async function importLocImageToDbqAsset(input: {
+  stage: DbqStage;
+  topicId: string;
+  sourceType: DbqSourceType;
+  title: string;
+  provenance: string;
+  yearLabel?: string;
+  visualSummary?: string;
+  sourceUrl: string;
+  imageUrl: string;
+  createdBy: string;
+}) {
+  return importPublicDomainImageToDbqAsset({
+    ...input,
+    provider: "loc",
+  });
+}
+
+export interface BatchImportVisualsResult {
+  imported: DbqMediaItem[];
+  skipped: string[];
+  failed: { id: string; title: string; reason: string }[];
+}
+
+function normalizeDedupKey(value: string): string {
+  return value.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * 依 HKDSE 公有領域推薦索引批次檢索並匯入真實歷史圖像至 `dbq_media_library`。
+ * 具幂等性（略過標題已存在之項目）並容錯（單項網路失敗不中斷整批匯入）。
+ */
+export async function batchImportCuratedPublicDomainVisuals(input: {
+  topicId?: string;
+  limit?: number;
+  delayMs?: number;
+  createdBy: string;
+}): Promise<BatchImportVisualsResult> {
+  const catalog = listCuratedVisualsForTopic(input.topicId);
+  const items =
+    typeof input.limit === "number" && input.limit > 0
+      ? catalog.slice(0, input.limit)
+      : catalog;
+
+  const existingMedia = listDbqMediaItems({
+    stage: "senior",
+    ...(input.topicId ? { topicId: input.topicId } : {}),
+    limit: 500,
+  });
+  const existingTitles = new Set(
+    existingMedia.map((m) => normalizeDedupKey(m.title)),
+  );
+  const existingSourceUrls = new Set(
+    existingMedia
+      .map((m) => (m.sourceUrl ? normalizeDedupKey(m.sourceUrl) : ""))
+      .filter(Boolean),
+  );
+
+  const imported: DbqMediaItem[] = [];
+  const skipped: string[] = [];
+  const failed: { id: string; title: string; reason: string }[] = [];
+  const delayMs = input.delayMs ?? 2_500;
+
+  for (let i = 0; i < items.length; i += 1) {
+    const entry = items[i];
+    const titleKey = normalizeDedupKey(entry.titleZh);
+    if (existingTitles.has(titleKey)) {
+      skipped.push(entry.titleZh);
+      continue;
+    }
+
+    const mappedCategory: LocImageCategory =
+      entry.sourceType === "cartoon" ||
+      entry.sourceType === "poster" ||
+      entry.sourceType === "photo" ||
+      entry.sourceType === "map"
+        ? entry.sourceType
+        : "all";
+
+    try {
+      const candidates =
+        entry.provider === "wikimedia"
+          ? await searchWikimediaPublicDomainImages({
+              query: entry.searchQuery,
+              category: mappedCategory,
+              limit: 3,
+            })
+          : await searchLocPublicDomainImages({
+              query: entry.searchQuery,
+              category: mappedCategory,
+              limit: 3,
+            });
+
+      const picked =
+        candidates.find(
+          (c) => !existingSourceUrls.has(normalizeDedupKey(c.sourceUrl)),
+        ) ?? null;
+
+      if (!picked) {
+        failed.push({
+          id: entry.id,
+          title: entry.titleZh,
+          reason:
+            candidates.length > 0
+              ? "檢索到之圖片連結已存在於校本史料庫"
+              : "未搜尋到符合授權篩選的公有領域圖像",
+        });
+        continue;
+      }
+
+      const saved = await importPublicDomainImageToDbqAsset({
+        provider: entry.provider,
+        stage: "senior",
+        topicId: entry.topicId,
+        sourceType: entry.sourceType,
+        title: entry.titleZh,
+        provenance: entry.provenanceZh,
+        yearLabel: entry.yearLabel,
+        visualSummary: entry.visualSummaryZh,
+        sourceUrl: picked.sourceUrl,
+        imageUrl: picked.imageUrl,
+        createdBy: input.createdBy,
+      });
+
+      existingTitles.add(titleKey);
+      existingSourceUrls.add(normalizeDedupKey(picked.sourceUrl));
+      imported.push(saved);
+    } catch (error) {
+      failed.push({
+        id: entry.id,
+        title: entry.titleZh,
+        reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+
+    if (delayMs > 0 && i < items.length - 1) {
+      await sleepMs(delayMs);
+    }
+  }
+
+  return { imported, skipped, failed };
 }

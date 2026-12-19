@@ -164,6 +164,7 @@ export function buildCartoonPrompt(
     imageAlt?: string;
   },
   retryFeedback?: string,
+  options?: { textFreeFallback?: boolean },
 ): string {
   const kindText =
     source.sourceType === "poster"
@@ -171,6 +172,9 @@ export function buildCartoonPrompt(
       : "classic 20th-century editorial political cartoon";
   const description = source.imageAlt?.trim() || source.content.trim();
   const requirements = extractCartoonTextRequirements(description);
+  const useNoTextMode =
+    Boolean(options?.textFreeFallback) ||
+    (requirements.requiredLabels.length === 0 && !requirements.bottomCaption);
 
   const lines = [
     `Create a clear, high-contrast ${kindText} suitable for a secondary school history exam (HKDSE DBQ).`,
@@ -178,26 +182,35 @@ export function buildCartoonPrompt(
     `Title / Topic: ${source.title}`,
     `Historical context / Provenance: ${source.provenance}`,
     `Scene details to depict faithfully (include EVERY character, object, action, and prop described): ${description}`,
-    "Typography rule: ALL in-scene labels, signs, speech bubbles, and captions MUST be rendered in crisp, bold, legible Traditional Chinese (繁體中文) dark-ink lettering — NEVER omit them, NEVER replace them with blank shapes, and NEVER convert to Simplified Chinese or gibberish.",
   ];
 
-  if (requirements.requiredLabels.length > 0) {
+  if (useNoTextMode) {
     lines.push(
-      `MANDATORY IN-SCENE TEXT LABELS (every single item below MUST appear clearly inside the scene on its corresponding object, umbrella, sign, or speech bubble): ${requirements.requiredLabels
-        .map((label) => `「${label}」`)
-        .join("、")}.`,
+      "STRICT NO-TEXT RULE: Do NOT draw ANY text, letters, numbers, Chinese characters, speech bubbles, banners, or captions anywhere in the image. Convey the satire purely through clear visual symbols, costumes, props, facial expressions, and actions.",
     );
-  }
+  } else {
+    lines.push(
+      "Typography rule: Render ONLY the exact required Traditional Chinese (繁體中文) lettering listed below in crisp, bold, legible dark-ink strokes — NEVER add any extra unrequested words, tiny background text, newspapers with text, or decorative speech bubbles that cause garbled strokes, and NEVER convert to Simplified Chinese or gibberish.",
+    );
 
-  if (requirements.bottomCaption) {
-    lines.push(
-      `MANDATORY BOTTOM CAPTION BAR: Along the bottom edge inside the cartoon border, reserve a clean horizontal off-white/parchment caption strip and print this EXACT Traditional Chinese text centered in large, crisp dark-ink lettering: 「${requirements.bottomCaption}」.`,
-    );
+    if (requirements.requiredLabels.length > 0) {
+      lines.push(
+        `MANDATORY IN-SCENE TEXT LABELS (every single item below MUST appear clearly inside the scene on its corresponding object, umbrella, sign, or speech bubble): ${requirements.requiredLabels
+          .map((label) => `「${label}」`)
+          .join("、")}.`,
+      );
+    }
+
+    if (requirements.bottomCaption) {
+      lines.push(
+        `MANDATORY BOTTOM CAPTION BAR: Along the bottom edge inside the cartoon border, reserve a clean horizontal off-white/parchment caption strip and print this EXACT Traditional Chinese text centered in large, crisp dark-ink lettering: 「${requirements.bottomCaption}」.`,
+      );
+    }
   }
 
   if (retryFeedback?.trim()) {
     lines.push(
-      `CRITICAL CORRECTION FROM PREVIOUS DRAFT: ${retryFeedback.trim()} Ensure every missing or illegible Traditional Chinese word is prominently and unmistakably drawn.`,
+      `CRITICAL CORRECTION FROM PREVIOUS DRAFT: ${retryFeedback.trim()}`,
     );
   }
 
@@ -311,33 +324,42 @@ async function verifyCartoonImageWithVision(
   source: { title: string },
   requirements: CartoonTextRequirements,
   config: ServerConfig,
-): Promise<{ passed: boolean; missingTexts: string[] }> {
+): Promise<{ passed: boolean; hasGarbledText: boolean; missingTexts: string[] }> {
   const expectedTexts = [
     ...requirements.requiredLabels,
     ...(requirements.bottomCaption ? [requirements.bottomCaption] : []),
   ];
-  if (expectedTexts.length === 0) {
-    return { passed: true, missingTexts: [] };
-  }
   const v = config.visionLlm;
   if (!v.configured || !v.baseUrl || !v.model) {
-    return { passed: true, missingTexts: [] };
+    return { passed: true, hasGarbledText: false, missingTexts: [] };
   }
 
   try {
+    const checklistLines =
+      expectedTexts.length > 0
+        ? [
+            "1. 嚴格檢查圖片內任何位置的所有文字（包含標題、標牌、對話框、報紙、背景小字）是否出現**任何亂碼、筆劃扭曲、錯亂缺劃、偽中文符號、重複怪字、無意義英文字母或無法辨識字元**；只要有任何一處可疑，請務必設 hasGarbledText: true。",
+            "2. 逐項核對以下必備繁體中文文字是否已在附圖中清晰可見：",
+            ...expectedTexts.map((t, i) => `   ${i + 1}. 「${t}」`),
+            "若有任一項缺失或無法辨識，請於 missingTexts 列出遺漏的文字字串。",
+          ]
+        : [
+            "1. 此漫畫**不應包含任何文字**；請嚴格檢查圖片內任何位置是否出現任何亂碼、偽中文符號、錯亂缺劃、筆劃扭曲字元、無意義英文字母、重複怪字或雜亂標牌。",
+            "2. 只要出現任何亂碼或不可辨識文字，請務必設 hasGarbledText: true、passed: false。",
+          ];
+
     const messages: ChatMessage[] = [
       {
         role: "system",
         content:
-          "你是歷史科政治漫畫品質核查員。請檢查附圖是否已清晰繪出所有指定繁體中文標語與底部文字。只輸出單一 JSON 物件：{ passed: boolean, missingTexts: string[], notes?: string }。",
+          "你是歷史科政治漫畫品質核查員。請嚴格檢查附圖是否有亂碼／筆劃扭曲／不可辨識文字，以及（如有指定）必備繁體中文標語是否清晰完整。只輸出單一 JSON 物件：{ passed: boolean, hasGarbledText: boolean, missingTexts: string[], notes?: string }。",
       },
       {
         role: "user",
         content: [
           `漫畫主題：${source.title}`,
-          "請逐項核對以下必備繁體中文文字是否已在附圖中清晰可見（不可遺漏、不可嚴重亂碼或變成無意義字元）：",
-          ...expectedTexts.map((t, i) => `${i + 1}. 「${t}」`),
-          "若全部皆可辨識，請回傳 { \"passed\": true, \"missingTexts\": [] }；若有任一項缺失或無法辨識，請設 passed: false 並於 missingTexts 列出遺漏的文字字串。",
+          ...checklistLines,
+          "若畫面清晰、無任何亂碼（hasGarbledText: false）且無缺失必備文字（missingTexts: []），請設 passed: true。",
         ].join("\n"),
         images: [
           {
@@ -367,26 +389,33 @@ async function verifyCartoonImageWithVision(
         : await requestGeminiJsonCompletion(vOpts, messages);
 
     const obj = (res.data ?? {}) as Record<string, unknown>;
-    const passed = Boolean(obj.passed);
+    const hasGarbledText = Boolean(obj.hasGarbledText);
     const missingTexts = Array.isArray(obj.missingTexts)
       ? obj.missingTexts
           .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
           .map((item) => item.trim())
       : [];
+    const passed = Boolean(obj.passed) && !hasGarbledText && missingTexts.length === 0;
 
     if (passed) {
-      return { passed: true, missingTexts: [] };
+      return { passed: true, hasGarbledText: false, missingTexts: [] };
     }
     return {
       passed: false,
-      missingTexts: missingTexts.length > 0 ? missingTexts : expectedTexts,
+      hasGarbledText,
+      missingTexts:
+        missingTexts.length > 0
+          ? missingTexts
+          : !hasGarbledText && expectedTexts.length > 0
+            ? expectedTexts
+            : [],
     };
   } catch (err) {
     console.warn(
       "[dbq-cartoon-generator] Vision verification skipped after error:",
       err instanceof Error ? err.message : String(err),
     );
-    return { passed: true, missingTexts: [] };
+    return { passed: true, hasGarbledText: false, missingTexts: [] };
   }
 }
 
@@ -404,31 +433,86 @@ async function generateCartoonImage(source: {
   const models = resolveCartoonImageModels();
   const description = source.imageAlt?.trim() || source.content.trim();
   const requirements = extractCartoonTextRequirements(description);
+  const expectedTexts = [
+    ...requirements.requiredLabels,
+    ...(requirements.bottomCaption ? [requirements.bottomCaption] : []),
+  ];
   const promptText = buildCartoonPrompt(source);
 
   const firstImage = await requestImageFromModels(endpoint, models, promptText);
   if (!firstImage) return null;
 
-  if (requirements.requiredLabels.length > 0 || requirements.bottomCaption !== null) {
-    const verification = await verifyCartoonImageWithVision(
-      firstImage,
+  const verification = await verifyCartoonImageWithVision(
+    firstImage,
+    source,
+    requirements,
+    config,
+  );
+  if (verification.passed) {
+    return firstImage;
+  }
+
+  const reasons: string[] = [];
+  if (verification.hasGarbledText) {
+    reasons.push("上一次生成出現亂碼、筆劃扭曲或不可辨識文字，請徹底移除所有多餘與雜亂字元。");
+  }
+  if (verification.missingTexts.length > 0) {
+    reasons.push(
+      `上一次生成遺漏或未能清晰辨識以下必備繁體中文文字：${verification.missingTexts
+        .map((t) => `「${t}」`)
+        .join("、")}。`,
+    );
+  }
+  console.warn(
+    `[dbq-cartoon-generator] Vision check flagged cartoon quality issue (garbled=${verification.hasGarbledText}, missing=${verification.missingTexts.join("、")}); retrying once.`,
+  );
+
+  const runTextFreeFallback = async (): Promise<{ bytes: Buffer; mimeType: string } | null> => {
+    const fallbackPrompt = buildCartoonPrompt(
+      source,
+      "前次草圖仍含亂碼文字，本次嚴禁出現任何中英文字、標牌、對白框或底部字條，純以畫面人物、道具與象徵動作表達含意。",
+      { textFreeFallback: true },
+    );
+    const cleanImage = await requestImageFromModels(endpoint, models, fallbackPrompt);
+    if (!cleanImage) return null;
+    const thirdCheck = await verifyCartoonImageWithVision(
+      cleanImage,
+      source,
+      { bottomCaption: null, requiredLabels: [] },
+      config,
+    );
+    if (thirdCheck.hasGarbledText) {
+      console.warn(
+        "[dbq-cartoon-generator] Text-free fallback still flagged garbled text; refusing to save image.",
+      );
+      return null;
+    }
+    return cleanImage;
+  };
+
+  const retryPrompt = buildCartoonPrompt(source, reasons.join(" "));
+  const retriedImage = await requestImageFromModels(endpoint, models, retryPrompt);
+  if (retriedImage) {
+    const secondCheck = await verifyCartoonImageWithVision(
+      retriedImage,
       source,
       requirements,
       config,
     );
-    if (!verification.passed && verification.missingTexts.length > 0) {
-      console.warn(
-        `[dbq-cartoon-generator] Vision check flagged missing cartoon text (${verification.missingTexts.join("、")}); retrying once.`,
-      );
-      const retryPrompt = buildCartoonPrompt(
-        source,
-        `上一次生成遺漏或未能清晰辨識以下必備繁體中文文字：${verification.missingTexts
-          .map((t) => `「${t}」`)
-          .join("、")}`,
-      );
-      const retriedImage = await requestImageFromModels(endpoint, models, retryPrompt);
-      if (retriedImage) return retriedImage;
+    if (secondCheck.passed) {
+      return retriedImage;
     }
+    if (secondCheck.hasGarbledText || expectedTexts.length === 0) {
+      console.warn(
+        "[dbq-cartoon-generator] Retry still flagged garbled/invalid text; falling back to strict text-free cartoon.",
+      );
+      return await runTextFreeFallback();
+    }
+    return retriedImage;
+  }
+
+  if (verification.hasGarbledText) {
+    return await runTextFreeFallback();
   }
 
   return firstImage;

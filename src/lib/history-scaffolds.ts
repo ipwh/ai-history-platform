@@ -71,7 +71,154 @@ export const DBQ_STRATEGY_MICRO_CARDS: Record<string, DbqStrategyMicroCard> = {
     badExample: "香港人口和工廠都在不斷上升。",
     goodExample: "1946 至 1950 年間香港人口與工業同步急升：人口由約 150 萬增至 250 萬，註冊工廠亦由 366 間大幅增至 1,525 間。",
   },
+  "vague-attitude-word": {
+    key: "vague-attitude-word",
+    title: "🎯 微攻略：態度／觀點題切忌空泛寫「正面／負面」",
+    commonMistake: "只寫「作者持正面態度」或「負面看法」，沒有點出具體語氣及針對對象。",
+    fixFormula: "【精準態度詞（如諷刺／憂慮／懷疑／讚頌／敵視／戒備）】＋【針對對象】＋「根據資料……（具體字眼或畫面細節）」。",
+    badExample: "漫畫家對同盟制度持負面態度。",
+    goodExample: "漫畫家對同盟制度持諷刺及憂慮態度，把各國描繪成互相威脅牽制的連鎖陣營，暗示同盟機制會把局部爭端擴展為全面戰爭。",
+  },
+  "purpose-missing-direction": {
+    key: "purpose-missing-direction",
+    title: "📣 微攻略：目的題須交代「意圖方向＋對象背景」",
+    commonMistake: "只複述海報或演說內容，忘記說明作者「想說服誰、達到甚麼政治效果」。",
+    fixFormula: "【意圖方向（美化己方／醜化對手／呼籲支持／為政策辯護）】＋【受眾或時代背景】＋【資料線索】。",
+    badExample: "這張海報是想說明協約國很團結。",
+    goodExample: "這張 1914 年協約國海報旨在鼓舞國內軍民士氣並鞏固盟友信心，透過描繪英法俄三國並肩而立的形象，呼籲民眾支持戰時動員。",
+  },
+  "out-of-time-bound": {
+    key: "out-of-time-bound",
+    title: "⏳ 微攻略：嚴守題目時間界線與世紀定義",
+    commonMistake: "誤把超時限事件寫作主要論據（例如「截至 1930 年代」誤引 1945 年事件，或混淆「興起」與「戰後發展」）。",
+    fixFormula: "審題先寫出起訖年份：「20 世紀」＝1900–1999；「截至 1930 年代」＝≤1939；「二十世紀前半葉」＝1900–1949；舉例前逐一核對年份。",
+    badExample: "論述 1920–30 年代日本軍國主義興起時，主要引用 1945 年廣島原子彈事件。",
+    goodExample: "嚴格圍繞 1920 年代末至 1930 年代事件，如 1929 年經濟大蕭條、1931 年九一八事變及 1936 年二二六事件說明軍部掌權。",
+  },
+  "sk-imbalance": {
+    key: "sk-imbalance",
+    title: "⚖️ 微攻略：「資料＋個人所知」宜分段且約五五均衡",
+    commonMistake: "整篇只堆砌資料引文（缺少所知史實），或只顧背誦課本而忽略資料線索，兩部分混雜難辨。",
+    fixFormula: "先獨立成段整合「資料 A／B 線索」，再另起段落以「就我所知，……」補入課本年份、條約、政策與人物；每項論點遵循「1 線索／史實 ＋ 1 推論」。",
+    badExample: "一大段混合抄錄資料原文，文末只輕輕補一句「此外當時經濟也很差」。",
+    goodExample: "第一部分引述資料 A、B 呈現之政策立場與數據趨勢；第二部分另段以「就我所知」補充 1947 年杜魯門主義與 1948 年柏林危機，並於結尾平衡評價。",
+  },
+  "cartoon-missing-analogy": {
+    key: "cartoon-missing-analogy",
+    title: "🧩 微攻略：政治漫畫題須完成「類比翻譯」",
+    commonMistake: "只停留在描寫畫面人物與道具，沒有向閱卷員交代每個符號、動作或物件在歷史現實中代表甚麼。",
+    fixFormula: "【4Ws 定位（作者／時間／地點／目的）】→【主題句點明主要訊息】→【仔細描述畫面與文字】→【逐一類比翻譯（符號＝現實國家／政策／條約）＋ 歷史背景扣連】。",
+    badExample: "圖中有一隻戴著標誌的大鳥踩碎一張紙，嘴裡卻叼著葉子，反映作者覺得很矛盾。",
+    goodExample: "漫畫家諷刺德國言行不一。圖中武裝的動物象徵 1930 年代重整軍備的納粹德國，腳下被撕毀的紙張代表 1925 年《羅迦諾公約》，口銜橄欖葉則比喻其宣揚和平的口號，藉此揭露擴軍違約與外交宣傳的落差。",
+  },
+  "view-vs-attitude-confusion": {
+    key: "view-vs-attitude-confusion",
+    title: "🗣️ 微攻略：區分「態度（形容詞）」與「看法／主要信息（完整句）」",
+    commonMistake: "回答「看法／主要信息」時只填單一形容詞（如「負面」），或回答「態度」時沒有點出具體情感語氣。",
+    fixFormula: "態度題＝【精準情感／立場形容詞】＋【針對對象】；看法／主要信息題＝【主語＋動詞＋賓語的完整觀點句】，再補資料線索推論。",
+    badExample: "問「作者對國聯的看法是甚麼？」只答：「作者持負面看法。」",
+    goodExample: "作者認為國際聯盟缺乏實質制裁力，未能阻止大國的侵略擴張；根據資料中……的線索，可見其對集體安全機制感到失望。",
+  },
+  "language-vs-argument-confusion": {
+    key: "language-vs-argument-confusion",
+    title: "🔎 微攻略：「用語」與「論據」須分開作答（各佔 50%）",
+    commonMistake: "把情緒化字詞與客觀理由混寫在同一句，或整題只引用形容詞而遺漏作者背後的論據邏輯。",
+    fixFormula: "用語部分：摘錄帶情感色彩的字詞／片語＋點明其褒貶語氣；論據部分：以自己文字歸納作者提出的事實或推理（完整句子）。兩部分分段標明。",
+    badExample: "作者用「淒涼、破碎」形容局勢，所以他不支持該項協議。（漏了論據歸納）",
+    goodExample: "用語方面，作者選用「淒涼」「離棄」「破碎」等帶悲觀色彩的詞語，流露憂慮與批判情緒。論據方面，作者主張單靠妥協對話無法遏止侵略，必須配合集體威懾才能維持和平。",
+  },
+  "nature-vs-feature-confusion": {
+    key: "nature-vs-feature-confusion",
+    title: "🧬 微攻略：區分「本質／性質（內在理念）」與「特徵（外在行為）」",
+    commonMistake: "問政權或運動的「性質／本質」時只照抄政策清單，未能向上抽象歸納其核心意識形態或管治哲學。",
+    fixFormula: "本質／性質＝抽象形容詞／名詞（如極權主義、改革性、民族主義、民主化）；特徵＝具象可見的政策、制度與行動。須先引資料特徵，再推論背後本質。",
+    badExample: "問「該政權的管治性質是甚麼？」只答：「它取消了秘密警察控制並放寬媒體。」",
+    goodExample: "該政權的管治性質屬開明及改革導向；資料指出當局放寬對媒體與異見者的壓制，反映其核心管治哲學已轉向容許政治自由化與多元表達。",
+  },
 };
+
+/** 態度與觀點題精準雙語詞庫（取代空泛「正面／負面」） */
+export const HKDSE_ATTITUDE_VOCAB_BANK: Readonly<Record<string, readonly string[]>> = {
+  critical: ["諷刺 (ironic/satirical)", "批判 (critical)", "抨擊 (condemning)", "敵視 (hostile)", "輕蔑 (contemptuous)", "不滿 (dissatisfied)"],
+  cautious: ["憂慮 (anxious/concerned)", "懷疑 (skeptical)", "戒備 (wary)", "保留 (reserved)", "警告 (warning)", "悲觀 (pessimistic)"],
+  supportive: ["讚頌 (praising)", "肯定 (affirmative)", "擁護 (supportive)", "樂觀 (optimistic)", "期盼 (hopeful)", "同情 (sympathetic)"],
+  complex: ["無奈 (helpless/resigned)", "矛盾 (ambivalent)", "審慎樂觀 (cautiously optimistic)", "務實 (pragmatic)"],
+};
+
+/** 史料目的題四大意圖方向框架 */
+export const HKDSE_PURPOSE_DIRECTIONS: readonly {
+  key: string;
+  label: string;
+  explanation: string;
+}[] = [
+  { key: "glorify", label: "美化／讚頌", explanation: "突出己方成就、道義或團結形象，爭取認同與信心" },
+  { key: "demonize", label: "醜化／抨擊", explanation: "誇大對手威脅、侵略性或虛偽，激發敵意與反對" },
+  { key: "mobilize", label: "呼籲／動員", explanation: "號召國民或盟國支持特定政策、參與戰事或捐助合作" },
+  { key: "justify", label: "辯護／合理化", explanation: "為政府決定、軍事行動、條約妥協或歷史過失開脫" },
+];
+
+/** 政治漫畫解讀框架（4Ws ＋ 視覺線索檢查點 ＋ 常見歷史符號類比表） */
+export const HKDSE_CARTOON_DECODING_GUIDE = {
+  fourWs: [
+    "何人（Who）：漫畫家或刊物立場與國籍",
+    "何時（When）：發表年份及對應之歷史事件階段",
+    "何地（Where）：出版國家／地區與當時國際陣營",
+    "為何（Why）：發表目的、目標受眾與欲塑造的輿論",
+  ],
+  visualCheckpoints: [
+    "漫畫標題、對話框及物件上的標籤文字",
+    "人物衣著、軍裝、道具與外貌特徵（辨識國家／階層）",
+    "人物面部表情與肢體動作（辨識作者態度）",
+    "人物／物件比例大小（比較綜合國力、影響力或威脅感）",
+  ],
+  commonSymbols: [
+    { symbol: "老鷹／山姆大叔", meaning: "美國" },
+    { symbol: "北極熊／熊", meaning: "俄國／蘇聯" },
+    { symbol: "武士／旭日意象", meaning: "日本" },
+    { symbol: "尖頂頭盔（Pickelhaube）", meaning: "一戰時期德國／普魯士軍國勢力" },
+    { symbol: "橄欖枝／白鴿", meaning: "和平、停戰或外交姿態" },
+    { symbol: "鎖鏈／鐵球／枷鎖", meaning: "條約束縛、負擔或自由受限" },
+  ],
+} as const;
+
+/** HKDSE DBQ 五大高頻提問字眼（Q-word）作答矩陣 */
+export const HKDSE_DBQ_QWORD_MATRIX: readonly {
+  key: string;
+  label: string;
+  answerForm: string;
+  coreRequirement: string;
+}[] = [
+  {
+    key: "attitude-vs-view",
+    label: "態度 vs 看法／主要信息",
+    answerForm: "態度用精準形容詞；看法／主要信息用完整主謂賓句子",
+    coreRequirement: "緊扣情緒語氣或核心論點，再引資料線索作推論說明。",
+  },
+  {
+    key: "nature-vs-feature",
+    label: "本質／性質 vs 特徵",
+    answerForm: "本質／性質用抽象概念名詞或形容詞；特徵可用政策／行動描述",
+    coreRequirement: "由資料可見的具體行為（特徵）向上推論其內在理念（本質）。",
+  },
+  {
+    key: "language-vs-argument",
+    label: "用語及論據",
+    answerForm: "用語摘錄情感字詞／片語；論據用自己文字概括完整句子",
+    coreRequirement: "必須分開兩段回應，各佔該題分數約 50%，切忌混寫或漏答。",
+  },
+  {
+    key: "purpose-verb",
+    label: "推斷作者目的",
+    answerForm: "以動詞起首（例如：動員、呼籲、抨擊、警醒、辯護）",
+    coreRequirement: "結合文字／圖像線索與時代背景，指出欲說服之受眾及預期效果。",
+  },
+  {
+    key: "double-barreled-stance",
+    label: "雙命題（雙問題）評價",
+    answerForm: "明確拆為命題一與命題二（皆同意＝同意；只一項＝部分同意；皆不同意＝不同意）",
+    coreRequirement: "兩個命題均須兼顧資料引證及個人所知史實，避免漏答後半句。",
+  },
+];
 
 export interface VocabToolboxGroup {
   id: string;

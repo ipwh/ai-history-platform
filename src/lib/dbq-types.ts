@@ -204,6 +204,7 @@ export type DbqSource = z.infer<typeof dbqSourceSchema>;
 export const dbqMediaOriginSchema = z.enum([
   "school-upload",
   "loc-public-domain",
+  "wikimedia-public-domain",
   "docx-import",
 ]);
 export type DbqMediaOrigin = z.infer<typeof dbqMediaOriginSchema>;

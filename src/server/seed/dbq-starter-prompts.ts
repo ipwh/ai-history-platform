@@ -1,5 +1,6 @@
 import type { DbqSkill, DbqSource, DbqStage, DbqSubQuestionTeacher } from "../../lib/dbq-types";
 import { JUNIOR_DBQ_EXTENSION_C } from "./dbq-junior-extension-c";
+import { HKDSE_DBQ_EXTENSION_PROMPTS } from "./hkdse-starter-extensions";
 
 export interface StarterDbqPromptSeed {
   id: string;
@@ -6084,5 +6085,7 @@ function upgradeJuniorStarterSeed(seed: StarterDbqPromptSeed): StarterDbqPromptS
   };
 }
 
-export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] =
-  RAW_STARTER_DBQ_PROMPTS.map(upgradeJuniorStarterSeed);
+export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
+  ...RAW_STARTER_DBQ_PROMPTS.map(upgradeJuniorStarterSeed),
+  ...HKDSE_DBQ_EXTENSION_PROMPTS,
+];

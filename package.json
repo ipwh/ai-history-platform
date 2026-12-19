@@ -17,6 +17,7 @@
     "setup": "tsx scripts/setup.ts",
     "import:materials": "tsx scripts/import-materials.ts",
     "import:history-docx": "tsx scripts/import-history-docx-assets.ts",
+    "import:pd-visuals": "tsx scripts/import-public-domain-visuals.ts",
     "dbq:eval": "tsx scripts/dbq-golden-eval.ts",
     "dbq:scan-hist": "tsx scripts/scan-upload-hist-dbq.ts",
     "generate:questions": "tsx scripts/generate-question-bank.ts",

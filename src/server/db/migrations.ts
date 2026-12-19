@@ -1855,6 +1855,44 @@ export const MIGRATIONS: Migration[] = [
          ON dbq_media_library(stage, topic_id, verified_for_students, created_at DESC)`,
     ],
   },
+  {
+    id: "0041-dbq-media-wikimedia-origin",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS dbq_media_library_new (
+        id TEXT PRIMARY KEY,
+        stage TEXT NOT NULL DEFAULT 'senior' CHECK (stage IN ('junior', 'senior')),
+        topic_id TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        provenance TEXT NOT NULL,
+        year_label TEXT NOT NULL DEFAULT '',
+        visual_summary TEXT NOT NULL DEFAULT '',
+        asset_id TEXT,
+        table_data_json TEXT,
+        chart_data_json TEXT,
+        source_url TEXT,
+        origin_type TEXT NOT NULL DEFAULT 'school-upload' CHECK (origin_type IN ('school-upload', 'loc-public-domain', 'docx-import', 'wikimedia-public-domain')),
+        verified_for_students INTEGER NOT NULL DEFAULT 0,
+        created_by TEXT NOT NULL DEFAULT 'teacher',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `INSERT INTO dbq_media_library_new (
+        id, stage, topic_id, source_type, title, provenance, year_label, visual_summary,
+        asset_id, table_data_json, chart_data_json, source_url, origin_type,
+        verified_for_students, created_by, created_at, updated_at
+      )
+      SELECT
+        id, stage, topic_id, source_type, title, provenance, year_label, visual_summary,
+        asset_id, table_data_json, chart_data_json, source_url, origin_type,
+        verified_for_students, created_by, created_at, updated_at
+      FROM dbq_media_library`,
+      `DROP TABLE dbq_media_library`,
+      `ALTER TABLE dbq_media_library_new RENAME TO dbq_media_library`,
+      `CREATE INDEX IF NOT EXISTS idx_dbq_media_stage_topic_verified
+         ON dbq_media_library(stage, topic_id, verified_for_students, created_at DESC)`,
+    ],
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

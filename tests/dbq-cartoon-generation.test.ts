@@ -121,9 +121,29 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      expect(url).toContain("publishers/google/models/gemini-3.1-flash-image:generateContent");
-      const body = JSON.parse(String(init?.body ?? "{}"));
-      expect(body.generationConfig?.responseModalities).toEqual(["IMAGE"]);
+      if (url.includes("gemini-3.1-flash-image:generateContent")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        expect(body.generationConfig?.responseModalities).toEqual(["IMAGE"]);
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: "image/png",
+                        data: ONE_BY_ONE_PNG_BASE64,
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
       return new Response(
         JSON.stringify({
           candidates: [
@@ -131,10 +151,11 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
               content: {
                 parts: [
                   {
-                    inlineData: {
-                      mimeType: "image/png",
-                      data: ONE_BY_ONE_PNG_BASE64,
-                    },
+                    text: JSON.stringify({
+                      passed: true,
+                      hasGarbledText: false,
+                      missingTexts: [],
+                    }),
                   },
                 ],
               },
@@ -148,7 +169,7 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
 
     const first = await ensureDbqPromptCartoonImages(prompt.id);
     expect(first).toEqual({ updated: true, generatedCount: 1 });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
 
     const updatedPrompt = getDbqPromptInternal(prompt.id)!;
     expect(updatedPrompt.sources[0].imageUrl).toMatch(/^\/api\/dbq\/assets\/dbqimg_/);
@@ -157,7 +178,7 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
     // 第二次呼叫完全冪等，不再打 AI API
     const second = await ensureDbqPromptCartoonImages(prompt.id);
     expect(second).toEqual({ updated: false, generatedCount: 0 });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("當首選模型回傳 404 時自動回退至 gemini-2.5-flash-image 成功生成漫畫", async () => {

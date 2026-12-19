@@ -17,6 +17,7 @@ import type {
   EssayThemeScope,
   EssayType,
 } from "@/lib/essay-types";
+import { HKDSE_ESSAY_EXTENSION_PROMPTS } from "./hkdse-starter-extensions";
 
 export interface StarterEssayPromptSeed {
   id: string;
@@ -33,7 +34,7 @@ export interface StarterEssayPromptSeed {
   origin: EssayPromptOrigin;
 }
 
-export const STARTER_ESSAY_PROMPTS: readonly StarterEssayPromptSeed[] = [
+const BASE_STARTER_ESSAY_PROMPTS: readonly StarterEssayPromptSeed[] = [
   {
     id: "essay-hs1-hk-political-change",
     title: "香港戰後至 1997 年政治與行政轉變的主要動力",
@@ -6694,4 +6695,9 @@ export const STARTER_ESSAY_PROMPTS: readonly StarterEssayPromptSeed[] = [
     },
     origin: "school-starter",
   },
+];
+
+export const STARTER_ESSAY_PROMPTS: readonly StarterEssayPromptSeed[] = [
+  ...BASE_STARTER_ESSAY_PROMPTS,
+  ...HKDSE_ESSAY_EXTENSION_PROMPTS,
 ];

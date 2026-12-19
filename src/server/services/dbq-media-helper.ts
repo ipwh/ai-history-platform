@@ -4,7 +4,14 @@ import { getDbqAssetById } from "../repositories/dbq";
 import { readStoredFile } from "../storage";
 
 const MAX_VISION_IMAGES = 2;
-const MAX_VISION_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_VISION_IMAGE_BYTES = 5 * 1024 * 1024;
+
+function normalizeVisionMimeType(rawMime: string | null | undefined): string {
+  const base = (rawMime ?? "").split(";")[0]?.trim().toLowerCase();
+  if (base === "image/jpg") return "image/jpeg";
+  if (base && base.startsWith("image/")) return base;
+  return "image/png";
+}
 
 export function extractAssetIdFromSource(source: {
   assetId?: string;
@@ -24,16 +31,31 @@ export async function loadChatImagesForAssets(
     if (attachments.length >= MAX_VISION_IMAGES) break;
     try {
       const asset = getDbqAssetById(entry.assetId);
-      if (!asset) continue;
+      if (!asset) {
+        console.warn(`[dbq-media-helper] Asset not found for vision load: ${entry.assetId}`);
+        continue;
+      }
       const bytes = await readStoredFile(asset.storageLocator);
-      if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_VISION_IMAGE_BYTES) continue;
+      if (!bytes || bytes.byteLength === 0) {
+        console.warn(`[dbq-media-helper] Empty or missing asset file for vision load: ${entry.assetId}`);
+        continue;
+      }
+      if (bytes.byteLength > MAX_VISION_IMAGE_BYTES) {
+        console.warn(
+          `[dbq-media-helper] Asset exceeds ${MAX_VISION_IMAGE_BYTES} byte vision limit: ${entry.assetId} (${bytes.byteLength} bytes)`,
+        );
+        continue;
+      }
       attachments.push({
-        mimeType: asset.mimeType || "image/png",
+        mimeType: normalizeVisionMimeType(asset.mimeType),
         base64: bytes.toString("base64"),
         label: entry.label,
       });
-    } catch {
-      // 圖片讀取失敗時不阻斷文字流程
+    } catch (error) {
+      console.warn(
+        `[dbq-media-helper] Failed to load asset ${entry.assetId} for vision:`,
+        error instanceof Error ? error.message : String(error),
+      );
     }
   }
   return attachments;

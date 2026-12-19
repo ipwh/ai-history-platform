@@ -16,6 +16,41 @@
 
 ---
 
+## [未發布] — 2026-12-19（四十八）：HKDSE 公有領域歷史圖庫、80 組經驗證歷史統計、嚴格零亂碼漫畫閘門與評改規則升級
+
+### 新增
+
+- **Wikimedia Commons 公有領域歷史圖像檢索、安全匯入與 85 項 HKDSE 經典索引**：
+  - [dbq-types.ts](src/lib/dbq-types.ts) 新增 `wikimedia-public-domain` 來源類型；[migrations.ts](src/server/db/migrations.ts) 新增遷移 `0041-dbq-media-wikimedia-origin` 放寬 `dbq_media_library.origin_type` 的 SQLite `CHECK` 約束（完整保留既有資料與索引）。
+  - [hkdse-historical-visuals.ts](src/server/seed/hkdse-historical-visuals.ts) 收錄 **85 項**涵蓋高中課題 1–5（每課 ≥ 15 項）之公有領域經典史料檢索項目（*Punch*、*Le Petit Journal*、*Chain of Friendship*、雅爾塔／波茨坦會議、柏林空運、古巴導彈危機、五四運動、武昌起義、英日同盟、廣島原爆、聯合國憲章、馬歇爾計劃海報等）。
+  - [dbq-web-sources.ts](src/server/services/dbq-web-sources.ts) 新增 `isAllowedWikimediaHost`、`parseWikimediaSearchPayload`（過濾 SVG／非自由檔案、比對 `LicenseShortName`＋`UsageTerms`、剝除 HTML）、`searchWikimediaPublicDomainImages`（強制 `filetype:bitmap`、`iiurlwidth=960`、`HTTP 429` 重試退避、零命中簡化關鍵詞重搜）、`importPublicDomainImageToDbqAsset`（防 SSRF、5 MB 上限、轉址複檢、下載 `429` 重試）及幂等 `batchImportCuratedPublicDomainVisuals`。
+  - `GET/POST/PATCH /api/teacher/dbq/web-images` 支援 `provider=loc|wikimedia`、`catalog=1&topicId=...` 及批次匯入；[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 新增來源切換、HKDSE 快速檢索晶片、「⚡ 一鍵批次匯入本課題經典公有領域圖像」按鈕與來源徽章。
+  - 新增 CLI 腳本 [import-public-domain-visuals.ts](scripts/import-public-domain-visuals.ts)（`npm run import:pd-visuals`），並已實測批次下載公有領域圖像至本機 `data/app.db`（預設 `verifiedForStudents = false` 待教師核實）。
+- **80 組經驗證 HKDSE 歷史統計數據庫（防 AI 虛構數字）**：
+  - 新增 [hkdse-historical-stats.ts](src/server/seed/hkdse-historical-stats.ts)，收錄 **80 組**涵蓋 `hs-topic-1`（16 組）、`hs-topic-2`（16 組）、`hs-topic-3`（15 組）、`hs-topic-4`（19 組）、`hs-topic-5`（14 組）之經驗證數據表／圖表，全數通過 `dbqSourceTableSchema` 與 `dbqSourceChartSchema` 驗證並接通 [dbq-generator.ts](src/server/services/dbq-generator.ts)。
+- **原創校本 DBQ／論述題擴充包與結構參考庫**：
+  - 新增 [hkdse-starter-extensions.ts](src/server/seed/hkdse-starter-extensions.ts) 並接入 [dbq-starter-prompts.ts](src/server/seed/dbq-starter-prompts.ts) 與 [essay-starter-prompts.ts](src/server/seed/essay-starter-prompts.ts)：新增 **5 題**原創高中 DBQ（`3+4+8＝15` 分，配對經驗證統計圖表＋改寫史料）、**5 題**原創高中論述題及 **5 筆**原創 DBQ 結構參考模式（`seedHkdseDbqStructuralReferences()`）。
+- **HKDSE 評改準則、微攻略卡與 Q-word 解題框架升級**：
+  - [history-scaffolds.ts](src/lib/history-scaffolds.ts) 將 `DBQ_STRATEGY_MICRO_CARDS` 由 7 款擴充至 **15 款**（新增 `vague-attitude-word`、`purpose-missing-direction`、`out-of-time-bound`、`sk-imbalance`、`cartoon-missing-analogy`、`view-vs-attitude-confusion`、`language-vs-argument-confusion`、`nature-vs-feature-confusion`），並匯出 `HKDSE_ATTITUDE_VOCAB_BANK`、`HKDSE_PURPOSE_DIRECTIONS`、`HKDSE_CARTOON_DECODING_GUIDE` 與 `HKDSE_DBQ_QWORD_MATRIX`。
+  - 升級 [dbq-generator.ts](src/server/services/dbq-generator.ts)、[dbq-feedback.ts](src/server/services/dbq-feedback.ts)、[essay-generator.ts](src/server/services/essay-generator.ts)、[essay-feedback.ts](src/server/services/essay-feedback.ts) 的高中出題與評改提示，並於 `applyDbqSubCalibratedGuardrail` 加入無懲罰自動微卡掛載。
+
+### 修正
+
+- **嚴格零亂碼 AI 政治漫畫品質閘門**：[dbq-cartoon-generator.ts](src/server/services/dbq-cartoon-generator.ts) 在未指定必備文字時改採 `STRICT NO-TEXT RULE`；`verifyCartoonImageWithVision` 一律檢查全圖 `hasGarbledText`；若首稿或重試仍偵測到亂碼，改走嚴格無字回退並再次視覺驗證；三次仍含亂碼即拒絕儲存（回傳 `null`）。[dbq-generator.ts](src/server/services/dbq-generator.ts) 規則 `3b` 改為優先純視覺敘事，避免於圖片像素內繪製密集漢字。
+- **強化 AI 讀圖完整性與焦點選圖**：[dbq-media-helper.ts](src/server/services/dbq-media-helper.ts) 將 `MAX_VISION_IMAGE_BYTES` 提升至 `5 MB`（與匯入上限一致）、正規化 `image/jpg` → `image/jpeg` 並於漏檔／超限時記錄警告；[dbq-generator.ts](src/server/services/dbq-generator.ts) 匯出 `pickVerifiedMediaForSubSkills` 支援依 `customFocus` 相關度加權選圖並擴大候選查詢至 40 筆。
+
+### 資料庫
+
+- 新增遷移 `0041-dbq-media-wikimedia-origin`（已寫入程式碼並於本機 `data/app.db` 套用；雲端將於部署啟動時自動套用）。
+
+### 驗證
+
+- 新增 [tests/dbq-hkdse-enhancements.test.ts](tests/dbq-hkdse-enhancements.test.ts)（涵蓋 Wikimedia 解析與 SSRF、批次匯入幂等性、80 組統計／85 項視覺覆蓋、零亂碼拒絕儲存、5 MB／`image/jpg` 讀圖、焦點選圖、新增微攻略卡與擴充題庫）；
+- 同步更新 [tests/dbq-cartoon-generation.test.ts](tests/dbq-cartoon-generation.test.ts) 及 [tests/authz-negative.test.ts](tests/authz-negative.test.ts)（補登 `PATCH /api/teacher/dbq/web-images`）；
+- 全量執行 `npm run lint`、`npm run typecheck` 與 `npm test` 驗證。
+
+---
+
 ## [未發布] — 2026-12-18（四十七）：論述題介面精簡與 500 修正、DBQ 本機 HIST 資料夾雙軌批次上載與 GCS 圖片鏡像
 
 ### 新增

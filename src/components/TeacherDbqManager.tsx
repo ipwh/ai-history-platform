@@ -51,6 +51,22 @@ interface LocCandidate {
   rightsNote: string;
   description: string;
   suggestedSourceType: DbqSourceType;
+  provider?: "loc" | "wikimedia";
+}
+
+interface CuratedVisualCatalogItem {
+  id: string;
+  topicId: string;
+  sectionHint: string;
+  sourceType: DbqSourceType;
+  titleZh: string;
+  provenanceZh: string;
+  yearLabel: string;
+  visualSummaryZh: string;
+  suggestedDbqAngles: string[];
+  provider: "wikimedia" | "loc";
+  searchQuery: string;
+  rightsNote: string;
 }
 
 interface ScannedBatchEntry {
@@ -145,11 +161,14 @@ export function TeacherDbqManager() {
   const [libChartType, setLibChartType] = useState<"none" | DbqChartType>("none");
   const [libAsset, setLibAsset] = useState<{ assetId: string; imageUrl: string } | null>(null);
   const [libSaving, setLibSaving] = useState(false);
+  const [locProvider, setLocProvider] = useState<"wikimedia" | "loc">("wikimedia");
   const [locQuery, setLocQuery] = useState("");
   const [locCategory, setLocCategory] = useState<"all" | "cartoon" | "poster" | "photo" | "map">("all");
   const [locSearching, setLocSearching] = useState(false);
   const [locCandidates, setLocCandidates] = useState<LocCandidate[]>([]);
   const [locImportingId, setLocImportingId] = useState<string | null>(null);
+  const [batchImportingCurated, setBatchImportingCurated] = useState(false);
+  const [curatedCatalog, setCuratedCatalog] = useState<CuratedVisualCatalogItem[]>([]);
 
   // 本機 HIST 資料夾自動搜尋及批次上載
   const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -506,51 +525,141 @@ export function TeacherDbqManager() {
     }
   }
 
-  async function handleSearchLocImages(e: React.FormEvent) {
-    e.preventDefault();
-    if (locQuery.trim().length < 2) {
-      setError("請輸入至少 2 個字元以搜尋美國國會圖書館館藏。");
+  useEffect(() => {
+    if (!showMediaLib || libStage !== "senior" || !libTopicId) {
+      return;
+    }
+    let cancelled = false;
+    void api
+      .get<{ catalog: CuratedVisualCatalogItem[] }>(
+        `/api/teacher/dbq/web-images?catalog=1&topicId=${encodeURIComponent(libTopicId)}`,
+      )
+      .then((res) => {
+        if (!cancelled) setCuratedCatalog(res.catalog ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setCuratedCatalog([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showMediaLib, libStage, libTopicId]);
+
+  async function runPublicDomainSearch(
+    query: string,
+    category: "all" | "cartoon" | "poster" | "photo" | "map",
+    provider: "wikimedia" | "loc",
+  ) {
+    const clean = query.trim();
+    if (clean.length < 2) {
+      setError("請輸入至少 2 個字元以搜尋公有領域歷史館藏。");
       return;
     }
     setLocSearching(true);
     setError(null);
     try {
       const res = await api.get<{ candidates: LocCandidate[] }>(
-        `/api/teacher/dbq/web-images?q=${encodeURIComponent(locQuery.trim())}&category=${encodeURIComponent(locCategory)}`,
+        `/api/teacher/dbq/web-images?provider=${encodeURIComponent(provider)}&q=${encodeURIComponent(clean)}&category=${encodeURIComponent(category)}`,
       );
       setLocCandidates(res.candidates);
       if (res.candidates.length === 0) {
-        setAiNotice("美國國會圖書館暫未找到符合的公開圖像，建議改用較簡短英文歷史關鍵詞（如 League of Nations、Cold War poster）。");
+        const label = provider === "wikimedia" ? "Wikimedia Commons" : "美國國會圖書館";
+        setAiNotice(`${label} 暫未找到符合的公有領域圖像，建議改用較簡短英文歷史關鍵詞（如 League of Nations、Chain of Friendship 1914）。`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "檢索美國國會圖書館失敗");
+      setError(
+        err instanceof Error
+          ? err.message
+          : provider === "wikimedia"
+            ? "檢索 Wikimedia Commons 失敗"
+            : "檢索美國國會圖書館失敗",
+      );
     } finally {
       setLocSearching(false);
     }
   }
 
+  async function handleSearchLocImages(e: React.FormEvent) {
+    e.preventDefault();
+    await runPublicDomainSearch(locQuery, locCategory, locProvider);
+  }
+
+  async function handleQuickCuratedSearch(item: CuratedVisualCatalogItem) {
+    const mappedCategory: "all" | "cartoon" | "poster" | "photo" | "map" =
+      item.sourceType === "cartoon" ||
+      item.sourceType === "poster" ||
+      item.sourceType === "photo" ||
+      item.sourceType === "map"
+        ? item.sourceType
+        : "all";
+    setLocProvider(item.provider);
+    setLocQuery(item.searchQuery);
+    setLocCategory(mappedCategory);
+    await runPublicDomainSearch(item.searchQuery, mappedCategory, item.provider);
+  }
+
   async function handleImportLocCandidate(candidate: LocCandidate) {
+    const provider: "loc" | "wikimedia" = candidate.provider ?? locProvider;
     setLocImportingId(candidate.id);
     setError(null);
     setAiNotice(null);
     try {
+      const provenance =
+        provider === "wikimedia"
+          ? "取材自 Wikimedia Commons 公有領域館藏"
+          : "取材自美國國會圖書館館藏";
       const res = await api.post<{ item: DbqMediaItem }>("/api/teacher/dbq/web-images", {
+        provider,
         stage: libStage,
         topicId: libTopicId,
         sourceType: candidate.suggestedSourceType,
         title: candidate.title,
-        provenance: "取材自美國國會圖書館館藏",
+        provenance,
         yearLabel: candidate.dateLabel,
         visualSummary: candidate.description || candidate.title,
         sourceUrl: candidate.sourceUrl,
         imageUrl: candidate.imageUrl,
       });
       setMediaItems((prev) => [res.item, ...prev]);
-      setAiNotice(`已從美國國會圖書館下載「${res.item.title}」至校本史料庫（待核實後可開放學生 AI 出題）。`);
+      const label = provider === "wikimedia" ? "Wikimedia Commons" : "美國國會圖書館";
+      setAiNotice(`已從 ${label} 下載「${res.item.title}」至校本史料庫（待核實後可開放學生 AI 出題）。`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "匯入國會圖書館圖像失敗");
+      setError(
+        err instanceof Error
+          ? err.message
+          : provider === "wikimedia"
+            ? "匯入 Wikimedia Commons 圖像失敗"
+            : "匯入國會圖書館圖像失敗",
+      );
     } finally {
       setLocImportingId(null);
+    }
+  }
+
+  async function handleBatchImportCuratedForTopic() {
+    if (!libTopicId || batchImportingCurated) return;
+    setBatchImportingCurated(true);
+    setError(null);
+    setAiNotice(null);
+    try {
+      const res = await api.patch<{
+        imported: DbqMediaItem[];
+        skipped: string[];
+        failed: { id: string; title: string; reason: string }[];
+      }>("/api/teacher/dbq/web-images", {
+        topicId: libTopicId,
+        limit: 6,
+      });
+      if (res.imported.length > 0) {
+        setMediaItems((prev) => [...res.imported, ...prev]);
+      }
+      setAiNotice(
+        `批次匯入完成：新增 ${res.imported.length} 幅公有領域圖像、略過既有 ${res.skipped.length} 幅、未完成 ${res.failed.length} 幅（新增項目預設待核實）。`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "批次匯入本課題公有領域圖像失敗");
+    } finally {
+      setBatchImportingCurated(false);
     }
   }
 
@@ -1479,16 +1588,61 @@ export function TeacherDbqManager() {
               </button>
             </form>
 
-            {/* 右側：美國國會圖書館公有領域檢索 */}
+            {/* 右側：公有領域歷史圖像檢索（Wikimedia Commons / 美國國會圖書館） */}
             <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs">
-              <h3 className="text-sm font-bold">🌐 美國國會圖書館（loc.gov）公有領域歷史圖像檢索</h3>
+              <h3 className="text-sm font-bold">🌐 公有領域歷史圖像檢索（Wikimedia Commons / loc.gov）</h3>
               <p className="text-meta">
                 會將選取的館藏圖像直接下載保存至學校伺服器，並先標記為「待核實」。請先選擇左側對應階段與課題再匯入。
               </p>
+              {libStage === "senior" && curatedCatalog.some((item) => item.topicId === libTopicId) && (
+                <div className="space-y-1.5 rounded-lg border border-sky-200 bg-sky-50/60 p-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold text-sky-900">
+                      HKDSE 經典公有領域史料快速檢索：
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm text-[11px]"
+                      disabled={batchImportingCurated || locSearching}
+                      onClick={() => void handleBatchImportCuratedForTopic()}
+                    >
+                      {batchImportingCurated
+                        ? "匯入中…"
+                        : "⚡ 一鍵批次匯入本課題經典公有領域圖像"}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {curatedCatalog
+                      .filter((item) => item.topicId === libTopicId)
+                      .map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="chip text-[11px]"
+                        title={`${item.provenanceZh}｜${item.rightsNote}`}
+                        disabled={locSearching}
+                        onClick={() => void handleQuickCuratedSearch(item)}
+                      >
+                        {item.yearLabel} · {item.titleZh.slice(0, 18)}
+                        {item.titleZh.length > 18 ? "…" : ""}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <form onSubmit={handleSearchLocImages} className="flex flex-wrap gap-2">
+                <select
+                  className="rounded-lg border border-slate-300 px-2 py-1.5"
+                  value={locProvider}
+                  onChange={(e) => setLocProvider(e.target.value as "wikimedia" | "loc")}
+                  aria-label="選擇公有領域圖庫來源"
+                >
+                  <option value="wikimedia">Wikimedia Commons（公有領域）</option>
+                  <option value="loc">美國國會圖書館（loc.gov）</option>
+                </select>
                 <input
                   className="min-w-[160px] flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5"
-                  placeholder="輸入英文關鍵詞（例：World War I poster、Great Depression）"
+                  placeholder="輸入英文關鍵詞（例：Chain of Friendship 1914、Yalta Conference）"
                   value={locQuery}
                   onChange={(e) => setLocQuery(e.target.value)}
                 />
@@ -1697,6 +1851,12 @@ export function TeacherDbqManager() {
                             {DBQ_SOURCE_TYPE_LABELS[item.sourceType]}
                           </span>
                           <span className="badge">{DBQ_STAGE_LABELS[item.stage]}</span>
+                          {item.originType === "wikimedia-public-domain" && (
+                            <span className="badge">Wikimedia 公有領域</span>
+                          )}
+                          {item.originType === "loc-public-domain" && (
+                            <span className="badge">LOC 公有領域</span>
+                          )}
                           <span
                             className={`badge ${
                               item.verifiedForStudents ? "badge-success" : "badge-warning"

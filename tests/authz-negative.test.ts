@@ -374,6 +374,13 @@ const ROUTES: RouteCase[] = [
     body: {},
   },
   {
+    target: "PATCH /api/teacher/dbq/web-images",
+    method: "PATCH",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/dbq/web-images/route"),
+    body: { topicId: "__authz_test_nonexistent__", limit: 1 },
+  },
+  {
     target: "GET /api/teacher/essays/prompts",
     method: "GET",
     adminOnly: false,
