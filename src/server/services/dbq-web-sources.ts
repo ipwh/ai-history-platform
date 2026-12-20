@@ -32,7 +32,7 @@ import {
 const DBQ_WEB_BUDGET_MS = 5_000;
 
 const LOC_ALLOWED_HOSTS = ["loc.gov", "www.loc.gov", "tile.loc.gov", "cdn.loc.gov"] as const;
-const WIKIMEDIA_ALLOWED_HOSTS = ["commons.wikimedia.org", "upload.wikimedia.org"] as const;
+const WIKIMEDIA_ALLOWED_HOSTS = ["commons.wikimedia.org", "upload.wikimedia.org", "thumb.wikimedia.org"] as const;
 const LOC_FETCH_TIMEOUT_MS = 8_000;
 const MAX_IMPORT_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECT_HOPS = 3;
@@ -390,14 +390,19 @@ export function parseWikimediaSearchPayload(
     const usageTerms = getExtMetaValue(extMeta, "UsageTerms");
     const combinedLicense = `${licenseShort} ${usageTerms}`.trim();
     const copyrighted = getExtMetaValue(extMeta, "Copyrighted").toLowerCase();
+    if (/\bnon[\s-]?commercial\b|\bnc\b/i.test(combinedLicense)) continue;
     const isFreeLicense = freeLicensePattern.test(combinedLicense) || copyrighted === "false";
     if (!isFreeLicense) continue;
     if (nonFreePattern.test(combinedLicense) && !freeLicensePattern.test(combinedLicense)) continue;
 
     const thumbUrl = typeof info.thumburl === "string" ? info.thumburl.trim() : "";
     const fullUrl = typeof info.url === "string" ? info.url.trim() : "";
+    const isUpscaledThumbnail =
+      typeof info.width === "number" &&
+      typeof info.thumbwidth === "number" &&
+      info.thumbwidth > info.width;
     const chosenImageUrl = (() => {
-      for (const candidate of [thumbUrl, fullUrl]) {
+      for (const candidate of isUpscaledThumbnail ? [fullUrl] : [thumbUrl, fullUrl]) {
         if (!candidate) continue;
         try {
           const parsed = new URL(candidate);
@@ -474,7 +479,12 @@ export async function searchWikimediaPublicDomainImages(input: {
   category?: LocImageCategory;
   limit?: number;
 }): Promise<PublicDomainImageCandidate[]> {
-  const cleanQuery = input.query.trim().slice(0, 120);
+  const query = input.query.trim();
+  const exactFile = /^File:/i.test(query);
+  if (exactFile && query.length > 260) {
+    throw new Error("Wikimedia Commons 檔案名稱過長。");
+  }
+  const cleanQuery = exactFile ? query : query.slice(0, 200);
   if (!cleanQuery) return [];
 
   const categoryTerm =
@@ -516,8 +526,7 @@ export async function searchWikimediaPublicDomainImages(input: {
     }
   };
 
-  const runSearch = async (gsr: string) => {
-    const targetUrl = buildUrl(gsr);
+  const runRequest = async (targetUrl: string) => {
     let response = await doFetch(targetUrl);
     for (let retry = 0; retry < 2 && response.status === 429; retry += 1) {
       await sleepMs(8_000);
@@ -527,10 +536,21 @@ export async function searchWikimediaPublicDomainImages(input: {
       throw new Error(`Wikimedia Commons 搜尋回應 HTTP ${response.status}`);
     }
     const payload = (await response.json()) as unknown;
+    if (payload && typeof payload === "object" && "error" in payload) {
+      const error = (payload as { error?: { info?: unknown } }).error;
+      throw new Error(`Wikimedia Commons 搜尋失敗：${typeof error?.info === "string" ? error.info : "API 錯誤"}`);
+    }
     return parseWikimediaSearchPayload(payload, input.category).slice(0, limit);
   };
 
-  const primaryResults = await runSearch(fullQuery);
+  if (/^File:/i.test(cleanQuery)) {
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&titles=${encodeURIComponent(cleanQuery)}` +
+      `&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata%7Csize&iiurlwidth=1920&format=json`;
+    const candidates = await runRequest(url);
+    return candidates.filter((candidate) => /public domain|\bcc0\b/i.test(candidate.rightsNote));
+  }
+
+  const primaryResults = await runRequest(buildUrl(fullQuery));
   if (primaryResults.length > 0) return primaryResults;
 
   const stopWords = new Set(["the", "of", "in", "and", "to", "for", "at", "a", "an"]);
@@ -540,7 +560,7 @@ export async function searchWikimediaPublicDomainImages(input: {
     .slice(0, 3);
   const fallbackQuery = simplifiedTokens.join(" ");
   if (fallbackQuery && fallbackQuery !== fullQuery) {
-    return runSearch(fallbackQuery);
+    return runRequest(buildUrl(fallbackQuery));
   }
   return [];
 }
@@ -741,19 +761,26 @@ function sleepMs(ms: number): Promise<void> {
  * 具幂等性（略過標題已存在之項目）並容錯（單項網路失敗不中斷整批匯入）。
  */
 export async function batchImportCuratedPublicDomainVisuals(input: {
+  stage?: DbqStage;
   topicId?: string;
   limit?: number;
+  offset?: number;
+  exactFilesOnly?: boolean;
   delayMs?: number;
   createdBy: string;
 }): Promise<BatchImportVisualsResult> {
-  const catalog = listCuratedVisualsForTopic(input.topicId);
+  const stage: DbqStage = input.stage ?? "senior";
+  const catalog = listCuratedVisualsForTopic(input.topicId).filter(
+    (item) => !input.exactFilesOnly || item.id.startsWith("vis-file-"),
+  );
+  const start = input.offset ?? 0;
   const items =
     typeof input.limit === "number" && input.limit > 0
-      ? catalog.slice(0, input.limit)
-      : catalog;
+      ? catalog.slice(start, start + input.limit)
+      : catalog.slice(start);
 
   const existingMedia = listDbqMediaItems({
-    stage: "senior",
+    stage,
     ...(input.topicId ? { topicId: input.topicId } : {}),
     limit: 500,
   });
@@ -807,32 +834,34 @@ export async function batchImportCuratedPublicDomainVisuals(input: {
         ) ?? null;
 
       if (!picked) {
+        if (candidates.length > 0) {
+          skipped.push(entry.titleZh);
+          continue;
+        }
         failed.push({
           id: entry.id,
           title: entry.titleZh,
-          reason:
-            candidates.length > 0
-              ? "檢索到之圖片連結已存在於校本史料庫"
-              : "未搜尋到符合授權篩選的公有領域圖像",
+          reason: "未搜尋到符合授權篩選的公有領域圖像",
         });
         continue;
       }
 
       const saved = await importPublicDomainImageToDbqAsset({
         provider: entry.provider,
-        stage: "senior",
-        topicId: entry.topicId,
-        sourceType: entry.sourceType,
-        title: entry.titleZh,
-        provenance: entry.provenanceZh,
-        yearLabel: entry.yearLabel,
-        visualSummary: entry.visualSummaryZh,
+        stage,
+        topicId: input.topicId ?? entry.topicId,
+        sourceType: picked.suggestedSourceType,
+        title: picked.title,
+        provenance: entry.provider === "wikimedia" ? "Wikimedia Commons 館藏" : "美國國會圖書館館藏",
+        yearLabel: picked.dateLabel,
+        visualSummary: picked.description,
         sourceUrl: picked.sourceUrl,
         imageUrl: picked.imageUrl,
         createdBy: input.createdBy,
       });
 
       existingTitles.add(titleKey);
+      existingTitles.add(normalizeDedupKey(picked.title));
       existingSourceUrls.add(normalizeDedupKey(picked.sourceUrl));
       imported.push(saved);
     } catch (error) {

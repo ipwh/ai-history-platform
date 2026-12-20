@@ -176,7 +176,6 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
               <span className="badge badge-accent">{skillMeta.label}</span>
             </div>
             <h1 className="page-title mt-1">{prompt.title}</h1>
-            <p className="page-sub">{skillMeta.scaffoldTip}</p>
           </div>
           <Link href={tutorHref} className="btn">
             🏛️ 問學伴查史實（不代寫）
@@ -193,7 +192,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
         <aside className="dbq-sources-pane space-y-3">
           <details className="card dbq-sources-details" open>
             <summary className="cursor-pointer font-bold">
-              📄 細閱歷史資料（共 {prompt.sources.length} 則 · 點擊可收合）
+              📄 歷史資料（{prompt.sources.length} 則）
             </summary>
             <div className="mt-3 space-y-4">
               {prompt.sources.map((src) => {
@@ -237,7 +236,6 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                           }
                         />
                       </button>
-                      <p className="text-meta">點擊圖片可放大檢視細節</p>
                     </div>
                   ) : display.showImageFallbackNotice && (
                     <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
@@ -282,19 +280,24 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                   {display.showContent && (
                     <p className="whitespace-pre-line text-sm leading-relaxed">{src.content}</p>
                   )}
+                  {display.showImageTextTranslation && (
+                    <p className="whitespace-pre-line text-sm">圖中文字中譯：{src.imageTextTranslation}</p>
+                  )}
+                  {src.sourceNote && (display.showChart || display.showTable) && (
+                    <p className="text-meta">註：{src.sourceNote}</p>
+                  )}
                   {display.showImageCaption && src.imageCaption && (
                     <p className="text-meta italic">圖說：{src.imageCaption}</p>
                   )}
                   {src.sourceUrl && src.sourceUrl.startsWith("https://") && (
                     <p className="text-xs text-slate-500">
-                      出處連結：
                       <a
                         href={src.sourceUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-blue-700 hover:underline"
                       >
-                        權威資料來源 ↗
+                        資料來源 ↗
                       </a>
                     </p>
                   )}
@@ -307,11 +310,8 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
           {prompt.inquirySteps && prompt.inquirySteps.length > 0 && (
             <details className="card space-y-2">
               <summary className="cursor-pointer font-bold text-slate-800">
-                🧭 逐步史料摘錄筆記（共 {prompt.inquirySteps.length} 步）
+                🧭 史料摘錄筆記（{prompt.inquirySteps.length} 步）
               </summary>
-              <p className="text-meta">
-                動筆回答前，先按每則資料摘錄關鍵詞與立場（僅作個人草稿筆記）。
-              </p>
               <div className="space-y-2.5 pt-1">
                 {prompt.inquirySteps.map((step) => (
                   <label key={step.sourceLabel} className="block space-y-1 text-xs">
@@ -341,9 +341,9 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
         <div className="space-y-4">
           <section className="card space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="card__title">✏️ 分題作答區（滿分 {prompt.maxMarks} 分）</h2>
+              <h2 className="card__title">✏️ 作答（滿分 {prompt.maxMarks} 分）</h2>
               <span className="text-meta">
-                {saving ? "儲存中…" : saveNotice ?? "支援自動儲存草稿"}
+                {saving ? "儲存中…" : saveNotice ?? "已自動儲存"}
               </span>
             </div>
 
@@ -362,7 +362,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                   {sub.skillHint && (
                     <details className="text-meta">
                       <summary className="cursor-pointer font-medium text-blue-700">
-                        💡 查看答題結構提示
+                        💡 答題提示
                       </summary>
                       <p className="mt-1 rounded-lg bg-blue-50 px-3 py-2 text-slate-700">
                         {sub.skillHint}
@@ -376,7 +376,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                       sub.scaffold.sentenceStarters.length > 0) && (
                       <details className="text-meta">
                         <summary className="cursor-pointer font-medium text-emerald-700">
-                          🪜 開啟答題鷹架（思考步驟＋句式骨架）
+                          🪜 答題鷹架
                         </summary>
                         <div className="mt-1.5 space-y-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2.5 text-xs text-slate-800">
                           {sub.scaffold.stepQuestions.length > 0 && (
@@ -393,7 +393,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                           )}
                           {sub.scaffold.sentenceStarters.length > 0 && (
                             <div className="space-y-1">
-                              <p className="text-slate-600">點選句式插入作答框：</p>
+                              <p className="text-slate-600">句式：</p>
                               <div className="flex flex-wrap gap-1.5">
                                 {sub.scaffold.sentenceStarters.map((starter, idx) => (
                                   <button
@@ -418,7 +418,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                   <textarea
                     rows={sub.marks >= 5 ? 5 : 3}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm leading-relaxed focus:border-blue-600 focus:outline-none"
-                    placeholder={`作答 ${sub.label}（引用資料線索並結合史實）…`}
+                    placeholder={`作答 ${sub.label}…`}
                     value={val}
                     onChange={(e) => handleAnswerChange(sub.id, e.target.value)}
                   />
@@ -431,7 +431,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                     }}
                   />
                   <div className="flex justify-between text-xs text-slate-500">
-                    <span>建議作答字數：{sub.marks * 25}–{sub.marks * 45} 字</span>
+                    <span>建議 {sub.marks * 25}–{sub.marks * 45} 字</span>
                     <span>已寫 {val.trim().length} 字</span>
                   </div>
                 </div>
@@ -454,10 +454,10 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                 onClick={() => void handleSubmit()}
               >
                 {submitting
-                  ? "正在批改中…"
+                  ? "批改中…"
                   : submissions.length > 0
-                    ? `提交修訂版（V${submissions.length + 1}）批改`
-                    : "提交作答並取得逐點批改"}
+                    ? `提交修訂版（V${submissions.length + 1}）`
+                    : "提交批改"}
               </button>
             </div>
           </section>

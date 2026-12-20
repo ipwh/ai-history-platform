@@ -811,7 +811,7 @@ export function EssayWorkbenchView({
 
       {essayMode === "s3-bridge" ? (
         <Notice tone="info">
-          🌱 <strong>初中論述自學模式（中一至中三・Beta）</strong>：開放「審題」與「單段 PEEL」兩階練習（不設等級評定）。
+          🌱 初中論述自學模式：開放「審題」與「單段 PEEL」。
         </Notice>
       ) : null}
 
@@ -1105,15 +1105,25 @@ export function EssayWorkbenchView({
               <span className="font-semibold">中心立場句與比較準則</span>
               <textarea
                 className="input min-h-[70px]"
-                placeholder="用 2–3 句清楚寫出你的立場、預計涵蓋的主要時期及比較準則…"
+                placeholder="寫出立場、涵蓋時期及比較準則"
                 value={draft.thesis ?? ""}
                 onChange={(e) => updateDraft({ thesis: e.target.value })}
               />
             </label>
 
+            <EssayParagraphGuidePanel
+              mode="thinking"
+              kind="peel"
+              availableKinds={
+                prompt.stage === "junior" || essayMode === "s3-bridge"
+                  ? (["peel", "junior-short-4-7", "junior-structured-8-10"] as const)
+                  : (["peel", "rebuttal-comparison"] as const)
+              }
+            />
+
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-sm">論點與校本史實卡片</span>
+                <span className="font-semibold text-sm">論點卡（按 PEEL 思考）</span>
                 <button
                   type="button"
                   className="btn text-xs"
@@ -1173,7 +1183,7 @@ export function EssayWorkbenchView({
                   </div>
                   <input
                     className="input text-sm"
-                    placeholder="主題句／論點（清楚扣題）"
+                    placeholder="P 主題句（清楚扣題）"
                     value={point.claim}
                     onChange={(e) => {
                       const list = [...(draft.outlinePoints ?? DEFAULT_OUTLINE_POINTS)];
@@ -1183,7 +1193,7 @@ export function EssayWorkbenchView({
                   />
                   <textarea
                     className="input text-sm min-h-[64px]"
-                    placeholder="具體校本史實（人名、條約、政策、年份與歷史脈絡）"
+                    placeholder="E1 具體史實（人名、條約、政策、年份）"
                     value={point.evidence}
                     onChange={(e) => {
                       const list = [...(draft.outlinePoints ?? DEFAULT_OUTLINE_POINTS)];
@@ -1193,7 +1203,7 @@ export function EssayWorkbenchView({
                   />
                   <input
                     className="input text-sm"
-                    placeholder="比較／駁論扣題句（為何此因素重要／不及核心因素重要？）"
+                    placeholder="E2 推論＋L 扣題（這史實證明甚麼／為何較重要）"
                     value={point.comparisonNote}
                     onChange={(e) => {
                       const list = [...(draft.outlinePoints ?? DEFAULT_OUTLINE_POINTS)];
@@ -1206,10 +1216,10 @@ export function EssayWorkbenchView({
             </div>
 
             <label className="flex flex-col gap-1 text-sm">
-              <span className="font-semibold">時段覆蓋自檢（防漏寫前期或後期）</span>
+              <span className="font-semibold">時段覆蓋自檢</span>
               <input
                 className="input"
-                placeholder="檢查以上論點已覆蓋哪些時期，還有哪一段時期尚未涵蓋？"
+                placeholder="已覆蓋哪些時期？尚欠哪段時期？"
                 value={draft.periodCoverageNote ?? ""}
                 onChange={(e) => updateDraft({ periodCoverageNote: e.target.value })}
               />
@@ -1234,7 +1244,7 @@ export function EssayWorkbenchView({
           return (
             <div className="flex flex-col gap-3">
               <label className="flex flex-col gap-1 text-sm">
-                <span className="font-semibold">選擇本回合精練的段落類型</span>
+                <span className="font-semibold">段落類型</span>
                 <select
                   className="input"
                   value={activeParagraphKind}
@@ -1278,9 +1288,7 @@ export function EssayWorkbenchView({
               />
 
               <label className="flex flex-col gap-1 text-sm">
-                <span className="font-semibold">
-                  撰寫單段（建議 150–350 字，注重主題句 → 具體史實 → 推論／比較準則 → 扣題）
-                </span>
+                <span className="font-semibold">撰寫單段（PEEL）</span>
                 <textarea
                   className="input min-h-[220px] leading-relaxed"
                   placeholder="請以香港繁體中文撰寫單一段落…"

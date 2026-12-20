@@ -194,8 +194,10 @@ export const dbqSourceSchema = z.object({
   imageCaption: z.string().optional(),
   imageUrl: z.string().optional(),
   imageAlt: z.string().optional(),
+  imageTextTranslation: z.string().optional(),
   assetId: z.string().optional(),
   sourceUrl: z.string().optional(),
+  sourceNote: z.string().optional(),
   tableData: dbqSourceTableSchema.optional(),
   chartData: dbqSourceChartSchema.optional(),
 });

@@ -9,6 +9,10 @@ import {
   listPublishedDbqPromptsForStudent,
 } from "@/server/repositories/dbq";
 import { isTutorWebSearchProviderReady } from "@/server/services/tutor-web-search-provider";
+import {
+  JUNIOR_TO_HKDSE_TOPIC_IDS,
+  relatedTopicIds,
+} from "@/server/seed/stage-overlap";
 
 export const runtime = "nodejs";
 
@@ -37,6 +41,13 @@ export async function GET(request: Request) {
     for (const item of verifiedItems) {
       verifiedMediaCountsByTopic[item.topicId] =
         (verifiedMediaCountsByTopic[item.topicId] ?? 0) + 1;
+    }
+    // 初中與高中內容重疊的課題共用已核實史料，計數須一併反映共用部分。
+    for (const juniorTopicId of Object.keys(JUNIOR_TO_HKDSE_TOPIC_IDS)) {
+      verifiedMediaCountsByTopic[juniorTopicId] = relatedTopicIds(juniorTopicId).reduce(
+        (sum, relatedId) => sum + (verifiedMediaCountsByTopic[relatedId] ?? 0),
+        0,
+      );
     }
 
     const webCfg = getServerConfig().webSupplement;

@@ -6,6 +6,7 @@ import mammoth from "mammoth";
 import type { DbqMediaItem, DbqSourceType, DbqStage } from "@/lib/dbq-types";
 import { tableToChartData } from "@/lib/dbq-table-parser";
 import {
+  isPublisherReferenceDocument,
   inferHistJuniorTopicId,
   inferHistSeniorTopicId,
   inferHistStageFromPath,
@@ -125,6 +126,14 @@ export async function POST(request: Request) {
     const buffer = Buffer.from(await file.arrayBuffer());
     const effectivePath = relativePath || file.name;
     const baseName = path.basename(file.name, path.extname(file.name)).trim() || "校本教材";
+    const publisherSourcePath = `${effectivePath}\n${file.name}`;
+
+    if (isPublisherReferenceDocument(publisherSourcePath)) {
+      throw new ApiRouteError(
+        "出版社題庫、模擬卷及歷屆試題不可經一般 DOCX 圖像／表格匯入；請使用參考樣本功能，僅保存題型與結構摘要。",
+        400,
+      );
+    }
 
     let rawText = "";
     let htmlText = "";
@@ -141,6 +150,13 @@ export async function POST(request: Request) {
     } catch (error) {
       throw new ApiRouteError(
         `無法解析 DOCX 檔案：${error instanceof Error ? error.message : String(error)}`,
+        400,
+      );
+    }
+
+    if (isPublisherReferenceDocument(publisherSourcePath, rawText)) {
+      throw new ApiRouteError(
+        "文件內容符合出版社題庫、模擬卷或歷屆試題特徵，不可經一般 DOCX 圖像／表格匯入；請使用參考樣本功能，僅保存題型與結構摘要。",
         400,
       );
     }
@@ -167,6 +183,7 @@ export async function POST(request: Request) {
     const docContextExcerpt = rawText.replace(/\s+/g, " ").trim().slice(0, 260);
 
     const items: DbqMediaItem[] = [];
+    const createdItemIds: string[] = [];
     let createdImages = 0;
     let createdTables = 0;
     let skippedDuplicates = 0;
@@ -237,7 +254,10 @@ export async function POST(request: Request) {
         verifiedForStudents: verifiedParam,
         createdBy,
       });
-      if (res.inserted) createdImages += 1;
+      if (res.inserted) {
+        createdImages += 1;
+        createdItemIds.push(res.item.id);
+      }
       else skippedDuplicates += 1;
       items.push(res.item);
     }
@@ -273,7 +293,10 @@ export async function POST(request: Request) {
         verifiedForStudents: verifiedParam,
         createdBy,
       });
-      if (res.inserted) createdTables += 1;
+      if (res.inserted) {
+        createdTables += 1;
+        createdItemIds.push(res.item.id);
+      }
       else skippedDuplicates += 1;
       items.push(res.item);
     }
@@ -281,6 +304,7 @@ export async function POST(request: Request) {
     return jsonOk(
       {
         items,
+        createdItemIds,
         createdImages,
         createdTables,
         skippedDuplicates,

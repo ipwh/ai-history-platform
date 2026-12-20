@@ -70,7 +70,9 @@ function makeValidLargePngBuffer(width = 128, height = 128): Buffer {
   ]);
 }
 
-async function buildSampleSchoolDocxBuffer(): Promise<Buffer> {
+async function buildSampleSchoolDocxBuffer(
+  heading = "校本資料題：冷戰時期軍備統計與漫畫分析",
+): Promise<Buffer> {
   const zip = new JSZip();
   const pngBytes = makeValidLargePngBuffer(140, 140);
   expect(pngBytes.byteLength).toBeGreaterThan(4096);
@@ -113,7 +115,7 @@ async function buildSampleSchoolDocxBuffer(): Promise<Buffer> {
             xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
             xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">
   <w:body>
-    <w:p><w:r><w:t>校本資料題：冷戰時期軍備統計與漫畫分析</w:t></w:r></w:p>
+    <w:p><w:r><w:t>${heading}</w:t></w:r></w:p>
     <w:p><w:r><w:drawing><wp:inline><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:blipFill><a:blip r:embed="rIdImg1"/></pic:blipFill></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>
     <w:tbl>
       <w:tr>
@@ -352,12 +354,14 @@ describe("HIST 資料夾 DBQ 素材掃描、DOCX 擷取、出版社隔離及 GCS
     const firstBody = (await firstRes.json()) as {
       createdImages: number;
       createdTables: number;
+      createdItemIds: string[];
       skippedDuplicates: number;
       items: { id: string; stage: string; topicId: string; sourceType: string; assetId: string | null; chartData: unknown }[];
     };
     expect(firstBody.createdImages).toBe(1);
     expect(firstBody.createdTables).toBe(1);
     expect(firstBody.skippedDuplicates).toBe(0);
+    expect(firstBody.createdItemIds).toEqual(firstBody.items.map((item) => item.id));
     expect(firstBody.items[0]?.stage).toBe("junior");
     expect(firstBody.items[0]?.topicId).toBe("topic-10");
     expect(firstBody.items[0]?.assetId).toBeTruthy();
@@ -370,11 +374,13 @@ describe("HIST 資料夾 DBQ 素材掃描、DOCX 擷取、出版社隔離及 GCS
     const secondBody = (await secondRes.json()) as {
       createdImages: number;
       createdTables: number;
+      createdItemIds: string[];
       skippedDuplicates: number;
     };
     expect(secondBody.createdImages).toBe(0);
     expect(secondBody.createdTables).toBe(0);
     expect(secondBody.skippedDuplicates).toBe(2);
+    expect(secondBody.createdItemIds).toEqual([]);
 
     const storedItems = listDbqMediaItems();
     expect(storedItems).toHaveLength(2);
@@ -395,6 +401,51 @@ describe("HIST 資料夾 DBQ 素材掃描、DOCX 擷取、出版社隔離及 GCS
     const verifyBody = (await verifyRes.json()) as { updatedCount: number };
     expect(verifyBody.updatedCount).toBe(2);
     expect(listDbqMediaItems().every((i) => i.verifiedForStudents)).toBe(true);
+  });
+
+  it("一般檔名的 DOCX 使用教師選定課題並保持未核實", async () => {
+    const docxBuffer = await buildSampleSchoolDocxBuffer();
+    const importRoute = await import("@/app/api/teacher/dbq/media/import-docx/route");
+    const form = new FormData();
+    form.append("file", new File([new Uint8Array(docxBuffer)], "source.docx"));
+    form.append("relativePath", "source.docx");
+    form.append("stage", "senior");
+    form.append("topicId", "hs-topic-2");
+    const response = await importRoute.POST(new Request("http://localhost/api/teacher/dbq/media/import-docx", {
+      method: "POST",
+      body: form,
+    }));
+    expect(response.status).toBe(201);
+    const body = await response.json() as { items: { stage: string; topicId: string; verifiedForStudents: boolean }[] };
+    expect(body.items).toHaveLength(2);
+    expect(body.items.every((item) => item.stage === "senior" && item.topicId === "hs-topic-2" && !item.verifiedForStudents)).toBe(true);
+  });
+
+  it("一般 DOCX 圖像匯入拒絕出版社路徑及被改名的出版社文件", async () => {
+    const importRoute = await import("@/app/api/teacher/dbq/media/import-docx/route");
+    const schoolDocx = await buildSampleSchoolDocxBuffer();
+    const publisherTextDocx = await buildSampleSchoolDocxBuffer("雅集出版社模擬試題：資料A及問題");
+
+    const makeRequest = (buffer: Buffer, fileName: string, relativePath: string) => {
+      const form = new FormData();
+      form.append("file", new File([new Uint8Array(buffer)], fileName));
+      form.append("relativePath", relativePath);
+      return new Request("http://localhost/api/teacher/dbq/media/import-docx", {
+        method: "POST",
+        body: form,
+      });
+    };
+
+    const pathResponse = await importRoute.POST(
+      makeRequest(schoolDocx, "source.docx", "HIST/高中/雅集問題庫/source.docx"),
+    );
+    expect(pathResponse.status).toBe(400);
+
+    const contentResponse = await importRoute.POST(
+      makeRequest(publisherTextDocx, "source.docx", "HIST/高中/課題4/source.docx"),
+    );
+    expect(contentResponse.status).toBe(400);
+    expect(listDbqMediaItems()).toHaveLength(0);
   });
 
   it("references API 支援傳入 relativePath 推斷階段與課題，且不重複寫入相同參考題", async () => {
@@ -435,6 +486,8 @@ describe("HIST 資料夾 DBQ 素材掃描、DOCX 擷取、出版社隔離及 GCS
     expect(refs).toHaveLength(1);
     expect(refs[0]?.stage).toBe("senior");
     expect(refs[0]?.topicId).toBe("hs-topic-4");
+    expect(refs[0]?.sampleSummary).toContain("資料類型：");
+    expect(refs[0]?.sampleSummary).not.toContain("慕尼黑協定後歐洲局勢緊張");
 
     const res2 = await refRoute.POST(makeReq());
     expect(res2.status).toBe(201);

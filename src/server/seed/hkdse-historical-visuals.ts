@@ -8,6 +8,13 @@
  *     （預設 `verifiedForStudents = false`，經教師核實後方可開放學生端 AI 出題使用）。
  */
 import type { DbqSourceType } from "@/lib/dbq-types";
+import { HKDSE_ADDITIONAL_VISUAL_SEARCHES } from "./hkdse-visual-searches";
+import { HKDSE_PUBLIC_DOMAIN_FILES } from "./hkdse-public-domain-files";
+import { HKDSE_EXPANDED_HISTORICAL_VISUALS } from "./hkdse-historical-visuals-expansion";
+import { HKDSE_EXPANSION2_HISTORICAL_VISUALS } from "./hkdse-historical-visuals-expansion2";
+import { HKDSE_EXPANSION3_HISTORICAL_VISUALS } from "./hkdse-historical-visuals-expansion3";
+import { HKDSE_EXPANSION4_HISTORICAL_VISUALS } from "./hkdse-historical-visuals-expansion4";
+import { relatedTopicIds } from "./stage-overlap";
 
 export interface CuratedHistoricalVisualItem {
   id: string;
@@ -18,6 +25,7 @@ export interface CuratedHistoricalVisualItem {
   provenanceZh: string;
   yearLabel: string;
   visualSummaryZh: string;
+  imageTextTranslation?: string;
   suggestedDbqAngles: string[];
   provider: "wikimedia" | "loc";
   searchQuery: string;
@@ -1497,6 +1505,12 @@ export const HKDSE_HISTORICAL_VISUAL_CATALOG: readonly CuratedHistoricalVisualIt
     searchQuery: "Earth Summit 1992 Rio",
     rightsNote: "匯入前請確認 Wikimedia 檔案頁標示 CC 自由授權或公有領域。",
   },
+  ...HKDSE_ADDITIONAL_VISUAL_SEARCHES,
+  ...HKDSE_PUBLIC_DOMAIN_FILES,
+  ...HKDSE_EXPANDED_HISTORICAL_VISUALS,
+  ...HKDSE_EXPANSION2_HISTORICAL_VISUALS,
+  ...HKDSE_EXPANSION3_HISTORICAL_VISUALS,
+  ...HKDSE_EXPANSION4_HISTORICAL_VISUALS,
 ];
 
 /**
@@ -1505,5 +1519,6 @@ export const HKDSE_HISTORICAL_VISUAL_CATALOG: readonly CuratedHistoricalVisualIt
 export function listCuratedVisualsForTopic(topicId?: string): CuratedHistoricalVisualItem[] {
   const clean = topicId?.trim();
   if (!clean) return [...HKDSE_HISTORICAL_VISUAL_CATALOG];
-  return HKDSE_HISTORICAL_VISUAL_CATALOG.filter((item) => item.topicId === clean);
+  const topicIds = new Set(relatedTopicIds(clean));
+  return HKDSE_HISTORICAL_VISUAL_CATALOG.filter((item) => topicIds.has(item.topicId));
 }

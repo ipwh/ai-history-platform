@@ -294,11 +294,8 @@ export function DbqHubView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              📚 平台精選資料回應題庫（{stage === "senior" ? "高中 DSE 雙資料 15 分" : "初中標準三階 12 分"} · 共 {stageCount} 題）
+              📚 資料回應題庫（{stage === "senior" ? "高中 DSE" : "初中"} · {stageCount} 題）
             </h2>
-            <p className="text-meta">
-              無須等候 AI，直接在下方點選平台題組即可作答及取得逐點批改。
-            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="badge badge-success">曾提交批改：{practicedCount} 題</span>
@@ -308,10 +305,9 @@ export function DbqHubView({
           </div>
         </div>
 
-        {/* 步驟 1：單行三欄篩選 年級 → 課題 → 技能 */}
         <div className="grid gap-3 md:grid-cols-3">
           <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-slate-700">① 年級／課程階段</span>
+            <span className="font-semibold text-slate-700">年級</span>
             <select
               className="input"
               value={gradeBand}
@@ -326,13 +322,13 @@ export function DbqHubView({
           </label>
 
           <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-slate-700">② 課題篩選</span>
+            <span className="font-semibold text-slate-700">課題</span>
             <select
               className="input"
               value={selectedTopicId}
               onChange={(e) => setSelectedTopicId(e.target.value)}
             >
-              <option value="all">全部本級課題（{gradeTopicOptions.length} 個）</option>
+              <option value="all">全部課題（{gradeTopicOptions.length}）</option>
               {gradeTopicOptions.map((topic) => (
                 <option key={topic.id} value={topic.id}>
                   {topic.title}
@@ -342,13 +338,13 @@ export function DbqHubView({
           </label>
 
           <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-slate-700">③ 專項技能篩選</span>
+            <span className="font-semibold text-slate-700">技能</span>
             <select
               className="input"
               value={skillFilter}
               onChange={(e) => setSkillFilter(e.target.value as DbqSkill | "all")}
             >
-              <option value="all">全部專項技能</option>
+              <option value="all">全部技能</option>
               {DBQ_SKILLS.map((sk) => (
                 <option key={sk} value={sk}>
                   {DBQ_SKILL_META[sk].label}
@@ -357,13 +353,6 @@ export function DbqHubView({
             </select>
           </label>
         </div>
-
-        {skillFilter !== "all" && (
-          <p className="text-meta rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5">
-            <strong>{DBQ_SKILL_META[skillFilter].shortLabel}重點：</strong>
-            {DBQ_SKILL_META[skillFilter].dseFocus}
-          </p>
-        )}
 
         <div className="guided-action-bar">
           <div className="flex flex-wrap items-center gap-2">
@@ -396,7 +385,7 @@ export function DbqHubView({
             className="btn btn-sm"
             onClick={() => setShowAiPanel((prev) => !prev)}
           >
-            {showAiPanel ? "收起 AI 自訂出題面板" : "✨ 找不到合適題目？按此用 AI 自訂出新題"}
+            {showAiPanel ? "收起 AI 出題" : "✨ AI 自訂出題"}
           </button>
         </div>
       </section>
@@ -404,20 +393,14 @@ export function DbqHubView({
       {showAiPanel && (
         <form onSubmit={handleStudentGenerate} className="card card--accent space-y-3">
           <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              ✨ AI 自訂加開資料回應題（選填・按上方所選年級與課題即時生成）
-            </h3>
-            <p className="text-meta">
-              {canGenerateAi
-                ? "請先填寫以下選項（可留空），再按下方按鈕即時生成題組。"
-                : "請先於上方「② 課題篩選」選定單一課題，方可使用 AI 即時出題。"}
-            </p>
+            <h3 className="text-sm font-bold text-slate-900">✨ AI 自訂出題</h3>
+            {!canGenerateAi && <p className="text-meta">請先選擇課題。</p>}
           </div>
 
           {canGenerateAi && (
             <div className="space-y-3 rounded-lg border border-slate-200 bg-white/80 p-3 text-xs">
               <label className="block space-y-1">
-                <span className="font-semibold text-slate-700">進階自訂焦點（選填：想聚焦的事件、人物或時期）</span>
+                <span className="font-semibold text-slate-700">自訂焦點（選填）</span>
                 <textarea
                   rows={2}
                   className="input min-h-[76px] w-full text-sm leading-relaxed"
@@ -432,7 +415,7 @@ export function DbqHubView({
               </label>
 
               <div className="space-y-1">
-                <span className="font-semibold text-slate-700">題型能力偏向（選填・可多選）</span>
+                <span className="font-semibold text-slate-700">題型能力（選填）</span>
                 <div className="flex flex-wrap gap-1.5">
                   {DBQ_SUB_SKILLS.map((sub) => {
                     const selected = aiSubSkills.includes(sub);
@@ -455,7 +438,7 @@ export function DbqHubView({
               </div>
 
               <label className="block space-y-1">
-                <span className="font-semibold text-slate-700">數據呈現方式（選填）</span>
+                <span className="font-semibold text-slate-700">數據呈現（選填）</span>
                 <select
                   className="input text-xs"
                   value={aiDataFormat}
@@ -476,12 +459,10 @@ export function DbqHubView({
                     checked={preferNonText}
                     onChange={(e) => setPreferNonText(e.target.checked)}
                   />
-                  <span>優先配對校本已核實圖像／漫畫／數據史料</span>
+                  <span>優先使用已核實圖像／數據史料</span>
                   {aiCapabilities && (
                     <span className="text-[11px] text-slate-500">
-                      （{(aiCapabilities.verifiedMediaCountsByTopic[selectedTopicId] ?? 0) > 0
-                        ? `本課題已有 ${aiCapabilities.verifiedMediaCountsByTopic[selectedTopicId]} 件已核實史料`
-                        : "本課題暫無已核實真實圖片，將由 AI 繪製漫畫／統計圖表"}）
+                      （{aiCapabilities.verifiedMediaCountsByTopic[selectedTopicId] ?? 0} 件）
                     </span>
                   )}
                 </label>
@@ -491,12 +472,10 @@ export function DbqHubView({
                     checked={useWebSources}
                     onChange={(e) => setUseWebSources(e.target.checked)}
                   />
-                  <span>參考權威官網歷史資料（如已啟用）</span>
+                  <span>參考權威官網文字</span>
                   {aiCapabilities && (
                     <span className="text-[11px] text-slate-500">
-                      （{aiCapabilities.webSourcesEnabled
-                        ? "已啟用・僅補充白名單官網文字摘錄，不含外部圖片"
-                        : "目前未啟用外部網站搜尋"}）
+                      （{aiCapabilities.webSourcesEnabled ? "已啟用" : "未啟用"}）
                     </span>
                   )}
                 </label>
@@ -510,7 +489,7 @@ export function DbqHubView({
               className="btn btn-primary btn-sm"
               disabled={!canGenerateAi || generating}
             >
-              {generating ? "正在根據教材出題…" : "✨ 立即 AI 生成新題"}
+              {generating ? "生成中…" : "✨ 生成新題"}
             </button>
           </div>
 
@@ -523,15 +502,11 @@ export function DbqHubView({
           {generatedPrompt && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950">
               <div className="space-y-1">
-                <p className="font-bold">已為你生成：{generatedPrompt.prompt.title}</p>
+                <p className="font-bold">已生成：{generatedPrompt.prompt.title}</p>
                 {generatedPrompt.meta && (
                   <div className="flex flex-wrap gap-1.5 text-[11px] text-emerald-900">
-                    <span className="badge">
-                      校本已核實素材：{generatedPrompt.meta.matchedVerifiedMediaCount > 0 ? `已配對 ${generatedPrompt.meta.matchedVerifiedMediaCount} 件` : "未有本課題已核實素材"}
-                    </span>
-                    <span className="badge">
-                      權威官網文字：{generatedPrompt.meta.webSourcesCount > 0 ? `已參考 ${generatedPrompt.meta.webSourcesCount} 則` : generatedPrompt.meta.webSourcesStatus === "disabled" ? "未啟用" : "未命中白名單摘錄"}
-                    </span>
+                    <span className="badge">已核實素材 {generatedPrompt.meta.matchedVerifiedMediaCount} 件</span>
+                    <span className="badge">官網文字 {generatedPrompt.meta.webSourcesCount} 則</span>
                   </div>
                 )}
                 {generatedPrompt.warnings.length > 0 && (
@@ -539,7 +514,7 @@ export function DbqHubView({
                 )}
               </div>
               <Link href={`/dbq/${generatedPrompt.prompt.id}`} className="btn btn-primary btn-sm">
-                立即前往作答 →
+                開始作答 →
               </Link>
             </div>
           )}
@@ -557,8 +532,7 @@ export function DbqHubView({
         </div>
       ) : filtered.length === 0 ? (
         <section className="card empty-state">
-          <p className="font-semibold">此篩選條件下暫時沒有資料回應題。</p>
-          <p className="text-meta">可切換其他課題／技能，或選定單一課題後按「✨ 按以上條件 AI 出新題」。</p>
+          <p className="font-semibold">沒有符合條件的題目。</p>
         </section>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">

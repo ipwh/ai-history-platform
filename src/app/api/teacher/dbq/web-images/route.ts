@@ -108,8 +108,10 @@ export async function POST(request: Request) {
 }
 
 const batchImportSchema = z.object({
+  stage: dbqStageSchema.optional(),
   topicId: z.string().trim().min(1).optional(),
   limit: z.number().int().min(1).max(20).default(6),
+  offset: z.number().int().min(0).default(0),
 });
 
 export async function PATCH(request: Request) {
@@ -118,8 +120,10 @@ export async function PATCH(request: Request) {
     const body = await parseJsonBody(request, batchImportSchema);
     try {
       const result = await batchImportCuratedPublicDomainVisuals({
+        stage: body.stage,
         topicId: body.topicId,
         limit: body.limit,
+        offset: body.offset,
         createdBy: teacher?.email ?? "teacher:demo",
       });
       return jsonOk(result);

@@ -22,7 +22,7 @@ export function AdvancedSectionTabs({
         <div>
           <p className="eyebrow">進階訓練專區</p>
           <p className="text-meta">
-            精練史料分析（DBQ）與歷史論述寫作，建議先選取年級、課題及專項技能再開始練習。
+            選擇題型、年級及課題，開始練習。
           </p>
         </div>
       </div>
@@ -48,7 +48,7 @@ export function AdvancedSectionTabs({
               ) : null}
             </span>
             <span className="advanced-switcher-card__desc">
-              史料分析、比較異同與 DSE 卷一訓練
+              分析史料，練習資料題
             </span>
           </span>
         </Link>
@@ -70,7 +70,7 @@ export function AdvancedSectionTabs({
                 ) : null}
               </span>
               <span className="advanced-switcher-card__desc">
-                審題拆解、結構大綱與歷史論述寫作
+                審題、組織論點及寫作
               </span>
             </span>
           </Link>

@@ -60,6 +60,12 @@ const ESSAY_ONLY_DOCX_PATTERN =
   /雅集書本論述題|論述題|essay|njcln|(?:^|[\s_-])pp2(?:[\s_.-]|$)|paper[_\s-]*2/i;
 const PUBLISHER_REF_PATTERN =
   /wb\s*materials|aristo|雅集|齡記|lingkee|question\s*bank|模擬試題|模擬試卷|mock\s*test|njcdn|\bhnc\b|hist_qb|技能訓練館|1741244675273|dse歷屆試題|歷屆試題|past\s*paper|參考資料/i;
+const PUBLISHER_REF_CONTENT_PATTERN =
+  /wb\s*materials|aristo|雅集|齡記|lingkee|question\s*bank|模擬試題|模擬試卷|mock\s*test|njcdn|\bhnc\b|hist_qb|技能訓練館|dse歷屆試題|歷屆試題|past\s*paper/i;
+
+export function isPublisherReferenceDocument(path: string, documentText = ""): boolean {
+  return PUBLISHER_REF_PATTERN.test(path) || PUBLISHER_REF_CONTENT_PATTERN.test(documentText);
+}
 
 function normalizePath(rawPath: string): string {
   return rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
@@ -327,7 +333,7 @@ export function classifyHistDbqFile(
     return skipped("純論述題檔案（不屬 DBQ 素材）");
   }
 
-  if (PUBLISHER_REF_PATTERN.test(normalizedPath)) {
+  if (isPublisherReferenceDocument(normalizedPath)) {
     if (!options.includePublisherRefs) {
       return skipped("出版社題庫／模擬試卷（未勾選匯入參考庫）");
     }

@@ -33,6 +33,7 @@ import {
   type HistScanOptions,
 } from "@/lib/hist-dbq-scanner";
 import { api } from "@/lib/api-client";
+import { relatedTopicIds } from "@/server/seed/stage-overlap";
 import { DbqSourceChartView } from "@/components/DbqSourceChart";
 import { ShareQrModal } from "@/components/ShareQrModal";
 
@@ -75,7 +76,7 @@ interface ScannedBatchEntry {
   selected: boolean;
 }
 
-const MAX_IMAGE_UPLOAD_BYTES = 4.5 * 1024 * 1024;
+const MAX_IMAGE_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 async function compressImageIfNeeded(file: File): Promise<File> {
   if (file.size <= MAX_IMAGE_UPLOAD_BYTES || file.type === "image/gif") {
@@ -120,8 +121,7 @@ export function TeacherDbqManager() {
   const [stageFilter, setStageFilter] = useState<DbqStage | "all">("all");
   const [shareTarget, setShareTarget] = useState<{ title: string; path: string } | null>(null);
 
-  // AI generation form state（預設展開方便教師直接使用 AI 生成 DBQ）
-  const [showAiGen, setShowAiGen] = useState(true);
+  const [showAiGen, setShowAiGen] = useState(false);
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiStage, setAiStage] = useState<DbqStage>("senior");
   const [aiTopicId, setAiTopicId] = useState("hs-topic-4");
@@ -148,7 +148,7 @@ export function TeacherDbqManager() {
   const [aiNotice, setAiNotice] = useState<string | null>(null);
 
   // 校本非文字史料庫與 loc.gov 公有領域檢索
-  const [showMediaLib, setShowMediaLib] = useState(false);
+  const [showMediaLib, setShowMediaLib] = useState(true);
   const [mediaItems, setMediaItems] = useState<DbqMediaItem[]>([]);
   const [libStage, setLibStage] = useState<DbqStage>("senior");
   const [libTopicId, setLibTopicId] = useState("hs-topic-4");
@@ -168,14 +168,17 @@ export function TeacherDbqManager() {
   const [locCandidates, setLocCandidates] = useState<LocCandidate[]>([]);
   const [locImportingId, setLocImportingId] = useState<string | null>(null);
   const [batchImportingCurated, setBatchImportingCurated] = useState(false);
+  const [curatedBatchPage, setCuratedBatchPage] = useState(0);
   const [curatedCatalog, setCuratedCatalog] = useState<CuratedVisualCatalogItem[]>([]);
 
   // 本機 HIST 資料夾自動搜尋及批次上載
   const folderInputRef = useRef<HTMLInputElement | null>(null);
+  const filesInputRef = useRef<HTMLInputElement | null>(null);
   const batchUploadCancelRef = useRef(false);
   const batchSectionRef = useRef<HTMLDivElement | null>(null);
   const [scanOptions, setScanOptions] = useState<HistScanOptions>(DEFAULT_HIST_SCAN_OPTIONS);
   const [rawFolderFiles, setRawFolderFiles] = useState<File[]>([]);
+  const [useSelectedTopic, setUseSelectedTopic] = useState(false);
   const [deselectedPaths, setDeselectedPaths] = useState<Set<string>>(() => new Set());
   const [batchUploading, setBatchUploading] = useState(false);
   const [batchProgress, setBatchProgress] = useState<{
@@ -187,14 +190,15 @@ export function TeacherDbqManager() {
     refsAdded: number;
     duplicatesSkipped: number;
     errors: string[];
+    warnings: string[];
   } | null>(null);
-  const [mediaVerifyFilter, setMediaVerifyFilter] = useState<"all" | "pending" | "verified">("all");
+  const [mediaVerifyFilter, setMediaVerifyFilter] = useState<"all" | "pending" | "verified">("pending");
   const [mediaStageFilter, setMediaStageFilter] = useState<DbqStage | "all">("all");
+  const [selectedMediaIds, setSelectedMediaIds] = useState<Set<string>>(() => new Set());
   const [batchVerifying, setBatchVerifying] = useState(false);
 
   // AI 讀圖及文件脈絡自動核實
   const [autoAiReviewAfterUpload, setAutoAiReviewAfterUpload] = useState(true);
-  const [aiReviewAutoDeleteRejected, setAiReviewAutoDeleteRejected] = useState(false);
   const [aiReviewing, setAiReviewing] = useState(false);
   const aiReviewCancelRef = useRef(false);
   const [aiReviewProgress, setAiReviewProgress] = useState<{
@@ -219,6 +223,7 @@ export function TeacherDbqManager() {
 
   // Create form state
   const [showCreate, setShowCreate] = useState(false);
+  const [showPromptList, setShowPromptList] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newStage, setNewStage] = useState<DbqStage>("senior");
@@ -526,7 +531,7 @@ export function TeacherDbqManager() {
   }
 
   useEffect(() => {
-    if (!showMediaLib || libStage !== "senior" || !libTopicId) {
+    if (!showMediaLib || !libTopicId) {
       return;
     }
     let cancelled = false;
@@ -535,7 +540,10 @@ export function TeacherDbqManager() {
         `/api/teacher/dbq/web-images?catalog=1&topicId=${encodeURIComponent(libTopicId)}`,
       )
       .then((res) => {
-        if (!cancelled) setCuratedCatalog(res.catalog ?? []);
+        if (!cancelled) {
+          setCuratedCatalog(res.catalog ?? []);
+          setCuratedBatchPage(0);
+        }
       })
       .catch(() => {
         if (!cancelled) setCuratedCatalog([]);
@@ -543,7 +551,7 @@ export function TeacherDbqManager() {
     return () => {
       cancelled = true;
     };
-  }, [showMediaLib, libStage, libTopicId]);
+  }, [showMediaLib, libTopicId]);
 
   async function runPublicDomainSearch(
     query: string,
@@ -647,14 +655,19 @@ export function TeacherDbqManager() {
         skipped: string[];
         failed: { id: string; title: string; reason: string }[];
       }>("/api/teacher/dbq/web-images", {
+        stage: libStage,
         topicId: libTopicId,
         limit: 6,
+        offset: Math.min(
+          curatedBatchPage,
+          Math.max(0, Math.floor((curatedCatalog.length - 1) / 6)),
+        ) * 6,
       });
       if (res.imported.length > 0) {
         setMediaItems((prev) => [...res.imported, ...prev]);
       }
       setAiNotice(
-        `批次匯入完成：新增 ${res.imported.length} 幅公有領域圖像、略過既有 ${res.skipped.length} 幅、未完成 ${res.failed.length} 幅（新增項目預設待核實）。`,
+        `已匯入 ${res.imported.length} 幅、略過 ${res.skipped.length} 幅、失敗 ${res.failed.length} 幅（待核實）。`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "批次匯入本課題公有領域圖像失敗");
@@ -731,14 +744,16 @@ export function TeacherDbqManager() {
       scanOptions,
     );
     return rawFolderFiles.map((file, idx) => {
-      const meta = classified[idx];
+      const meta = useSelectedTopic
+        ? { ...classified[idx], stage: libStage, topicId: libTopicId }
+        : classified[idx];
       return {
         file,
         meta,
         selected: meta.track !== "skip" && !deselectedPaths.has(meta.relativePath),
       };
     });
-  }, [rawFolderFiles, scanOptions, deselectedPaths]);
+  }, [rawFolderFiles, scanOptions, deselectedPaths, useSelectedTopic, libStage, libTopicId]);
 
   const scanCounts = useMemo(() => {
     let mediaImage = 0;
@@ -758,8 +773,9 @@ export function TeacherDbqManager() {
     return { mediaImage, mediaTable, schoolDocx, publisherRef, skipped, selected };
   }, [scannedEntries]);
 
-  function handleFolderSelected(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>, selectedTopic: boolean) {
     const list = Array.from(e.target.files ?? []);
+    setUseSelectedTopic(selectedTopic);
     setRawFolderFiles(list);
     setDeselectedPaths(new Set());
     setBatchProgress(null);
@@ -781,6 +797,7 @@ export function TeacherDbqManager() {
     let refsAdded = 0;
     let duplicatesSkipped = 0;
     const errors: string[] = [];
+    const warnings: string[] = [];
     const newlyAddedMediaIds: string[] = [];
 
     setBatchProgress({
@@ -792,6 +809,7 @@ export function TeacherDbqManager() {
       refsAdded: 0,
       duplicatesSkipped: 0,
       errors: [],
+      warnings: [],
     });
 
     for (const entry of queue) {
@@ -806,6 +824,7 @@ export function TeacherDbqManager() {
         refsAdded,
         duplicatesSkipped,
         errors: [...errors],
+        warnings: [...warnings],
       });
 
       try {
@@ -883,17 +902,16 @@ export function TeacherDbqManager() {
             createdImages?: number;
             createdTables?: number;
             skippedDuplicates?: number;
-            items?: DbqMediaItem[];
+            createdItemIds?: string[];
             error?: string;
           };
           if (!resp.ok) throw new Error(data.error || "擷取校本 DOCX 失敗");
           imagesAdded += data.createdImages ?? 0;
           tablesAdded += data.createdTables ?? 0;
           duplicatesSkipped += data.skippedDuplicates ?? 0;
-          for (const entryItem of data.items ?? []) {
-            if (!entryItem.verifiedForStudents) {
-              newlyAddedMediaIds.push(entryItem.id);
-            }
+          newlyAddedMediaIds.push(...(data.createdItemIds ?? []));
+          if (!data.createdImages && !data.createdTables && !data.skippedDuplicates) {
+            warnings.push(`${meta.fileName}：沒有擷取到符合條件的圖片或表格。`);
           }
         } else if (meta.track === "publisher-ref-docx") {
           const form = new FormData();
@@ -934,9 +952,8 @@ export function TeacherDbqManager() {
       refsAdded,
       duplicatesSkipped,
       errors,
+      warnings,
     });
-    setBatchUploading(false);
-
     try {
       const [mediaData, refData] = await Promise.all([
         api.get<{ items: DbqMediaItem[] }>("/api/teacher/dbq/media"),
@@ -944,14 +961,15 @@ export function TeacherDbqManager() {
       ]);
       setMediaItems(mediaData.items);
       setReferences(refData.references);
-    } catch {
-      // 忽略刷新列表的暫時錯誤
+    } catch (err) {
+      setError(err instanceof Error ? `重新載入史料失敗：${err.message}` : "重新載入史料失敗，請重新整理頁面。");
     }
 
     setAiNotice(
-      `批次掃描上載完成：新增圖片 ${imagesAdded} 張、數據表／圖表 ${tablesAdded} 項、出版社參考題 ${refsAdded} 條（略過重複 ${duplicatesSkipped} 項${errors.length > 0 ? `，失敗 ${errors.length} 個檔案` : ""}）。`,
+      `${batchUploadCancelRef.current ? "已停止上載" : "上載完成"}：新增圖片 ${imagesAdded} 張、數據表 ${tablesAdded} 項、參考題 ${refsAdded} 條，略過重複 ${duplicatesSkipped} 項${errors.length > 0 ? `，失敗 ${errors.length} 個檔案` : ""}。`,
     );
 
+    setBatchUploading(false);
     if (
       autoAiReviewAfterUpload &&
       !batchUploadCancelRef.current &&
@@ -965,7 +983,6 @@ export function TeacherDbqManager() {
     if (targetIds.length === 0) return;
     aiReviewCancelRef.current = false;
     setAiReviewing(true);
-    setError(null);
 
     let done = 0;
     let approved = 0;
@@ -1020,8 +1037,8 @@ export function TeacherDbqManager() {
           };
         }>("/api/teacher/dbq/media/ai-review", {
           ids: chunk,
-          autoApprove: true,
-          autoDeleteRejected: aiReviewAutoDeleteRejected,
+          autoApprove: false,
+          autoDeleteRejected: false,
         });
 
         approved += res.summary.approved;
@@ -1075,29 +1092,33 @@ export function TeacherDbqManager() {
     });
     setAiReviewing(false);
     setAiNotice(
-      `AI 讀圖及脈絡審核完成：自動核實開放 ${approved} 項、建議教師覆核 ${needsReview} 項、建議淘汰／排除 ${rejected} 項${deleted > 0 ? `（已自動移除 ${deleted} 項）` : ""}${failed > 0 ? `（失敗 ${failed} 項）` : ""}。`,
+      `AI 審閱${aiReviewCancelRef.current ? "已停止" : "完成"}：建議通過 ${approved} 項、需要覆核 ${needsReview} 項、建議排除 ${rejected} 項${failed > 0 ? `、失敗 ${failed} 項` : ""}。尚未開放給學生。`,
     );
   }
 
   async function handleDeleteRejectedItems(ids: string[]) {
     if (ids.length === 0) return;
+    if (!window.confirm(`確定移除 ${ids.length} 項 AI 建議排除的史料？`)) return;
     setError(null);
-    let removed = 0;
+    const removed: string[] = [];
+    const failed: string[] = [];
     for (const id of ids) {
       try {
         await api.delete(`/api/teacher/dbq/media/${encodeURIComponent(id)}`);
-        removed += 1;
-      } catch {
-        // 繼續刪除其餘項目
+        removed.push(id);
+      } catch (err) {
+        failed.push(`${id}：${err instanceof Error ? err.message : "移除失敗"}`);
       }
     }
-    const idSet = new Set(ids);
+    const idSet = new Set(removed);
     setMediaItems((prev) => prev.filter((m) => !idSet.has(m.id)));
-    setAiNotice(`已移除 ${removed} 項 AI 建議淘汰史料。`);
+    setAiNotice(`已移除 ${removed.length} 項 AI 建議排除的史料。`);
+    if (failed.length > 0) setError(`部分史料未能移除：${failed.join("；")}`);
   }
 
   async function handleBatchVerifyPending(ids: string[]) {
     if (ids.length === 0) return;
+    if (!window.confirm(`請先核對所選 ${ids.length} 項的原始出處、內容及使用授權。AI 不能證明圖片真偽或版權；確認後才會開放給學生。`)) return;
     setBatchVerifying(true);
     setError(null);
     try {
@@ -1110,16 +1131,20 @@ export function TeacherDbqManager() {
         );
         totalUpdated += res.updatedCount;
       }
-      const idSet = new Set(ids);
-      setMediaItems((prev) =>
-        prev.map((item) =>
-          idSet.has(item.id) ? { ...item, verifiedForStudents: true } : item,
-        ),
-      );
+      setSelectedMediaIds(new Set());
       setAiNotice(`已一鍵核實並開放 ${totalUpdated} 項史料給學生 AI 出題使用。`);
+      if (totalUpdated !== ids.length) {
+        setError(`部分史料未能核實：已更新 ${totalUpdated}／${ids.length} 項，請重新核對清單。`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "批次核實失敗");
     } finally {
+      try {
+        const refreshed = await api.get<{ items: DbqMediaItem[] }>("/api/teacher/dbq/media");
+        setMediaItems(refreshed.items);
+      } catch (err) {
+        setError((previous) => [previous, err instanceof Error ? `重新載入史料失敗：${err.message}` : "重新載入史料失敗"].filter(Boolean).join("；"));
+      }
       setBatchVerifying(false);
     }
   }
@@ -1135,12 +1160,12 @@ export function TeacherDbqManager() {
       <div className="page-head">
         <div>
           <p className="eyebrow">教師端管理</p>
-          <h1 className="page-title">📜 資料回應題（DBQ）管理與課堂派發</h1>
-          <p className="page-sub">
-            管理初中及高中校本 DBQ 題組、使用 AI 出題及產生課堂 QR Code。
-          </p>
+          <h1 className="page-title">DBQ 史料管理</h1>
+          <p className="page-sub">上載資料，審閱圖片，開放學生使用。</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <details>
+          <summary className="cursor-pointer font-semibold">其他 DBQ 功能</summary>
+          <div className="mt-2 flex flex-wrap gap-2">
           <button
             type="button"
             className="btn btn-primary"
@@ -1164,18 +1189,6 @@ export function TeacherDbqManager() {
           <button
             type="button"
             className="btn"
-            onClick={() => {
-              setShowMediaLib(true);
-              setTimeout(() => {
-                batchSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }, 50);
-            }}
-          >
-            📂 本機資料夾批次上載（HIST）
-          </button>
-          <button
-            type="button"
-            className="btn"
             onClick={() => setShowMediaLib((prev) => !prev)}
           >
             {showMediaLib
@@ -1191,54 +1204,85 @@ export function TeacherDbqManager() {
               ? "收起參考樣本庫"
               : `🔒 伺服器參考樣本庫（${references.length}）`}
           </button>
-        </div>
+          <button type="button" className="btn" onClick={() => setShowPromptList((prev) => !prev)}>
+            {showPromptList ? "收起題組" : `管理題組（${prompts.length}）`}
+          </button>
+          </div>
+        </details>
       </div>
+
+      {error && (
+        <div role="alert" className="card border-red-200 bg-red-50 text-sm text-red-800">{error}</div>
+      )}
+      {aiNotice && (
+        <div role="status" className="card border-emerald-200 bg-emerald-50 text-sm text-emerald-900">
+          {aiNotice}
+        </div>
+      )}
 
       {showMediaLib && (
         <section className="card space-y-4 border border-blue-200 bg-blue-50/30">
-          <div>
-            <h2 className="card__title">🖼️ 校本非文字史料庫與官網公有領域檢索</h2>
-            <p className="text-meta">
-              上載漫畫、海報、歷史照片、地圖、CSV／TSV 數據表，或檢索美國國會圖書館（loc.gov）公開館藏匯入伺服器。已核實的史料可於教師與學生 AI 出題時自動配對使用。
-            </p>
-          </div>
-
-          {/* 本機 HIST 資料夾自動搜尋及批次上載面板 */}
           <div
             ref={batchSectionRef}
             className="space-y-3 rounded-xl border border-indigo-200 bg-white p-3.5 text-xs"
           >
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold text-indigo-950">
-                  📂 本機資料夾自動搜尋及批次上載（圖片・數據表・出版社題庫）
-                </h3>
+                <h2 className="text-base font-bold text-indigo-950">上載並審閱史料</h2>
                 <p className="text-slate-600 mt-0.5">
-                  選擇本機資料夾（例如{" "}
-                  <code className="rounded bg-slate-100 px-1 py-0.5">
-                    C:\Users\TC-37\OneDrive - PO CHIU CATHOLIC SECONDARY SCHOOL\HIST
-                  </code>
-                  ），系統會自動分流校本圖片／地圖、校本 DOCX 內嵌圖像與數據表，以及出版社題庫（隔離存入伺服器參考庫），並自動排除學生名單與佳作。
+                  圖片、DOCX、CSV／TSV；可用 AI 初審，開放前須教師核實。請勿上載學生個人資料。
                 </p>
               </div>
+              <input
+                ref={filesInputRef}
+                type="file"
+                multiple
+                accept=".docx,.png,.jpg,.jpeg,.webp,.gif,.csv,.tsv"
+                className="hidden"
+                onChange={(event) => handleFilesSelected(event, true)}
+              />
               <input
                 ref={folderInputRef}
                 type="file"
                 multiple
                 className="hidden"
-                onChange={handleFolderSelected}
+                onChange={(event) => handleFilesSelected(event, false)}
               />
-              <button
-                type="button"
-                className="btn btn-primary btn-sm shrink-0"
-                disabled={batchUploading}
-                onClick={() => folderInputRef.current?.click()}
-              >
-                📂 選擇本機資料夾掃描
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="btn btn-primary btn-sm" disabled={batchUploading || aiReviewing} onClick={() => filesInputRef.current?.click()}>
+                  選擇檔案
+                </button>
+                <button type="button" className="btn btn-sm" disabled={batchUploading || aiReviewing} onClick={() => folderInputRef.current?.click()}>
+                  選擇資料夾
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5 rounded-lg bg-slate-50 px-3 py-2">
+            {useSelectedTopic && scannedEntries.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                <label className="flex items-center gap-1">
+                  階段
+                  <select className="rounded border border-slate-300 px-2 py-1" value={libStage} disabled={batchUploading || aiReviewing} onChange={(event) => {
+                    const stage = event.target.value as DbqStage;
+                    setLibStage(stage);
+                    const first = topics.find((topic) => stage === "senior" ? topic.id.startsWith("hs-topic-") : !topic.id.startsWith("hs-topic-"));
+                    if (first) setLibTopicId(first.id);
+                  }}>
+                    <option value="senior">高中</option><option value="junior">初中</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-1">
+                  課題
+                  <select className="rounded border border-slate-300 px-2 py-1" value={libTopicId} disabled={batchUploading || aiReviewing} onChange={(event) => setLibTopicId(event.target.value)}>
+                    {topics.filter((topic) => libStage === "senior" ? topic.id.startsWith("hs-topic-") : !topic.id.startsWith("hs-topic-")).map((topic) => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+                  </select>
+                </label>
+              </div>
+            )}
+
+            <details className="rounded-lg bg-slate-50 px-3 py-2">
+              <summary className="cursor-pointer font-semibold">匯入選項</summary>
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5">
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1302,9 +1346,10 @@ export function TeacherDbqManager() {
                   disabled={batchUploading || aiReviewing}
                   onChange={(e) => setAutoAiReviewAfterUpload(e.target.checked)}
                 />
-                <span>🤖 上載後自動以 AI 讀圖及文件內容核實分類並開放可用史料</span>
+                <span>上載後以 AI 審閱（不會自動開放）</span>
               </label>
-            </div>
+              </div>
+            </details>
 
             {scannedEntries.length > 0 && (
               <div className="space-y-2.5 border-t border-slate-200 pt-2.5">
@@ -1323,6 +1368,19 @@ export function TeacherDbqManager() {
                   </span>
                   <span className="badge">自動略過：{scanCounts.skipped}</span>
                 </div>
+                {scanCounts.selected === 0 && (
+                  <p className="text-amber-800">沒有可上載的檔案。請檢查格式、檔名及匯入選項。</p>
+                )}
+                {scanCounts.skipped > 0 && (
+                  <details className="text-amber-800">
+                    <summary className="cursor-pointer">查看略過原因（{scanCounts.skipped}）</summary>
+                    <ul className="max-h-40 overflow-y-auto">
+                      {scannedEntries.filter((entry) => entry.meta.track === "skip").map((entry) => (
+                        <li key={entry.meta.relativePath}>{entry.meta.relativePath}：{entry.meta.skipReason}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
 
                 <details className="rounded-lg border border-slate-200 bg-slate-50/70 p-2">
                   <summary className="cursor-pointer font-semibold text-slate-800">
@@ -1331,7 +1389,6 @@ export function TeacherDbqManager() {
                   <div className="mt-2 max-h-56 space-y-1 overflow-y-auto pr-1">
                     {scannedEntries
                       .filter((entry) => entry.meta.track !== "skip")
-                      .slice(0, 120)
                       .map((entry) => (
                         <label
                           key={entry.meta.relativePath}
@@ -1406,6 +1463,11 @@ export function TeacherDbqManager() {
                         </ul>
                       </details>
                     )}
+                    {batchProgress.warnings.length > 0 && (
+                      <ul className="list-disc pl-4 text-amber-800">
+                        {batchProgress.warnings.map((message, index) => <li key={index}>{message}</li>)}
+                      </ul>
+                    )}
                   </div>
                 )}
 
@@ -1448,7 +1510,9 @@ export function TeacherDbqManager() {
             )}
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <details>
+          <summary className="cursor-pointer text-sm font-semibold">其他新增方式：手動輸入或搜尋公有領域圖像</summary>
+          <div className="mt-3 grid gap-4 lg:grid-cols-2">
             {/* 左側：校本上載／貼上數據表 */}
             <form onSubmit={handleSaveMediaItem} className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs">
               <h3 className="text-sm font-bold">＋ 新增校本圖像／數據素材</h3>
@@ -1590,31 +1654,39 @@ export function TeacherDbqManager() {
 
             {/* 右側：公有領域歷史圖像檢索（Wikimedia Commons / 美國國會圖書館） */}
             <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs">
-              <h3 className="text-sm font-bold">🌐 公有領域歷史圖像檢索（Wikimedia Commons / loc.gov）</h3>
-              <p className="text-meta">
-                會將選取的館藏圖像直接下載保存至學校伺服器，並先標記為「待核實」。請先選擇左側對應階段與課題再匯入。
-              </p>
-              {libStage === "senior" && curatedCatalog.some((item) => item.topicId === libTopicId) && (
-                <div className="space-y-1.5 rounded-lg border border-sky-200 bg-sky-50/60 p-2.5">
+              <h3 className="text-sm font-bold">🌐 搜尋歷史圖像</h3>
+              <p className="text-meta">匯入後須核實方可開放學生使用。</p>
+              {curatedCatalog.length > 0 && (
+                <details className="space-y-1.5 rounded-lg border border-sky-200 bg-sky-50/60 p-2.5">
+                  <summary className="cursor-pointer font-semibold text-sky-900">
+                    推薦主題（{curatedCatalog.length} 項）
+                  </summary>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold text-sky-900">
-                      HKDSE 經典公有領域史料快速檢索：
-                    </p>
+                    <label className="flex items-center gap-1">
+                      批次
+                      <select
+                        className="rounded border border-slate-300 px-2 py-1"
+                        value={Math.min(curatedBatchPage, Math.max(0, Math.floor((curatedCatalog.length - 1) / 6)))}
+                        onChange={(event) => setCuratedBatchPage(Number(event.target.value))}
+                        disabled={batchImportingCurated}
+                      >
+                        {Array.from(
+                          { length: Math.ceil(curatedCatalog.length / 6) },
+                          (_, index) => <option key={index} value={index}>{index + 1}</option>,
+                        )}
+                      </select>
+                    </label>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm text-[11px]"
                       disabled={batchImportingCurated || locSearching}
                       onClick={() => void handleBatchImportCuratedForTopic()}
                     >
-                      {batchImportingCurated
-                        ? "匯入中…"
-                        : "⚡ 一鍵批次匯入本課題經典公有領域圖像"}
+                      {batchImportingCurated ? "匯入中…" : "⚡ 匯入此批（最多 6 項）"}
                     </button>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {curatedCatalog
-                      .filter((item) => item.topicId === libTopicId)
-                      .map((item) => (
+                  <div className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                    {curatedCatalog.map((item) => (
                       <button
                         key={item.id}
                         type="button"
@@ -1628,7 +1700,7 @@ export function TeacherDbqManager() {
                       </button>
                     ))}
                   </div>
-                </div>
+                </details>
               )}
               <form onSubmit={handleSearchLocImages} className="flex flex-wrap gap-2">
                 <select
@@ -1694,6 +1766,7 @@ export function TeacherDbqManager() {
               )}
             </div>
           </div>
+          </details>
 
           {mediaItems.length > 0 && (() => {
             const filteredMedia = mediaItems.filter((item) => {
@@ -1708,12 +1781,13 @@ export function TeacherDbqManager() {
             const rejectedIds = filteredMedia
               .filter((item) => aiReviewVerdicts[item.id]?.decision === "reject")
               .map((item) => item.id);
+            const selectedIds = pendingIds.filter((id) => selectedMediaIds.has(id));
 
             return (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-bold text-slate-800">
-                    已收錄校本非文字史料（顯示 {filteredMedia.length} / {mediaItems.length} 項）
+                    審閱史料（{filteredMedia.length} / {mediaItems.length}）
                   </h3>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     {(
@@ -1750,36 +1824,32 @@ export function TeacherDbqManager() {
                     ))}
                     {pendingIds.length > 0 && (
                       <>
-                        <label className="inline-flex items-center gap-1 cursor-pointer text-[11px] text-slate-600 px-1">
-                          <input
-                            type="checkbox"
-                            checked={aiReviewAutoDeleteRejected}
-                            disabled={aiReviewing}
-                            onChange={(e) => setAiReviewAutoDeleteRejected(e.target.checked)}
-                          />
-                          <span>自動刪不適用</span>
-                        </label>
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
                           disabled={aiReviewing || batchVerifying}
-                          onClick={() => void handleRunAiMediaReview(pendingIds)}
+                          onClick={() => {
+                            setError(null);
+                            void handleRunAiMediaReview(pendingIds);
+                          }}
                         >
                           {aiReviewing
-                            ? "🤖 AI 讀圖核實中…"
-                            : `🤖 AI 讀圖自動核實（${pendingIds.length}）`}
+                            ? "AI 審閱中…"
+                            : `AI 審閱待核實（${pendingIds.length}）`}
                         </button>
+                      </>
+                    )}
+                    {selectedIds.length > 0 && (
                         <button
                           type="button"
                           className="btn btn-sm"
                           disabled={batchVerifying || aiReviewing}
-                          onClick={() => void handleBatchVerifyPending(pendingIds)}
+                          onClick={() => void handleBatchVerifyPending(selectedIds)}
                         >
                           {batchVerifying
-                            ? "核實中…"
-                            : `✅ 全部直接核實（${pendingIds.length}）`}
+                            ? "批核中…"
+                            : `批核已選（${selectedIds.length}）`}
                         </button>
-                      </>
                     )}
                     {rejectedIds.length > 0 && !aiReviewing && (
                       <button
@@ -1796,13 +1866,13 @@ export function TeacherDbqManager() {
                   <div className="space-y-1.5 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2 font-semibold text-emerald-950">
                       <span>
-                        🤖 AI 讀圖與文件脈絡審核進度：{aiReviewProgress.done} /{" "}
+                        AI 審閱進度：{aiReviewProgress.done} /{" "}
                         {aiReviewProgress.total}（{aiReviewProgress.currentTitle}）
                       </span>
                       <div className="flex items-center gap-2">
                         <span>
-                          通過 {aiReviewProgress.approved} · 複核 {aiReviewProgress.needsReview} ·
-                          淘汰 {aiReviewProgress.rejected}
+                          建議通過 {aiReviewProgress.approved} · 複核 {aiReviewProgress.needsReview} ·
+                          建議排除 {aiReviewProgress.rejected} · 失敗 {aiReviewProgress.failed}
                         </span>
                         {aiReviewing && (
                           <button
@@ -1812,7 +1882,7 @@ export function TeacherDbqManager() {
                               aiReviewCancelRef.current = true;
                             }}
                           >
-                            ⏹ 停止 AI 核實
+                            停止審閱
                           </button>
                         )}
                       </div>
@@ -1837,13 +1907,32 @@ export function TeacherDbqManager() {
                       key={item.id}
                       className="flex items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
                     >
+                      {!item.verifiedForStudents && (
+                        <input
+                          type="checkbox"
+                          aria-label={`選取 ${item.title}`}
+                          checked={selectedMediaIds.has(item.id)}
+                          disabled={batchVerifying || aiReviewing}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            setSelectedMediaIds((previous) => {
+                              const next = new Set(previous);
+                              if (checked) next.add(item.id);
+                              else next.delete(item.id);
+                              return next;
+                            });
+                          }}
+                        />
+                      )}
                       {item.imageUrl && (
-                        // eslint-disable-next-line @next/next/no-img-element
+                        <a href={item.imageUrl} target="_blank" rel="noreferrer" aria-label={`放大 ${item.title}`}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
                           src={item.imageUrl}
                           alt={item.title}
-                          className="h-16 w-16 shrink-0 rounded border border-slate-200 object-cover"
+                          className="h-20 w-20 shrink-0 rounded border border-slate-200 object-contain"
                         />
+                        </a>
                       )}
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap gap-1">
@@ -1866,7 +1955,8 @@ export function TeacherDbqManager() {
                           </span>
                         </div>
                         <p className="truncate font-semibold">{item.title}</p>
-                        <p className="truncate text-slate-500">{item.provenance}</p>
+                        <p className="text-slate-600">原始出處：{item.provenance}{item.yearLabel ? `｜${item.yearLabel}` : ""}</p>
+                        {item.sourceUrl && <a className="text-blue-700 underline" href={item.sourceUrl} target="_blank" rel="noreferrer">查看來源</a>}
                         {aiVerdict && (
                           <p
                             className={`rounded px-2 py-1 text-[11px] ${
@@ -1878,7 +1968,7 @@ export function TeacherDbqManager() {
                             }`}
                           >
                             {aiVerdict.decision === "approve"
-                              ? "✅ AI 已讀圖核實："
+                              ? "AI 建議通過："
                               : aiVerdict.decision === "reject"
                                 ? "🚫 AI 建議淘汰："
                                 : "🔎 AI 建議複核："}
@@ -1985,38 +2075,25 @@ export function TeacherDbqManager() {
         </section>
       )}
 
-      {error && (
-        <div className="card border-red-200 bg-red-50 text-sm text-red-800">{error}</div>
-      )}
-
-      {aiNotice && (
-        <div className="card border-emerald-200 bg-emerald-50 text-sm text-emerald-900">
-          {aiNotice}
-        </div>
-      )}
-
       {showAiGen && (
         <form onSubmit={handleAiGenerate} className="card card--accent space-y-4">
           <div>
-            <h2 className="card__title">✨ AI 校本 DBQ 命題精靈</h2>
-            <p className="text-meta">
-              自動擬定史料、分題（初中 12 分／高中 DSE 15 分）及評分要點。
-            </p>
+            <h2 className="card__title">✨ AI 生成 DBQ</h2>
           </div>
           <div className="grid gap-3 md:grid-cols-3">
             <label className="space-y-1 text-sm">
-              <span className="font-semibold">適用階段</span>
+              <span className="font-semibold">階段</span>
               <select
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
                 value={aiStage}
                 onChange={(e) => handleAiStageChange(e.target.value as DbqStage)}
               >
-                <option value="senior">高中 DSE 卷一（雙資料 15 分）</option>
+                <option value="senior">高中 DSE 卷一（15 分）</option>
                 <option value="junior">初中資料題（12 分）</option>
               </select>
             </label>
             <label className="space-y-1 text-sm">
-              <span className="font-semibold">對應課題</span>
+              <span className="font-semibold">課題</span>
               <select
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
                 value={aiTopicId}
@@ -2030,7 +2107,7 @@ export function TeacherDbqManager() {
               </select>
             </label>
             <label className="space-y-1 text-sm">
-              <span className="font-semibold">核心考核技能</span>
+              <span className="font-semibold">技能</span>
               <select
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
                 value={aiSkill}
@@ -2046,7 +2123,7 @@ export function TeacherDbqManager() {
           </div>
 
           <label className="block space-y-1 text-sm">
-            <span className="font-semibold">擬卷配分規格</span>
+            <span className="font-semibold">配分規格</span>
             <select
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
               value={aiExamFormat}
@@ -2061,171 +2138,177 @@ export function TeacherDbqManager() {
           </label>
 
           <label className="block space-y-1 text-sm">
-            <span className="font-semibold">自訂出題焦點／時期或歷史人物（選填）</span>
+            <span className="font-semibold">自訂焦點（選填）</span>
             <input
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
               placeholder={
                 aiStage === "senior"
-                  ? "例如：1930 年代慕尼黑協定與集體安全、1970 年代香港新市鎮發展"
-                  : "例如：文藝復興人文主義、九一八事變"
+                  ? "例如：1930 年代慕尼黑協定、1970 年代香港新市鎮"
+                  : "例如：文藝復興、九一八事變"
               }
               value={aiFocus}
               onChange={(e) => setAiFocus(e.target.value)}
             />
           </label>
 
-          <div className="space-y-2 rounded-xl border border-slate-200 bg-white/80 p-3 text-xs">
-            <p className="font-bold text-slate-800">🎯 兼顧非文字微技能（選填）</p>
-            <div className="flex flex-wrap gap-1.5">
-              {DBQ_SUB_SKILLS.map((sub) => {
-                const selected = aiSubSkills.includes(sub);
-                return (
-                  <button
-                    key={sub}
-                    type="button"
-                    className={`chip ${selected ? "chip--selected" : ""}`}
-                    onClick={() =>
-                      setAiSubSkills((prev) =>
-                        prev.includes(sub) ? prev.filter((item) => item !== sub) : [...prev, sub],
-                      )
-                    }
-                  >
-                    {DBQ_SUB_SKILL_LABELS[sub]}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="grid gap-3 pt-1 md:grid-cols-2">
-              <div className="space-y-1.5">
-                <span className="font-semibold text-slate-700">🖼️ 即場上載歷史圖片／漫畫／海報（AI 看圖出題）</span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif"
-                  disabled={aiUploadingImg}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
-                  onChange={(e) => void handleAiInlineImageUpload(e)}
-                />
-                {aiInlineAsset && (
-                  <div className="space-y-1.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2">
-                    <div className="flex items-center gap-2">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={aiInlineAsset.imageUrl} alt="已上載附圖" className="h-14 w-14 rounded object-cover" />
-                      <div className="flex-1 space-y-1">
-                        <select
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1"
-                          value={aiInlineAsset.sourceType}
-                          onChange={(e) =>
-                            setAiInlineAsset((prev) =>
-                              prev ? { ...prev, sourceType: e.target.value as DbqSourceType } : null,
-                            )
-                          }
-                        >
-                          {DBQ_SOURCE_TYPES.filter((t) => t !== "text" && t !== "speech" && t !== "dialogue").map((t) => (
-                            <option key={t} value={t}>
-                              {DBQ_SOURCE_TYPE_LABELS[t]}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          className="w-full rounded border border-slate-300 bg-white px-2 py-1"
-                          placeholder="圖片標題"
-                          value={aiInlineAsset.title}
-                          onChange={(e) =>
-                            setAiInlineAsset((prev) => (prev ? { ...prev, title: e.target.value } : null))
-                          }
-                        />
-                      </div>
-                      <button type="button" className="btn btn-sm" onClick={() => setAiInlineAsset(null)}>
-                        移除
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-700">📊 貼上真實數據（CSV／TSV 自動轉表或圖表）</span>
-                  <select
-                    className="rounded border border-slate-300 bg-white px-2 py-0.5"
-                    value={aiCsvChartType}
-                    onChange={(e) => setAiCsvChartType(e.target.value as "none" | DbqChartType)}
-                  >
-                    {DBQ_CHART_TYPES.map((ct) => (
-                      <option key={ct} value={ct}>
-                        純表＋{DBQ_CHART_TYPE_LABELS[ct]}
-                      </option>
-                    ))}
-                    <option value="none">只顯示數據表</option>
-                  </select>
+          <details className="rounded-xl border border-slate-200 bg-white/80">
+            <summary className="cursor-pointer p-3 text-xs font-bold text-slate-800">
+              附加史料與技能（選填）
+            </summary>
+            <div className="space-y-2 border-t border-slate-200 p-3 text-xs">
+              <p className="font-bold text-slate-800">非文字技能</p>
+              <div className="flex flex-wrap gap-1.5">
+                {DBQ_SUB_SKILLS.map((sub) => {
+                  const selected = aiSubSkills.includes(sub);
+                  return (
+                    <button
+                      key={sub}
+                      type="button"
+                      className={`chip ${selected ? "chip--selected" : ""}`}
+                      onClick={() =>
+                        setAiSubSkills((prev) =>
+                          prev.includes(sub) ? prev.filter((item) => item !== sub) : [...prev, sub],
+                        )
+                      }
+                    >
+                      {DBQ_SUB_SKILL_LABELS[sub]}
+                    </button>
+                  );
+                })}
                 </div>
-                <textarea
-                  rows={3}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
-                  placeholder={"年份,生產總值,工業產值\n1929,100,80\n1932,58,42"}
-                  value={aiCsvText}
-                  onChange={(e) => setAiCsvText(e.target.value)}
-                />
-                {aiCsvText.trim() && (
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <input
-                      className="rounded border border-slate-300 bg-white px-2 py-1"
-                      placeholder="圖表標題"
-                      value={aiCsvTitle}
-                      onChange={(e) => setAiCsvTitle(e.target.value)}
-                    />
-                    <input
-                      className="rounded border border-slate-300 bg-white px-2 py-1"
-                      placeholder="出處（選填）"
-                      value={aiCsvProv}
-                      onChange={(e) => setAiCsvProv(e.target.value)}
-                    />
-                    <input
-                      className="rounded border border-slate-300 bg-white px-2 py-1"
-                      placeholder="單位（如 %／萬人）"
-                      value={aiCsvUnit}
-                      onChange={(e) => setAiCsvUnit(e.target.value)}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
 
-            {mediaItems.length > 0 && (
-              <div className="space-y-1 pt-1">
-                <span className="font-semibold text-slate-700">
-                  或從校本非文字史料庫選取（最多 2 項）：
-                </span>
-                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-                  {mediaItems
-                    .filter((m) => m.topicId === aiTopicId || m.stage === aiStage)
-                    .slice(0, 12)
-                    .map((m) => {
-                      const picked = aiAttachedMediaIds.includes(m.id);
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          className={`chip ${picked ? "chip--selected" : ""}`}
-                          onClick={() =>
-                            setAiAttachedMediaIds((prev) =>
-                              prev.includes(m.id)
-                                ? prev.filter((id) => id !== m.id)
-                                : prev.length < 2
-                                  ? [...prev, m.id]
-                                  : [prev[1], m.id],
-                            )
-                          }
-                        >
-                          [{DBQ_SOURCE_TYPE_LABELS[m.sourceType]}] {m.title}
+              <div className="grid gap-3 pt-1 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <span className="font-semibold text-slate-700">🖼️ 附圖（選填）</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    disabled={aiUploadingImg}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+                    onChange={(e) => void handleAiInlineImageUpload(e)}
+                  />
+                  {aiInlineAsset && (
+                    <div className="space-y-1.5 rounded-lg border border-emerald-200 bg-emerald-50 p-2">
+                      <div className="flex items-center gap-2">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={aiInlineAsset.imageUrl} alt="已上載附圖" className="h-14 w-14 rounded object-cover" />
+                        <div className="flex-1 space-y-1">
+                          <select
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                            value={aiInlineAsset.sourceType}
+                            onChange={(e) =>
+                              setAiInlineAsset((prev) =>
+                                prev ? { ...prev, sourceType: e.target.value as DbqSourceType } : null,
+                              )
+                            }
+                          >
+                            {DBQ_SOURCE_TYPES.filter((t) => t !== "text" && t !== "speech" && t !== "dialogue").map((t) => (
+                              <option key={t} value={t}>
+                                {DBQ_SOURCE_TYPE_LABELS[t]}
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                            placeholder="圖片標題"
+                            value={aiInlineAsset.title}
+                            onChange={(e) =>
+                              setAiInlineAsset((prev) => (prev ? { ...prev, title: e.target.value } : null))
+                            }
+                          />
+                        </div>
+                        <button type="button" className="btn btn-sm" onClick={() => setAiInlineAsset(null)}>
+                          移除
                         </button>
-                      );
-                    })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-700">📊 貼上數據 CSV／TSV（選填）</span>
+                    <select
+                      className="rounded border border-slate-300 bg-white px-2 py-0.5"
+                      value={aiCsvChartType}
+                      onChange={(e) => setAiCsvChartType(e.target.value as "none" | DbqChartType)}
+                    >
+                      {DBQ_CHART_TYPES.map((ct) => (
+                        <option key={ct} value={ct}>
+                          純表＋{DBQ_CHART_TYPE_LABELS[ct]}
+                        </option>
+                      ))}
+                      <option value="none">只顯示數據表</option>
+                    </select>
+                  </div>
+                  <textarea
+                    rows={3}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono"
+                    placeholder={"年份,生產總值,工業產值\n1929,100,80\n1932,58,42"}
+                    value={aiCsvText}
+                    onChange={(e) => setAiCsvText(e.target.value)}
+                  />
+                  {aiCsvText.trim() && (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <input
+                        className="rounded border border-slate-300 bg-white px-2 py-1"
+                        placeholder="圖表標題"
+                        value={aiCsvTitle}
+                        onChange={(e) => setAiCsvTitle(e.target.value)}
+                      />
+                      <input
+                        className="rounded border border-slate-300 bg-white px-2 py-1"
+                        placeholder="出處（選填）"
+                        value={aiCsvProv}
+                        onChange={(e) => setAiCsvProv(e.target.value)}
+                      />
+                      <input
+                        className="rounded border border-slate-300 bg-white px-2 py-1"
+                        placeholder="單位（如 %／萬人）"
+                        value={aiCsvUnit}
+                        onChange={(e) => setAiCsvUnit(e.target.value)}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
-            )}
-          </div>
+
+              {mediaItems.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <span className="font-semibold text-slate-700">或選取史料庫素材（最多 2 項）：</span>
+                  <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                    {mediaItems
+                      .filter(
+                        (m) =>
+                          relatedTopicIds(aiTopicId).includes(m.topicId) || m.stage === aiStage,
+                      )
+                      .slice(0, 12)
+                      .map((m) => {
+                        const picked = aiAttachedMediaIds.includes(m.id);
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={`chip ${picked ? "chip--selected" : ""}`}
+                            onClick={() =>
+                              setAiAttachedMediaIds((prev) =>
+                                prev.includes(m.id)
+                                  ? prev.filter((id) => id !== m.id)
+                                  : prev.length < 2
+                                    ? [...prev, m.id]
+                                    : [prev[1], m.id],
+                              )
+                            }
+                          >
+                            [{DBQ_SOURCE_TYPE_LABELS[m.sourceType]}] {m.title}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </details>
 
           <div className="flex flex-wrap gap-4 text-sm">
             <label className="inline-flex cursor-pointer items-center gap-2">
@@ -2234,7 +2317,7 @@ export function TeacherDbqManager() {
                 checked={aiUseWebSources}
                 onChange={(e) => setAiUseWebSources(e.target.checked)}
               />
-              <span>參考權威官網白名單文字摘錄（若已啟用）</span>
+              <span>參考權威官網文字</span>
             </label>
             <label className="inline-flex cursor-pointer items-center gap-2">
               <input
@@ -2242,7 +2325,7 @@ export function TeacherDbqManager() {
                 checked={aiAutoPublish}
                 onChange={(e) => setAiAutoPublish(e.target.checked)}
               />
-              <span>生成後立即發布給學生（不勾選則先存為「草稿」供核對）</span>
+              <span>生成後直接發布（預設存為草稿）</span>
             </label>
           </div>
 
@@ -2251,7 +2334,7 @@ export function TeacherDbqManager() {
               取消
             </button>
             <button type="submit" className="btn btn-primary" disabled={aiGenerating}>
-              {aiGenerating ? "AI 正在編寫史料與評分要點…" : "✨ 生成 DBQ 題組"}
+              {aiGenerating ? "生成中…" : "✨ 生成 DBQ"}
             </button>
           </div>
         </form>
@@ -2469,6 +2552,7 @@ export function TeacherDbqManager() {
         </form>
       )}
 
+      {showPromptList && (<>
       <div className="flex flex-wrap gap-2">
         {(["all", "senior", "junior"] as const).map((s) => (
           <button
@@ -2570,6 +2654,7 @@ export function TeacherDbqManager() {
           ))}
         </div>
       )}
+      </>)}
 
       <ShareQrModal
         open={shareTarget !== null}

@@ -310,7 +310,7 @@ export function HomeView() {
         <div className="min-w-0">
           <p className="home-hero__eyebrow">{stageLabel} ・ 選擇題及填充題練習</p>
           <h1 className="home-welcome__title">你好，{greetingName}</h1>
-          <p className="text-meta">點選下方任一課題即可原地展開，直接選擇題型開練。</p>
+          <p className="text-meta">選擇課題及題型，開始練習。</p>
         </div>
         {continueTopic ? (
           <button

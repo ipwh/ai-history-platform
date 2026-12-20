@@ -11,12 +11,21 @@ import type {
   DbqSourceChart,
   DbqSourceTable,
 } from "@/lib/dbq-types";
+import { HKDSE_MADDISON_STATS } from "./hkdse-maddison-stats";
+import { HKDSE_SOCIAL_ECONOMIC_STATS } from "./hkdse-social-economic-stats";
+import { HKDSE_EXPANDED_HISTORICAL_STATS } from "./hkdse-historical-stats-expansion";
+import { HKDSE_EXPANSION2_HISTORICAL_STATS } from "./hkdse-historical-stats-expansion2";
+import { HKDSE_EXPANSION3_HISTORICAL_STATS } from "./hkdse-historical-stats-expansion3";
+import { HKDSE_EXPANSION4_HISTORICAL_STATS } from "./hkdse-historical-stats-expansion4";
+import { relatedTopicIds } from "./stage-overlap";
 
 export interface VerifiedHistoricalStatDataset {
   id: string;
   topicId: string;
   title: string;
   provenance: string;
+  sourceUrl?: string;
+  sourceNote?: string;
   yearRange: string;
   preferredChartType: DbqChartType;
   unit: string;
@@ -28,6 +37,31 @@ export interface VerifiedHistoricalStatDataset {
 }
 
 export const HKDSE_VERIFIED_HISTORICAL_STATS: readonly VerifiedHistoricalStatDataset[] = [
+  {
+    id: "stat-war-battle-deaths-project-mars",
+    topicId: "hs-topic-4",
+    title: "兩次世界大戰戰鬥人員戰死數的低估計",
+    provenance: "Jason Lyall《Project Mars》（2020），Our World in Data 整理",
+    sourceUrl: "https://ourworldindata.org/grapher/deaths-in-wars-by-war-1800-2011-bar-chart",
+    sourceNote: "數字是各戰爭整個期間因戰鬥死亡的戰鬥人員低估計，不包括平民死亡，也不是總傷亡人數；其他研究的定義及估計可能不同。",
+    yearRange: "1914–1945",
+    preferredChartType: "bar",
+    unit: "人",
+    keywords: ["一戰", "二戰", "世界大戰", "戰鬥", "戰死人數", "影響"],
+    tableData: {
+      headers: ["戰爭", "戰鬥人員戰死數（低估計，人）"],
+      rows: [["第一次世界大戰", "7107951"], ["第二次世界大戰", "21058660"]],
+    },
+    chartData: {
+      chartType: "bar",
+      title: "兩次世界大戰戰鬥人員戰死數的低估計",
+      unit: "人",
+      categories: ["第一次世界大戰", "第二次世界大戰"],
+      series: [{ name: "戰鬥人員戰死數（低估計）", values: [7107951, 21058660] }],
+    },
+    historicalContextNote: "此估計只涵蓋因戰鬥死亡的戰鬥人員，不包括平民死亡及其他傷亡；不同戰爭的持續時間與參戰規模亦不相同。",
+    suggestedQuestionAngles: ["比較兩場戰爭的戰鬥人員戰死數低估計，並指出數據未涵蓋的戰爭影響"],
+  },
   // ---- hs-topic-1：香港 ----
   {
     id: "stat-hk-population-1945-1996",
@@ -593,6 +627,7 @@ export const HKDSE_VERIFIED_HISTORICAL_STATS: readonly VerifiedHistoricalStatDat
     topicId: "hs-topic-5",
     title: "聯合國成員國數目增長歷程（1945–1995）",
     provenance: "整理自聯合國官方公開成員國年表",
+    sourceUrl: "https://www.un.org/en/about-us/growth-in-un-membership",
     yearRange: "1945–1995",
     preferredChartType: "bar",
     unit: "個",
@@ -602,7 +637,7 @@ export const HKDSE_VERIFIED_HISTORICAL_STATS: readonly VerifiedHistoricalStatDat
       rows: [
         ["1945", "51", "聯合國創始會員國"],
         ["1955", "76", "戰後東西方包裹吸納新成員"],
-        ["1965", "118", "亞非非殖民地化獨立浪潮"],
+        ["1965", "117", "亞非非殖民地化獨立浪潮；印尼暫時退出"],
         ["1975", "144", "更多前殖民地國家加入"],
         ["1985", "159", "發展中國家佔多數"],
         ["1995", "185", "冷戰結束及蘇聯解體後多國獨立"],
@@ -613,7 +648,7 @@ export const HKDSE_VERIFIED_HISTORICAL_STATS: readonly VerifiedHistoricalStatDat
       title: "聯合國成員國數目增長（1945–1995）",
       unit: "個",
       categories: ["1945", "1955", "1965", "1975", "1985", "1995"],
-      series: [{ name: "成員國數目", values: [51, 76, 118, 144, 159, 185] }],
+      series: [{ name: "成員國數目", values: [51, 76, 117, 144, 159, 185] }],
     },
     historicalContextNote:
       "1945 至 1995 年聯合國成員國由 51 增至 185 個，顯示其代表性受亞非非殖民地化及冷戰終結推動而不斷擴大。",
@@ -2747,6 +2782,183 @@ export const HKDSE_VERIFIED_HISTORICAL_STATS: readonly VerifiedHistoricalStatDat
       "配合所知，討論跨國科技合作在促進全球知識共享與加深「數碼鴻溝」上的雙重影響",
     ],
   },
+  {
+    id: "stat-hk-manufacturing-sectors-1971",
+    topicId: "hs-topic-1",
+    title: "香港製造業選定行業的就業人數（1971）",
+    provenance: "香港政府統計處《1971 年製造業機構普查》初步結果",
+    sourceUrl: "https://www.censtatd.gov.hk/en/data/stat_report/product/FA100168/att/B77310FA1973XXXXE0100.pdf",
+    sourceNote: "數字為 1971 年 8 月普查初步結果，只列選定行業，並非全部製造業；行業分類及統計範圍可能與其他年份不同。",
+    yearRange: "1971",
+    preferredChartType: "bar",
+    unit: "人",
+    keywords: ["香港", "工業化", "製造業", "紡織", "塑膠", "就業", "1971"],
+    tableData: {
+      headers: ["製造業行業", "就業人數（人）"],
+      rows: [
+        ["紡織及製衣", "303746"],
+        ["塑膠", "89276"],
+        ["電器及電子", "58782"],
+        ["金屬製品及機械", "56075"],
+        ["化學、橡膠及非金屬礦物製品", "19761"],
+        ["運輸設備", "18490"],
+        ["印刷及出版", "18014"],
+      ],
+    },
+    chartData: {
+      chartType: "bar",
+      title: "香港製造業選定行業的就業人數（1971）",
+      unit: "人",
+      categories: ["紡織及製衣", "塑膠", "電器及電子", "金屬製品及機械", "化學、橡膠及非金屬礦物製品", "運輸設備", "印刷及出版"],
+      series: [{ name: "就業人數", values: [303746, 89276, 58782, 56075, 19761, 18490, 18014] }],
+    },
+    historicalContextNote: "資料顯示 1971 年選定製造業的就業規模；只包括普查列出的部分行業，不等同整體勞動人口，也不能單憑人數判定產值或政策成效。",
+    suggestedQuestionAngles: ["比較選定行業的就業人數，並說明數據反映的香港工業特徵及其局限"],
+  },
+  {
+    id: "stat-hk-population-regions-1981-1991",
+    topicId: "hs-topic-1",
+    title: "香港主要地區居住人口（1981 及 1991）",
+    provenance: "香港政府統計處《1991 年人口普查簡要報告》",
+    sourceUrl: "https://www.censtatd.gov.hk/en/data/stat_report/product/B1120106/att/B11200731991XXXXE0100.pdf",
+    sourceNote: "數字為普查報告所列約數；九龍包括新九龍。表格不包括水上人口，因此各地區合計不等於全港人口。",
+    yearRange: "1981–1991",
+    preferredChartType: "bar",
+    unit: "人",
+    keywords: ["香港", "人口", "新界", "九龍", "港島", "新市鎮", "都市化"],
+    tableData: {
+      headers: ["地區", "1981 年居住人口（約人）", "1991 年居住人口（約人）"],
+      rows: [
+        ["香港島", "1215700", "1251000"],
+        ["九龍及新九龍", "2515400", "2030700"],
+        ["新界", "1329000", "2374800"],
+      ],
+    },
+    chartData: {
+      chartType: "bar",
+      title: "香港主要地區居住人口（1981 及 1991）",
+      unit: "人",
+      categories: ["香港島", "九龍及新九龍", "新界"],
+      series: [
+        { name: "1981 年", values: [1215700, 2515400, 1329000] },
+        { name: "1991 年", values: [1251000, 2030700, 2374800] },
+      ],
+    },
+    historicalContextNote: "兩次普查顯示地區人口分布變化；數字不包括水上人口，且不能單獨證明人口遷移的原因。",
+    suggestedQuestionAngles: ["比較港島、九龍及新界的人口變化，並結合所知探討新市鎮發展"],
+  },
+  {
+    id: "stat-hk-manufacturing-size-1971",
+    topicId: "hs-topic-1",
+    title: "香港製造業選定機構規模的機構及就業比例（1971）",
+    provenance: "香港政府統計處《1971 年製造業機構普查》初步結果",
+    sourceUrl: "https://www.censtatd.gov.hk/en/data/stat_report/product/FA100168/att/B77310FA1973XXXXE0100.pdf",
+    sourceNote: "數字為 1971 年 8 月普查初步結果，只列少於 10 人及 50 人或以上兩組，不包括 10 至 49 人的機構。機構比例與就業比例分母不同，不能相加。",
+    yearRange: "1971",
+    preferredChartType: "bar",
+    unit: "%",
+    keywords: ["香港", "工業化", "製造業", "工廠", "規模", "就業", "1971"],
+    tableData: {
+      headers: ["機構僱用人數", "佔製造業機構比例（%）", "佔製造業就業人數比例（%）"],
+      rows: [["少於 10 人", "62.7", "11.6"], ["50 人或以上", "9.1", "66.5"]],
+    },
+    chartData: {
+      chartType: "bar",
+      title: "香港製造業選定機構規模的機構及就業比例（1971）",
+      unit: "%",
+      categories: ["少於 10 人", "50 人或以上"],
+      series: [
+        { name: "佔製造業機構比例", values: [62.7, 9.1] },
+        { name: "佔製造業就業人數比例", values: [11.6, 66.5] },
+      ],
+    },
+    historicalContextNote: "兩組比例分別以機構數目和就業人數為分母，只列部分規模組別；不能單憑數據判定工資或生產力。",
+    suggestedQuestionAngles: ["比較不同規模機構所佔比例及其就業比例，並指出數據的局限"],
+  },
+  {
+    id: "stat-hk-manufacturing-sex-1971",
+    topicId: "hs-topic-1",
+    title: "香港製造業就業人數的性別分布（1971）",
+    provenance: "香港政府統計處《1971 年製造業機構普查》初步結果",
+    sourceUrl: "https://www.censtatd.gov.hk/en/data/stat_report/product/FA100168/att/B77310FA1973XXXXE0100.pdf",
+    sourceNote: "數字為 1971 年 8 月製造業機構普查初步結果，並非香港全部行業的就業人數；不反映工作性質或工資差異。",
+    yearRange: "1971",
+    preferredChartType: "bar",
+    unit: "人",
+    keywords: ["香港", "工業化", "製造業", "婦女", "女性", "男性", "就業", "1971"],
+    tableData: {
+      headers: ["性別", "製造業就業人數（人）"],
+      rows: [["男性", "332818"], ["女性", "338490"]],
+    },
+    chartData: {
+      chartType: "bar",
+      title: "香港製造業就業人數的性別分布（1971）",
+      unit: "人",
+      categories: ["男性", "女性"],
+      series: [{ name: "就業人數", values: [332818, 338490] }],
+    },
+    historicalContextNote: "普查初步結果顯示製造業男女就業人數相近；這不代表男女在工種、工資或工作條件上相同。",
+    suggestedQuestionAngles: ["描述男女在製造業就業人數的分布，並說明資料未能反映的情況"],
+  },
+  {
+    id: "stat-hk-household-tenure-1981-1986",
+    topicId: "hs-topic-1",
+    title: "香港家庭住戶選定居所佔用形式（1981 及 1986）",
+    provenance: "香港政府統計處《1986 年中期人口統計簡要報告》",
+    sourceUrl: "https://www.censtatd.gov.hk/en/data/stat_report/product/B1129052/att/B11290521986XXXXE0100.pdf",
+    sourceNote: "數字為各年家庭住戶的百分比，只列自置業主、獨租客、合租客及分租客，並非所有佔用形式。1986 年中期人口統計採樣本調查，數字為估計。",
+    yearRange: "1981–1986",
+    preferredChartType: "bar",
+    unit: "%",
+    keywords: ["香港", "房屋", "住房", "家庭", "住戶", "自置", "租住", "1981", "1986"],
+    tableData: {
+      headers: ["居所佔用形式", "1981 年住戶比例（%）", "1986 年住戶比例（%）"],
+      rows: [["自置業主", "27.9", "35.1"], ["獨租客", "44.0", "45.4"], ["合租客", "5.6", "5.9"], ["分租客", "11.7", "5.1"]],
+    },
+    chartData: {
+      chartType: "bar",
+      title: "香港家庭住戶選定居所佔用形式（1981 及 1986）",
+      unit: "%",
+      categories: ["自置業主", "獨租客", "合租客", "分租客"],
+      series: [
+        { name: "1981 年", values: [27.9, 44.0, 5.6, 11.7] },
+        { name: "1986 年", values: [35.1, 45.4, 5.9, 5.1] },
+      ],
+    },
+    historicalContextNote: "數據比較選定佔用形式的住戶比例，並非居屋住戶比例或樓價指數，不能單憑數據判定住房政策成效。",
+    suggestedQuestionAngles: ["比較自置業主及分租客比例的變化，並結合其他資料討論房屋發展"],
+  },
+  {
+    id: "stat-ww2-armoured-production-edb",
+    topicId: "hs-topic-4",
+    title: "二戰期間美德坦克及自行火砲產量（不同統計時段）",
+    provenance: "香港教育局《軍事史》冊子",
+    sourceUrl: "https://www.edb.gov.hk/attachment/tc/curriculum-development/kla/pshe/references-and-resources/history/military_history/EDB_Military%20History%20CHI_%20FULL%20Booklet.pdf",
+    sourceNote: "教育局冊子所列約數包括坦克及自行火砲；德國時段為 1939 年至 1945 年 5 月，美國為 1941 年 12 月至 1945 年 8 月。兩段長度及終點不同，不能視為同時期產量。",
+    yearRange: "1939–1945",
+    preferredChartType: "bar",
+    unit: "輛",
+    keywords: ["第二次世界大戰", "二戰", "戰時生產", "軍事生產", "坦克", "德國", "美國"],
+    tableData: {
+      headers: ["國家及統計時段", "坦克及自行火砲產量（約輛）"],
+      rows: [["德國（1939–1945 年 5 月）", "46000"], ["美國（1941 年 12 月–1945 年 8 月）", "99000"]],
+    },
+    chartData: {
+      chartType: "bar",
+      title: "二戰期間美德坦克及自行火砲產量（不同統計時段）",
+      unit: "輛",
+      categories: ["德國（1939–1945 年 5 月）", "美國（1941 年 12 月–1945 年 8 月）"],
+      series: [{ name: "產量（約輛）", values: [46000, 99000] }],
+    },
+    historicalContextNote: "冊子列出的產量涵蓋不同時段和兩類裝甲戰鬥車輛，不等同同時期月產量，也不能單憑數字判定戰爭結果。",
+    suggestedQuestionAngles: ["比較所列產量，並指出統計時段不同如何限制比較"],
+  },
+  ...HKDSE_MADDISON_STATS,
+  ...HKDSE_SOCIAL_ECONOMIC_STATS,
+  ...HKDSE_EXPANDED_HISTORICAL_STATS,
+  ...HKDSE_EXPANSION2_HISTORICAL_STATS,
+  ...HKDSE_EXPANSION3_HISTORICAL_STATS,
+  ...HKDSE_EXPANSION4_HISTORICAL_STATS,
 ];
 
 /**
@@ -2756,8 +2968,9 @@ export function findVerifiedStatsForTopic(
   topicId: string,
   customFocus?: string,
 ): VerifiedHistoricalStatDataset[] {
+  const topicIds = new Set(relatedTopicIds(topicId));
   const matches = HKDSE_VERIFIED_HISTORICAL_STATS.filter(
-    (item) => item.topicId === topicId,
+    (item) => topicIds.has(item.topicId),
   );
   const focus = customFocus?.trim().toLowerCase() ?? "";
   if (!focus || matches.length <= 1) return matches;
@@ -2770,4 +2983,14 @@ export function findVerifiedStatsForTopic(
       ) + (focus.includes(ds.title.toLowerCase()) ? 2 : 0);
     return score(b) - score(a);
   });
+}
+
+export function selectVerifiedStatsForTopic(
+  topicId: string,
+  customFocus?: string,
+): VerifiedHistoricalStatDataset[] {
+  const matches = findVerifiedStatsForTopic(topicId, customFocus);
+  if (customFocus?.trim() || matches.length < 2) return matches;
+  const offset = Math.floor(Math.random() * matches.length);
+  return [...matches.slice(offset), ...matches.slice(0, offset)];
 }

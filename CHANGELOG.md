@@ -16,6 +16,88 @@
 
 ---
 
+## [未發布] — 2026-12-20（五十一）：歷史素材擴充及教師出題流程精簡
+
+### 新增
+
+- **經驗證歷史統計數據庫第四階段擴充（+36 組，累計 539 組）**：新增 [hkdse-historical-stats-expansion3.ts](src/server/seed/hkdse-historical-stats-expansion3.ts)，以世界銀行《世界發展指標》整理 1960–1996 年人口、城市化、衞生、貿易、航空客運及軍事開支等比較資料，覆蓋五個高中課題；各組附來源、口徑限制及歷史出題角度。
+- **歷史圖像索引第四階段擴充（+170 項，累計 973 項；具體檔案累計 858 項）**：新增 [hkdse-historical-visuals-expansion3.ts](src/server/seed/hkdse-historical-visuals-expansion3.ts)，收錄 28 項政治漫畫、45 項海報、25 項照片、71 項地圖及 1 項圖表，集中於一戰、二戰、國際聯盟及聯合國；新增圖像仍須教師核對適用授權、內容及年份後才開放學生使用。
+- **第五階段歷史統計擴充（+3 組，累計 542 組）**：新增 [hkdse-historical-stats-expansion4.ts](src/server/seed/hkdse-historical-stats-expansion4.ts)，以世界銀行 WDI API 可重現資料補充高中課題 4 的軍事開支及軍事人員統計，附註現價美元、政府開支分母及跨國人員定義限制。
+- **第五階段歷史圖像擴充（+60 項，累計 1,033 項；具體檔案累計 918 項）**：新增 [hkdse-historical-visuals-expansion4.ts](src/server/seed/hkdse-historical-visuals-expansion4.ts)，收錄甲午中日戰爭、日俄戰爭、抗日戰爭及國共內戰地圖；資料按 Commons 檔案頁的公有領域／CC0 標示與可匯入格式篩選，仍須教師核實內容、原始年份及香港適用授權。
+- **出版社參考材料隔離加固**：一般 DOCX 圖像／表格匯入按路徑、檔名及文字特徵拒絕出版社題庫、模擬卷與歷屆試題；參考樣本改存題型、能力與配分摘要，不保留原題摘錄或出版頁面圖片。
+
+### 變更
+
+- **精簡教師 DBQ 流程**：[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 將非文字技能、附圖、CSV／TSV 及史料庫選取收納於可展開的選填區，簡化主要生成表單；保留教師核實、學生私隱及預設草稿等必要提示。
+- [README.md](README.md) 及 [docs/dbq-self-study.md](docs/dbq-self-study.md) 更新素材總數、第五階段來源及類型分布。
+
+### 驗證
+
+- `npx tsc --noEmit` 通過。
+- `npx vitest run tests/dbq-hkdse-enhancements.test.ts tests/dbq-hist-batch-import.test.ts`（53 項）通過。
+- 變更檔案 ESLint 及 `git diff --check` 通過。
+
+---
+
+## [未發布] — 2026-12-20（五十）：初中共用重疊史料、第三階段統計及圖像擴充、PEEL 教學移至階段二、精簡練習流程
+
+### 新增
+
+- **初中與高中重疊課題共用已核實史料**：
+  - 新增 [stage-overlap.ts](src/server/seed/stage-overlap.ts)，定義 `JUNIOR_TO_HKDSE_TOPIC_IDS`（`topic-8`、`topic-12` → `hs-topic-1`；`topic-9`、`topic-10` → `hs-topic-4`；`topic-11` → `hs-topic-5`）及 `relatedTopicIds`、`relatedStageTopicPairs` 等對照函式。
+  - [hkdse-historical-stats.ts](src/server/seed/hkdse-historical-stats.ts) 的 `findVerifiedStatsForTopic` 與 [hkdse-historical-visuals.ts](src/server/seed/hkdse-historical-visuals.ts) 的 `listCuratedVisualsForTopic` 改為按 `relatedTopicIds` 檢索，初中重疊課題可取得對應高中課題的已核實統計及圖像索引。
+  - [dbq-generator.ts](src/server/services/dbq-generator.ts) 的已核實圖像聚合及已核實統計注入改為跨階段、跨重疊課題檢索，初中 AI 生成 DBQ 亦可使用已核實統計；[prompts/route.ts](src/app/api/dbq/prompts/route.ts) 的 `verifiedMediaCountsByTopic` 會為初中重疊課題彙總對應高中課題的圖像數目。
+  - [dbq-web-sources.ts](src/server/services/dbq-web-sources.ts)、[web-images/route.ts](src/app/api/teacher/dbq/web-images/route.ts) 及 [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 的批次匯入支援可選 `stage`（預設 `senior`），教師可為初中重疊課題匯入同一批推薦圖像；推薦目錄及 AI 素材篩選亦按重疊課題顯示。
+- **經驗證歷史統計數據庫第三階段擴充（+113 組，累計 503 組）**：
+  - 新增 [hkdse-historical-stats-expansion2.ts](src/server/seed/hkdse-historical-stats-expansion2.ts)，並於 [hkdse-historical-stats.ts](src/server/seed/hkdse-historical-stats.ts) 合併到 `HKDSE_VERIFIED_HISTORICAL_STATS`；涵蓋 `hs-topic-1`（29 組）、`hs-topic-2`（24 組）、`hs-topic-3`（23 組）、`hs-topic-4`（4 組）、`hs-topic-5`（33 組）。
+  - 來源包括[世界銀行世界發展指標](https://data.worldbank.org/)（1960–1996 年香港、中國、日本及東亞比較的農業、鄉村人口、穀物產量、通脹、貿易、失業、女性勞動參與、教育、醫療、互聯網及購買力平價 GDP；世界環境、能源、衞生、貧窮與性別代表性指標）、[Our World in Data 核彈頭存量估算](https://ourworldindata.org/grapher/nuclear-warhead-stockpiles-lines)、二戰主要國家飛機產量、美國《租借法案》援助分配、二戰主要國家死亡人數估計、馬歇爾計劃援助分配及中國 1957–1961 年糧食產量；每組附來源、統計口徑及局限、歷史脈絡與出題角度。
+- **公有領域歷史圖像索引第三階段擴充（+274 項，累計 803 項；具體檔案累計 688 項）**：
+  - 新增 [hkdse-historical-visuals-expansion2.ts](src/server/seed/hkdse-historical-visuals-expansion2.ts)（`vis-file-exp2-*`），並於 [hkdse-historical-visuals.ts](src/server/seed/hkdse-historical-visuals.ts) 合併到 `HKDSE_HISTORICAL_VISUAL_CATALOG`；涵蓋 `hs-topic-1`（42 項）、`hs-topic-2`（56 項）、`hs-topic-3`（13 項）、`hs-topic-4`（120 項）、`hs-topic-5`（43 項），類型包括政治漫畫 48 項、宣傳海報 65 項、歷史照片 135 項及地圖 26 項。
+  - 全部為 Wikimedia Commons 具體 `File:` 檔名，檔案頁標示公有領域或 CC0；重點包括一戰政治漫畫（如普魯士章魚、塞爾維亞宣傳漫畫、威爾遜十四點）、國際聯盟政治漫畫（Punch 及美國報刊）、二戰宣傳海報與政治漫畫、日治時期香港、抗日戰爭與中共政治運動宣傳畫、冷戰、聯合國、歐洲一體化、去殖民化照片及歷史地圖，供 AI 生成 DBQ 配對更多圖像史料。
+- **階段二 PEEL 思考教學**：[EssayParagraphGuidePanel.tsx](src/components/EssayParagraphGuidePanel.tsx) 新增 `mode="thinking"`（顯示 PEEL 結構步驟及強弱範例），並放入 [EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 階段二「論綱建構」，論點卡改為按 P／E1／E2＋L 填寫；階段三保留段落類型教學及分步組段器。
+
+### 變更
+
+- **精簡練習流程及說明文字**：
+  - [DbqHubView.tsx](src/components/DbqHubView.tsx)、[EssayHubView.tsx](src/components/EssayHubView.tsx)：縮短標題、篩選標籤、AI 面板文字及空狀態，移除步驟編號及技能說明區塊；`EssayHubView` 移除重複的參考教學卡。
+  - [DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx)、[EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx)：移除頁面副標題、縮短摘要、提示文字、按鈕及階段說明。
+  - [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx)：縮短上載說明、AI 生成器標籤、按鈕、橫幅及目錄面板文字，推薦主題列表改為可捲動。
+- [README.md](README.md)、[docs/dbq-self-study.md](docs/dbq-self-study.md) 及 [docs/dse-essay-self-study.md](docs/dse-essay-self-study.md) 更新統計及圖像索引數目（503／803／688），並補充初中重疊課題共用史料、第三階段擴充來源及 PEEL 教學階段調整。
+- [tests/dbq-hkdse-enhancements.test.ts](tests/dbq-hkdse-enhancements.test.ts) 更新總數（503／803／688），新增第三階段統計（113 組）與圖像（274 項）的覆蓋、來源口徑、類型分布、格式及唯一性測試，以及重疊課題跨階段檢索測試。
+
+### 驗證
+
+- `npx tsc --noEmit` 通過。
+- `npx vitest run tests/dbq-hkdse-enhancements.test.ts`：43 項通過。
+- 全套 `npm test`：**3,042 通過、4 略過**（201 個檔案）；`npm run lint`：0 錯誤（1 項既有警告，位於 `scripts/verify-questionbank-sync.ts`）。
+
+---
+
+## [未發布] — 2026-12-20（四十九）：HKDSE 歷史統計及公有領域圖像大幅擴充（+100 組統計、+193 項圖像）
+
+### 新增
+
+- **經驗證歷史統計數據庫第二階段擴充（+100 組，累計 390 組）**：
+  - 新增 [hkdse-historical-stats-expansion.ts](src/server/seed/hkdse-historical-stats-expansion.ts)，並於 [hkdse-historical-stats.ts](src/server/seed/hkdse-historical-stats.ts) 合併到 `HKDSE_VERIFIED_HISTORICAL_STATS`；涵蓋 `hs-topic-1`（20 組）、`hs-topic-2`（22 組）、`hs-topic-3`（24 組）、`hs-topic-4`（14 組）、`hs-topic-5`（20 組）。
+  - 來源包括[世界銀行世界發展指標](https://data.worldbank.org/)、[Maddison Project Database](https://ourworldindata.org/grapher/gdp-maddison-project-database)、美國 FDIC／NASA 等官方統計、聯合國及國際組織公開資料，以及[教育局《軍事史》冊子](https://www.edb.gov.hk/attachment/tc/curriculum-development/kla/pshe/references-and-resources/history/military_history/EDB_Military%20History%20CHI_%20FULL%20Booklet.pdf)。內容涵蓋香港日治時期人口與 1941 年香港保衛戰兵力、1960–1996 年香港／中國／日本及世界的人口、教育、經濟、專利與通訊指標、東亞比較、一戰動員、美國大蕭條銀行停業與道瓊斯指數、二戰坦克及船舶產量、原子彈死亡估計、核試次數、北約與華沙公約成員數目、國際聯盟／聯合國／歐洲議會／OECD 成員變化等。
+  - 每組附 `provenance`、`sourceNote`（口徑與局限）、`historicalContextNote` 及 `suggestedQuestionAngles`；戰時人口、傷亡與核試等歷史估算保留估計範圍及不確定性，避免 AI 生成 DBQ 時當成精確數字。
+- **公有領域歷史圖像索引第二階段擴充（+193 項，累計 414 項具體檔案）**：
+  - 新增 [hkdse-historical-visuals-expansion.ts](src/server/seed/hkdse-historical-visuals-expansion.ts)，並於 [hkdse-historical-visuals.ts](src/server/seed/hkdse-historical-visuals.ts) 合併到 `HKDSE_HISTORICAL_VISUAL_CATALOG`（總數 529 項）。全部為 Wikimedia Commons 具體 `File:` 檔名，檔案頁標示公有領域或 CC0；涵蓋 `hs-topic-1`（32 項）、`hs-topic-2`（33 項）、`hs-topic-3`（26 項）、`hs-topic-4`（76 項）、`hs-topic-5`（26 項），類型包括政治漫畫 21 項、宣傳海報 99 項、歷史照片 66 項、地圖 6 項及圖表 1 項。
+  - 重點包括香港保衛戰及日治時期照片與地圖、一戰政治漫畫、二戰同盟國及軸心國宣傳海報、抗日戰爭與中共政治運動宣傳畫、冷戰與韓戰宣傳、聯合國及馬歇爾計劃海報等；其中 60 項附圖中文字中文譯註，並可由 [hkdse-public-domain-files.ts](src/server/seed/hkdse-public-domain-files.ts) 的 `findCuratedImageTextTranslation` 按精確檔名查找。
+  - 已按 Wikimedia Commons 檔案頁描述、授權及日期核對項目，並修正日期有出入的描述（如 1940–1941 年德國冬季救濟海報、Arthur Szyk 漫畫）；教師匯入後仍須逐項核實香港適用授權、內容及年份，核實前不對學生開放。
+
+### 變更
+
+- [README.md](README.md) 與 [docs/dbq-self-study.md](docs/dbq-self-study.md) 更新統計及圖像索引數目，並補充第二階段擴充內容、來源及使用限制。
+- [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 的「推薦搜尋主題」晶片列表加入最大高度及捲動，避免圖像索引擴充後佔用過多版面。
+- [tests/dbq-hkdse-enhancements.test.ts](tests/dbq-hkdse-enhancements.test.ts) 更新統計及圖像目錄總數（390／529／414），新增 100 組統計與 193 項圖像的覆蓋、來源口徑、譯註查找、類型分布及唯一性測試。
+
+### 驗證
+
+- `npx tsc --noEmit` 及 `npx vitest run tests/dbq-hkdse-enhancements.test.ts` 通過（40 項測試）。
+
+---
+
 ## [未發布] — 2026-12-19（四十八）：HKDSE 公有領域歷史圖庫、80 組經驗證歷史統計、嚴格零亂碼漫畫閘門與評改規則升級
 
 ### 新增

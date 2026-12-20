@@ -18,6 +18,7 @@ export interface DbqSourceDisplayPlan {
   showTable: boolean;
   showContent: boolean;
   showImageCaption: boolean;
+  showImageTextTranslation: boolean;
   imageAltText: string;
   effectiveChartData: DbqSourceChart | null;
   effectiveTableData: DbqSourceTable | null;
@@ -143,8 +144,7 @@ export function inferTableDataFromSource(
 
 /**
  * 統一決定學生作答介面中每一則 DBQ 史料的視覺呈現規則：
- * - 政治漫畫／圖像只要成功載入實圖，只顯示圖片本身，絕不顯示文字描述 (`content`)、不洩漏 `imageAlt`；
- *   漫畫亦不顯示多餘 `圖說：`（所有必要文字須直接繪於圖內）。
+ * - 政治漫畫／圖像載入實圖時不顯示畫面分析 (`content`、`imageAlt`)；可顯示獨立的圖中文字譯註。
  * - 統計圖表／數據表只要可呈現圖表或表格，只顯示圖表／表格，絕不在下方附帶文字描述 (`content`)。
  */
 export function resolveDbqSourceDisplay(
@@ -204,6 +204,7 @@ export function resolveDbqSourceDisplay(
     showTable,
     showContent,
     showImageCaption,
+    showImageTextTranslation: Boolean(isImageSource && showImage && source.imageTextTranslation?.trim()),
     imageAltText: source.title,
     effectiveChartData,
     effectiveTableData,

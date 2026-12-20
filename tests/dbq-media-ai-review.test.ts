@@ -159,6 +159,41 @@ describe("DBQ 校本史料 AI 讀圖與文件脈絡自動核實", () => {
     expect(getDbqMediaItemById(item.id)?.verifiedForStudents).toBe(true);
   });
 
+  it("教師審閱模式不會自動開放，也不以 AI 猜測覆蓋原始出處及年份", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.LLM_PROVIDER = "gemini";
+    const item = await seedImageMediaItem({ provenance: "教師提供的原始出處" });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: JSON.stringify({
+          decision: "approve",
+          confidence: "high",
+          reason: "圖像符合課題，出處及授權仍須查證。",
+          stage: "senior",
+          topicId: "hs-topic-1",
+          sourceType: "map",
+          suggestedTitle: "香港地圖",
+          suggestedProvenance: "AI 猜測的出處",
+          suggestedYearLabel: "1970",
+          visualSummary: "香港地圖",
+          flags: {
+            isExcludedScope: false,
+            isAnswerKeyOrTeacherOnly: false,
+            isDecorativeOrIrrelevant: false,
+            hasStudentPii: false,
+          },
+        }) }] } }],
+      }), { status: 200, headers: { "content-type": "application/json" } }),
+    );
+
+    const outcome = await reviewAndApplyDbqMediaItem(item, { autoApprove: false });
+    const saved = getDbqMediaItemById(item.id);
+    expect(outcome.decision).toBe("approve");
+    expect(saved?.verifiedForStudents).toBe(false);
+    expect(saved?.provenance).toBe(item.provenance);
+    expect(saved?.yearLabel).toBe(item.yearLabel);
+  });
+
   it("確定性安全護欄：即使模型誤判 approve，只要觸發不教範圍／答案頁旗標即強制 reject 並可自動刪除", async () => {
     process.env.GEMINI_API_KEY = "test-gemini-key";
     process.env.LLM_PROVIDER = "gemini";

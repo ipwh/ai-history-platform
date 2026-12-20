@@ -12,7 +12,11 @@ import {
 } from "@/lib/essay-types";
 
 export interface EssayParagraphGuidePanelProps {
-  mode: "workbench" | "reference";
+  /**
+   * `workbench`：階段三寫作時邊學邊填；`thinking`：階段二論綱的 PEEL 分析與思考；
+   * `reference`：純參考教學。
+   */
+  mode: "workbench" | "reference" | "thinking";
   kind?: EssayParagraphKind;
   availableKinds?: readonly EssayParagraphKind[];
   currentParagraphText?: string;
@@ -54,12 +58,12 @@ export function EssayParagraphGuidePanel({
     Partial<Record<EssayParagraphKind, string[]>>
   >({});
 
-  const activeKind: EssayParagraphKind =
-    mode === "reference"
-      ? availableKinds.includes(referenceKind)
-        ? referenceKind
-        : (availableKinds[0] ?? kind)
-      : kind;
+  const isGuideMode = mode === "reference" || mode === "thinking";
+  const activeKind: EssayParagraphKind = isGuideMode
+    ? availableKinds.includes(referenceKind)
+      ? referenceKind
+      : (availableKinds[0] ?? kind)
+    : kind;
 
   const guide = ESSAY_PARAGRAPH_GUIDES[activeKind];
 
@@ -338,9 +342,48 @@ export function EssayParagraphGuidePanel({
         </ul>
       </div>
 
-      {mode === "reference" ? renderWorkedExample() : null}
+      {isGuideMode ? renderWorkedExample() : null}
     </div>
   );
+
+  if (mode === "thinking") {
+    return (
+      <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 text-xs space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-bold text-indigo-950">🧠 PEEL 分析與思考</p>
+            <p className="text-slate-600">
+              先想清楚 P → E → E → L，再把要點填入下方論點卡（主題句、史實、推論與扣題）。
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setGuideOpen((open) => !open)}
+          >
+            {guideOpen ? "收起" : "展開 PEEL 思考"}
+          </button>
+        </div>
+        {guideOpen ? (
+          <>
+            <div className="flex flex-wrap gap-1.5">
+              {availableKinds.map((tabKind) => (
+                <button
+                  key={tabKind}
+                  type="button"
+                  className={`chip ${activeKind === tabKind ? "chip--selected" : ""}`}
+                  onClick={() => setReferenceKind(tabKind)}
+                >
+                  {SHORT_KIND_TAB_LABELS[tabKind] ?? ESSAY_PARAGRAPH_KIND_LABELS[tabKind]}
+                </button>
+              ))}
+            </div>
+            {renderBodyContent()}
+          </>
+        ) : null}
+      </div>
+    );
+  }
 
   if (mode === "reference") {
     return (
@@ -373,9 +416,6 @@ export function EssayParagraphGuidePanel({
         <div>
           <p className="text-sm font-bold text-emerald-950">
             📖 {guide.title}
-          </p>
-          <p className="text-xs text-slate-600">
-            切換上方段落類型會自動顯示對應寫法教學與高分範例，支援邊學邊填再一鍵組裝。
           </p>
         </div>
         <button

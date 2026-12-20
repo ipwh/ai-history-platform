@@ -1275,7 +1275,7 @@ export function TutorView({
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs text-gray-500">
-            不必限於上面的建議。問題可以不太完整；學伴未能確定你的意思時，會列出可能方向供你選擇。
+            可自由提問；問題不清楚時，學伴會請你選擇方向。
           </span>
           <button
             type="submit"
@@ -1289,7 +1289,7 @@ export function TutorView({
 
       {/* 說明放在提問框之外：手機上提問框貼齊底部，這段長文字若在框內會佔去半個畫面 */}
       <p className="text-xs text-gray-500">
-        學伴只會引用已開放教材節錄，不會取得題庫、標準答案或評分參考；若學校已開啟外部參考，亦只會引用事先核准的白名單網站短摘錄，並以「🌐 外部參考」另行標示。
+        學伴使用已開放的教材節錄，不讀取題庫或答案。獲准的網站摘錄會標示「🌐 外部參考」。
       </p>
     </section>
   );

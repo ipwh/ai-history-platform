@@ -991,7 +991,8 @@ export async function evaluateDbqSubmission(input: {
           effectiveType === "map") &&
         Boolean(s.imageUrl?.trim());
       if (isVisualWithImage) {
-        return `【${s.label}：${s.title}】（${s.provenance}｜學生端只見圖像，不顯示文字描述）\n[圖像線索參考] ${s.imageAlt || s.content}`;
+        const translation = s.imageTextTranslation ? `\n[學生可見的圖中文字中譯] ${s.imageTextTranslation}` : "";
+        return `【${s.label}：${s.title}】（${s.provenance}｜學生端不顯示畫面分析）${translation}\n[圖像線索參考] ${s.imageAlt || s.content}`;
       }
       const imgNote = s.imageAlt ? `\n[圖像描述] ${s.imageAlt}` : "";
       return `【${s.label}：${s.title}】（${s.provenance}）\n${s.content}${imgNote}`;

@@ -22,7 +22,6 @@ import {
 } from "@/lib/essay-types";
 import { ALL_CURRICULUM_TOPICS, CURRICULUM_TOPICS } from "@/server/seed/curriculum";
 import { SENIOR_CURRICULUM_TOPICS } from "@/server/seed/senior-curriculum";
-import { EssayParagraphGuidePanel } from "@/components/EssayParagraphGuidePanel";
 import { EmptyState, ErrorNotice, Loading, Notice } from "@/components/ui";
 
 interface EssayPromptWithProgress extends EssayPromptPublic {
@@ -365,11 +364,8 @@ export function EssayHubView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              📚 平台精選歷史論述題庫（{isS3Bridge || currentStage === "junior" ? "初中論述" : "高中 DSE 論述"} · 共 {stagePrompts.length} 題）
+              📚 歷史論述題庫（{isS3Bridge || currentStage === "junior" ? "初中" : "高中 DSE"} · {stagePrompts.length} 題）
             </h2>
-            <p className="text-meta">
-              無須等候 AI，直接在下方點選題目「📝 直接作答」或「🧭 分階段練習」。
-            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="badge badge-success">曾練習：{completedCount} 題</span>
@@ -382,11 +378,10 @@ export function EssayHubView({
           </div>
         </div>
 
-        {/* 步驟 1：單行篩選條件列 */}
         <div className={`grid gap-3 ${showGradeSelect ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
           {showGradeSelect ? (
             <label className="block space-y-1 text-xs">
-              <span className="font-semibold text-slate-700">① 年級／課程階段</span>
+              <span className="font-semibold text-slate-700">年級</span>
               <select
                 className="input"
                 value={effectiveGrade}
@@ -402,9 +397,7 @@ export function EssayHubView({
           ) : null}
 
           <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-slate-700">
-              {showGradeSelect ? "② 課題篩選" : "① 高中 DSE 課題篩選"}
-            </span>
+            <span className="font-semibold text-slate-700">課題</span>
             <select
               className="input"
               value={topicFilter}
@@ -413,7 +406,7 @@ export function EssayHubView({
                 if (aiSecondaryTopicId === e.target.value) setAiSecondaryTopicId("");
               }}
             >
-              <option value="all">全部本級課題（{topicOptions.length} 個）</option>
+              <option value="all">全部課題（{topicOptions.length}）</option>
               {effectiveGrade === "senior" ? (
                 <>
                   <optgroup label="主題甲：二十世紀亞洲的現代化與蛻變">
@@ -442,10 +435,7 @@ export function EssayHubView({
           </label>
 
           <label className="block space-y-1 text-xs">
-            <span className="font-semibold text-slate-700">
-              {showGradeSelect ? "③ " : "② "}
-              {currentStage === "junior" ? "論述題型篩選" : "DSE 卷二題型篩選"}
-            </span>
+            <span className="font-semibold text-slate-700">題型</span>
             <select
               className="input"
               value={typeFilter}
@@ -492,39 +482,21 @@ export function EssayHubView({
             className="btn btn-sm"
             onClick={() => setShowAiPanel((prev) => !prev)}
           >
-            {showAiPanel ? "收起 AI 自訂出題面板" : "✨ 找不到合適題目？按此用 AI 自訂出新題"}
+            {showAiPanel ? "收起 AI 自訂出題" : "✨ AI 自訂出題"}
           </button>
         </div>
       </section>
 
-      <EssayParagraphGuidePanel
-        mode="reference"
-        availableKinds={
-          isS3Bridge || currentStage === "junior"
-            ? (["peel", "junior-short-4-7", "junior-structured-8-10", "empathy-writing"] as const)
-            : (["peel", "rebuttal-comparison", "intro"] as const)
-        }
-      />
-
       {showAiPanel ? (
         <form onSubmit={handleAiGenerateEssay} className="card card--accent space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                ✨ AI 自訂加開論述新題（選填・按上方所選課題與題型生成）
-              </h3>
-              <p className="text-meta">
-                {canGenerateAi
-                  ? "可附加跨課題配搭或聚焦關鍵事件。"
-                  : "請先於上方「課題篩選」選定單一課題，方可使用 AI 即時出題。"}
-              </p>
-            </div>
+            <h3 className="text-sm font-bold text-slate-900">✨ AI 自訂出題</h3>
             <button
               type="submit"
               className="btn btn-primary btn-sm"
               disabled={!canGenerateAi || aiGenerating}
             >
-              {aiGenerating ? "正在生成論述題…" : "✨ 立即 AI 生成新題"}
+              {aiGenerating ? "生成中…" : "✨ 生成新題"}
             </button>
           </div>
 
@@ -537,7 +509,7 @@ export function EssayHubView({
                   value={aiSecondaryTopicId}
                   onChange={(e) => setAiSecondaryTopicId(e.target.value)}
                 >
-                  <option value="">單一課題練習</option>
+                  <option value="">單一課題</option>
                   {secondaryTopicPool
                     .filter((t) => t.id !== topicFilter)
                     .map((topic) => (
@@ -548,7 +520,7 @@ export function EssayHubView({
                 </select>
               </label>
               <label className="flex flex-col gap-1">
-                <span className="font-semibold text-slate-700">進階自訂焦點（選填：事件、人物或時期）</span>
+                <span className="font-semibold text-slate-700">自訂焦點（選填）</span>
                 <textarea
                   rows={2}
                   className="input min-h-[76px] w-full text-sm leading-relaxed"
@@ -564,13 +536,14 @@ export function EssayHubView({
             </div>
           ) : null}
 
+          {!canGenerateAi ? <p className="text-meta">請先選擇課題。</p> : null}
           {aiError ? <ErrorNotice error={aiError} /> : null}
 
           {generatedEssay ? (
             <Notice tone="info">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="font-bold">已為你生成：{generatedEssay.prompt.title}</p>
+                  <p className="font-bold">已生成：{generatedEssay.prompt.title}</p>
                   <p className="text-xs mt-0.5">{generatedEssay.prompt.promptText}</p>
                   {generatedEssay.warnings.length > 0 ? (
                     <p className="text-xs text-amber-800 mt-1">
@@ -595,7 +568,7 @@ export function EssayHubView({
       {filtered.length === 0 ? (
         <EmptyState
           icon="📝"
-          title="找不到符合篩選條件的論述題"
+          title="沒有符合條件的論述題"
           action={
             <button
               type="button"
@@ -606,11 +579,11 @@ export function EssayHubView({
                 setOriginFilter("all");
               }}
             >
-              重設篩選條件
+              重設篩選
             </button>
           }
         >
-          可放寬課題或題型篩選，或選定單一課題後按「✨ 按以上條件 AI 出新題」。
+          可更改篩選或使用 AI 出題。
         </EmptyState>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">

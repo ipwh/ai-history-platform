@@ -467,12 +467,7 @@ export function parsePipeDbqDocx(
       if (seenFingerprints.has(fingerprint)) continue;
       seenFingerprints.add(fingerprint);
 
-      // 只保存結構摘要與命題模式，不將出版社完整文章題目公開予學生
-      const questionLines = joined
-        .split(/\n/)
-        .filter((l) => /\？|\?|分\s*）|\(\d+\)/.test(l))
-        .slice(0, 4)
-        .map((l) => l.slice(0, 140));
+      const sampleSummary = `資料類型：${sourceTypes.join("＋") || "文字"}；能力：${subSkills.join("、") || skillType}；配分模式：${markPattern}分`;
 
       results.push({
         stage,
@@ -483,9 +478,7 @@ export function parsePipeDbqDocx(
         sourceTypes,
         markPattern,
         title: `${fileName} #${results.length + 1}`,
-        sampleSummary:
-          questionLines.join(" / ").slice(0, 400) ||
-          joined.replace(/\s+/g, " ").slice(0, 260),
+        sampleSummary,
         structureNotes: `題型欄位：${sourceTypes.join("＋")}；配分模式：${markPattern}分；能力：${subSkills.join("、")}`,
         promptFingerprint: fingerprint,
         originType,
@@ -506,6 +499,7 @@ export function parsePipeDbqDocx(
       const subSkills = inferDbqSubSkills(block);
       const skillType = inferPrimaryDbqSkill(subSkills, marks.length ? Math.max(...marks) : 6);
       const sourceTypes = inferSourceTypesFromText(block);
+      const markPattern = marks.length > 0 ? marks.join("+") : "8";
       const fingerprint = computePromptFingerprint(block.slice(0, 500));
       if (seenFingerprints.has(fingerprint)) continue;
       seenFingerprints.add(fingerprint);
@@ -517,9 +511,9 @@ export function parsePipeDbqDocx(
         skillType,
         subSkills,
         sourceTypes,
-        markPattern: marks.length > 0 ? marks.join("+") : "8",
+        markPattern,
         title: chosen.length > 1 ? `${fileName} (${results.length + 1})` : fileName,
-        sampleSummary: block.replace(/\s+/g, " ").slice(0, 360),
+        sampleSummary: `資料類型：${sourceTypes.join("＋") || "文字"}；能力：${subSkills.join("、") || skillType}；配分模式：${markPattern}分`,
         structureNotes: `來源文件：${fileName}；資料類型：${sourceTypes.join("＋")}；技能：${subSkills.join("、")}`,
         promptFingerprint: fingerprint,
         originType,

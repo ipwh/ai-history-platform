@@ -6,6 +6,7 @@
  * 用法：
  *   npm run import:pd-visuals
  *   npm run import:pd-visuals -- --topic hs-topic-4
+ *   npm run import:pd-visuals -- --exact
  */
 import { closeDefaultDatabase, getDb } from "../src/server/db/connection";
 import { seedHkdseDbqStructuralReferences } from "../src/server/seed/hkdse-starter-extensions";
@@ -21,6 +22,7 @@ function parseTopicArg(argv: string[]): string | undefined {
 
 async function main() {
   const topicId = parseTopicArg(process.argv.slice(2));
+  const exactFilesOnly = process.argv.includes("--exact");
   getDb();
 
   console.log("=== 1. 寫入原創校本 DBQ 結構參考模式 ===");
@@ -32,6 +34,7 @@ async function main() {
   );
   const imgRes = await batchImportCuratedPublicDomainVisuals({
     topicId,
+    exactFilesOnly,
     createdBy: "script:pd-visual-import",
   });
 
