@@ -17,6 +17,8 @@ import {
   listDbqMediaItems,
   updateDbqMediaItem,
 } from "@/server/repositories/dbq";
+import { createDocument, insertBlocks } from "@/server/repositories/materials";
+import { ensureBootstrap } from "@/server/seed";
 import {
   applyDbqSubCalibratedGuardrail,
   evaluateDbqSubmission,
@@ -252,6 +254,54 @@ describe("DBQ 非文字史料、多模態視覺、圖表轉換與官網檢索", 
     expect(outcome.prompt.sources[0].tableData?.rows).toHaveLength(3);
     expect(outcome.prompt.sources[0].chartData?.chartType).toBe("line");
     expect(outcome.prompt.sources[0].chartData?.unit).toBe("萬人");
+  });
+
+  it("DBQ 指定練習範圍時只檢索所選分節教材", async () => {
+    ensureBootstrap();
+    const document = createDocument({
+      fileName: "範圍檢索測試.docx",
+      kind: "demo",
+      mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      sizeBytes: 1234,
+      status: "ready",
+      topicId: "hs-topic-4",
+    });
+    insertBlocks([
+      {
+        documentId: document.id,
+        topicId: "hs-topic-4",
+        sectionId: "hs-topic-4-world-war-two",
+        order: 1,
+        type: "paragraph",
+        text: "SCOPE_WW2_ONLY 日本在戰爭期間擴大軍事行動，並於珍珠港事件後與美國交戰。",
+        sourceLocation: "測試資料 A",
+      },
+      {
+        documentId: document.id,
+        topicId: "hs-topic-4",
+        sectionId: "hs-topic-4-cold-war",
+        order: 2,
+        type: "paragraph",
+        text: "SCOPE_COLD_WAR_ONLY 冷戰時期的美蘇關係受意識形態與軍事競爭影響。",
+        sourceLocation: "測試資料 B",
+      },
+    ]);
+
+    const outcome = await generateDbqPromptDraft({
+      stage: "senior",
+      topicId: "hs-topic-4",
+      sectionIds: ["hs-topic-4-world-war-two"],
+      skillType: "clue-inference",
+      useWebSources: false,
+      actorEmail: "student:scope-test",
+      status: "draft",
+      enforceDistributableMaterialsOnly: false,
+    });
+    const sourceText = outcome.prompt.sources.map((source) => source.content).join("\n");
+
+    expect(outcome.prompt.sectionIds).toEqual(["hs-topic-4-world-war-two"]);
+    expect(sourceText).toContain("SCOPE_WW2_ONLY");
+    expect(sourceText).not.toContain("SCOPE_COLD_WAR_ONLY");
   });
 
   it("parseLocSearchPayload 過濾受限資源並解析建議類型，importLocImageToDbqAsset 拒絕非 loc.gov 與非 HTTPS 網址", async () => {

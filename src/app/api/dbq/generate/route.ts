@@ -11,7 +11,7 @@ import { SENIOR_SECONDARY_LEVEL } from "@/lib/types";
 import { requireSignInBeforeBody, resolveLearnerId } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody } from "@/server/http";
 import { getPublishedDbqPromptForStudent } from "@/server/repositories/dbq";
-import { ALL_CURRICULUM_TOPICS } from "@/server/seed/curriculum";
+import { ALL_CURRICULUM_TOPICS, flatSectionSeeds } from "@/server/seed/curriculum";
 import { looksLikeGradingInstruction } from "@/server/services/ai-grading";
 import { reserveAiOperation } from "@/server/services/ai-limits";
 import { generateDbqPromptDraft } from "@/server/services/dbq-generator";
@@ -49,6 +49,15 @@ export async function POST(request: Request) {
     }
     if (body.stage === "junior" && isTopicSenior) {
       throw new ApiRouteError("初中 DBQ 必須選擇初中課題（topic-1 至 topic-12）。", 400);
+    }
+
+    if (body.sectionIds?.length) {
+      const availableSectionIds = new Set(
+        flatSectionSeeds(topic.sections).map((section) => section.id),
+      );
+      if (body.sectionIds.some((sectionId) => !availableSectionIds.has(sectionId))) {
+        throw new ApiRouteError("所選練習範圍不屬於此課題，請重新選擇。", 400);
+      }
     }
 
     if (body.customFocus && looksLikeGradingInstruction(body.customFocus)) {

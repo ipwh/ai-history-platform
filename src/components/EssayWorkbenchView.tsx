@@ -1290,7 +1290,8 @@ export function EssayWorkbenchView({
               <label className="flex flex-col gap-1 text-sm">
                 <span className="font-semibold">撰寫單段（PEEL）</span>
                 <textarea
-                  className="input min-h-[220px] leading-relaxed"
+                  className="input leading-relaxed"
+                  style={{ minHeight: "clamp(16rem, 35vh, 24rem)", resize: "vertical" }}
                   placeholder="請以香港繁體中文撰寫單一段落…"
                   value={draft.paragraphText ?? ""}
                   onChange={(e) => updateDraft({ paragraphText: e.target.value })}
@@ -1492,7 +1493,9 @@ export function EssayWorkbenchView({
             ) : null}
 
             <textarea
-              className="input min-h-[340px] leading-relaxed text-sm"
+              className="input leading-relaxed text-sm"
+              style={{ minHeight: "clamp(24rem, 60vh, 38rem)", resize: "vertical" }}
+              aria-label="完整論述作答"
               placeholder="請以香港繁體中文撰寫完整 DSE 論述（建議分段包含：引言立論、正方論點、反方／其他因素＋相對重要性比較、簡明結語）…"
               value={draft.fullEssayText ?? ""}
               onChange={(e) => updateDraft({ fullEssayText: e.target.value })}

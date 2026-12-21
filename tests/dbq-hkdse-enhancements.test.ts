@@ -1369,6 +1369,19 @@ describe("HKDSE 增強：公有領域圖庫、Wikimedia 匯入、統計數據與
     expect(first.skipped).toHaveLength(0);
     expect(first.failed).toHaveLength(0);
 
+    getDb()
+      .prepare("UPDATE dbq_media_library SET created_at = ?, verified_for_students = 1 WHERE id = ?")
+      .run("2000-01-01T00:00:00.000Z", first.imported[0].id);
+    for (let index = 0; index < 501; index += 1) {
+      createDbqMediaItem({
+        stage: "senior",
+        topicId: "hs-topic-1",
+        sourceType: "photo",
+        title: `其他圖片 ${index}`,
+        provenance: "測試館藏",
+      });
+    }
+
     const second = await batchImportCuratedPublicDomainVisuals({
       topicId: "hs-topic-1",
       limit: 2,
@@ -1377,6 +1390,11 @@ describe("HKDSE 增強：公有領域圖庫、Wikimedia 匯入、統計數據與
     });
     expect(second.imported).toHaveLength(0);
     expect(second.skipped).toHaveLength(2);
+    expect(
+      getDb()
+        .prepare("SELECT verified_for_students FROM dbq_media_library WHERE id = ?")
+        .get(first.imported[0].id),
+    ).toEqual({ verified_for_students: 1 });
 
     vi.mocked(globalThis.fetch).mockClear();
     const laterBatch = await batchImportCuratedPublicDomainVisuals({
@@ -1669,6 +1687,22 @@ describe("HKDSE 增強：公有領域圖庫、Wikimedia 匯入、統計數據與
       "同盟制度與一戰爆發",
     );
     expect(picked?.id).toBe("m2");
+    expect(
+      pickVerifiedMediaForSubSkills(
+        media,
+        ["cartoon-reading"],
+        "同盟制度與一戰爆發",
+        "同盟制度",
+      )?.id,
+    ).toBe("m2");
+    expect(
+      pickVerifiedMediaForSubSkills(
+        media,
+        ["cartoon-reading"],
+        "同盟制度與一戰爆發",
+        "冷戰",
+      ),
+    ).toBeNull();
     vi.spyOn(Math, "random").mockReturnValue(0.99);
     expect(pickVerifiedMediaForSubSkills(media, ["cartoon-reading"])?.id).toBe("m2");
   });

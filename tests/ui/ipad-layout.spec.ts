@@ -126,3 +126,27 @@ test.describe("橫向（1080 × 810）", () => {
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(1);
   });
 });
+
+test("論述作答框在手機及桌面有足夠高度，並可垂直調整", async ({ page }) => {
+  await page.context().addCookies([
+    { name: SESSION_COOKIE, value: cookies.teacher, url: UI_TEST_BASE_URL },
+  ]);
+  for (const viewport of [{ width: 320, height: 568 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/essay/essay-hs1-hk-political-change?mode=direct");
+    const full = page.getByRole("textbox", { name: "完整論述作答" });
+    await expect(full).toBeVisible();
+    expect((await full.boundingBox())!.height).toBeGreaterThanOrEqual(384);
+    expect(await full.evaluate((element) => getComputedStyle(element).resize)).toBe("vertical");
+    const fullBox = (await full.boundingBox())!;
+    expect(fullBox.x).toBeGreaterThanOrEqual(0);
+    expect(fullBox.x + fullBox.width).toBeLessThanOrEqual(viewport.width);
+
+    await page.getByRole("button", { name: /分階段引導/ }).click();
+    await page.getByRole("button", { name: /單段精練/ }).click();
+    const paragraph = page.getByRole("textbox", { name: "撰寫單段（PEEL）" });
+    await expect(paragraph).toBeVisible();
+    expect((await paragraph.boundingBox())!.height).toBeGreaterThanOrEqual(256);
+    expect(await paragraph.evaluate((element) => getComputedStyle(element).resize)).toBe("vertical");
+  }
+});

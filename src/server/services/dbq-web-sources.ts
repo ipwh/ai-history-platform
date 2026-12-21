@@ -18,7 +18,7 @@ import { newId } from "../db/connection";
 import {
   createDbqAssetRecord,
   createDbqMediaItem,
-  listDbqMediaItems,
+  listDbqMediaDedupKeys,
 } from "../repositories/dbq";
 import { listCuratedVisualsForTopic } from "../seed/hkdse-historical-visuals";
 import { resolveStorageProvider } from "../storage";
@@ -779,11 +779,7 @@ export async function batchImportCuratedPublicDomainVisuals(input: {
       ? catalog.slice(start, start + input.limit)
       : catalog.slice(start);
 
-  const existingMedia = listDbqMediaItems({
-    stage,
-    ...(input.topicId ? { topicId: input.topicId } : {}),
-    limit: 500,
-  });
+  const existingMedia = listDbqMediaDedupKeys(stage, input.topicId);
   const existingTitles = new Set(
     existingMedia.map((m) => normalizeDedupKey(m.title)),
   );

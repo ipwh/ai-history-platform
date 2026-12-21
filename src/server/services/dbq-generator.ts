@@ -181,22 +181,24 @@ function loadDbqMaterialSnippets(input: {
   const collected: MaterialSnippet[] = [];
   const seenText = new Set<string>();
 
-  try {
-    const query = [input.topicTitle, input.customFocus?.trim() ?? ""].filter(Boolean).join(" ");
-    const grounding = findTutorGrounding(query, [], undefined, {
-      preferredTopicId: input.topicId,
-      studentLevel: input.stage === "senior" ? 4 : 3,
-      maxSources: 6,
-    });
-    for (let i = 0; i < grounding.passages.length; i++) {
-      const passage = grounding.passages[i];
-      const text = (passage.promptText || passage.excerpt || "").trim().slice(0, 240);
-      if (text.length < 20 || seenText.has(text)) continue;
-      seenText.add(text);
-      collected.push({ id: `ground-${i + 1}`, text });
+  if (input.sectionIds.length === 0) {
+    try {
+      const query = [input.topicTitle, input.customFocus?.trim() ?? ""].filter(Boolean).join(" ");
+      const grounding = findTutorGrounding(query, [], undefined, {
+        preferredTopicId: input.topicId,
+        studentLevel: input.stage === "senior" ? 4 : 3,
+        maxSources: 6,
+      });
+      for (let i = 0; i < grounding.passages.length; i++) {
+        const passage = grounding.passages[i];
+        const text = (passage.promptText || passage.excerpt || "").trim().slice(0, 240);
+        if (text.length < 20 || seenText.has(text)) continue;
+        seenText.add(text);
+        collected.push({ id: `ground-${i + 1}`, text });
+      }
+    } catch {
+      // 檢索退回至 material_blocks 抽樣
     }
-  } catch {
-    // 檢索退回至 material_blocks 抽樣
   }
 
   if (collected.length >= 4) {
@@ -557,10 +559,35 @@ function scoreMediaAgainstFocus(item: DbqMediaItem, customFocus?: string): numbe
   return score;
 }
 
+function matchesSelectedScope(title: string, keywords: string[], scopeFocus: string): boolean {
+  const normalizedTitle = title.trim().toLowerCase();
+  const scopeTerms = scopeFocus
+    .split(/[、，,；;]+/)
+    .map((term) => term.trim().toLowerCase())
+    .filter(Boolean);
+  if (scopeTerms.length === 0) return true;
+  return scopeTerms.some((scope) => {
+    if (
+      normalizedTitle.length >= 3 &&
+      (normalizedTitle.includes(scope) || scope.includes(normalizedTitle))
+    ) {
+      return true;
+    }
+    return keywords.some((keyword) => {
+      const normalizedKeyword = keyword.trim().toLowerCase();
+      return (
+        normalizedKeyword.length >= 2 &&
+        (scope.includes(normalizedKeyword) || normalizedKeyword.includes(scope))
+      );
+    });
+  });
+}
+
 export function pickVerifiedMediaForSubSkills(
   items: DbqMediaItem[],
   subSkills?: DbqSubSkill[],
   customFocus?: string,
+  requiredScope?: string,
 ): DbqMediaItem | null {
   if (items.length === 0) return null;
 
@@ -586,24 +613,27 @@ export function pickVerifiedMediaForSubSkills(
     if (tabular.length > 0) pool = tabular;
   }
 
-  if (!customFocus?.trim()) return pool[Math.floor(Math.random() * pool.length)];
+  const focus = customFocus?.trim() || requiredScope?.trim();
+  if (!focus) return pool[Math.floor(Math.random() * pool.length)];
 
   let best = pool[0];
-  let bestScore = scoreMediaAgainstFocus(best, customFocus);
+  let bestScore = scoreMediaAgainstFocus(best, focus);
   for (let i = 1; i < pool.length; i += 1) {
     const candidate = pool[i];
-    const s = scoreMediaAgainstFocus(candidate, customFocus);
+    const s = scoreMediaAgainstFocus(candidate, focus);
     if (s > bestScore) {
       best = candidate;
       bestScore = s;
     }
   }
+  if (requiredScope && scoreMediaAgainstFocus(best, requiredScope) === 0) return null;
   return best;
 }
 
 function collectNonTextDirectives(
   input: GenerateDbqDraftInput,
   topicId: string,
+  requiredScope?: string,
 ): NonTextDirective[] {
   const directives: NonTextDirective[] = [];
   const pushDirective = (entry: Omit<NonTextDirective, "slotIndex" | "slotLabel">) => {
@@ -621,6 +651,7 @@ function collectNonTextDirectives(
       const item = getDbqMediaItemById(mediaId);
       if (!item) continue;
       if (input.enforceDistributableMaterialsOnly && !item.verifiedForStudents) continue;
+      if (requiredScope && scoreMediaAgainstFocus(item, requiredScope) === 0) continue;
       pushDirective({
         sourceType: item.sourceType,
         title: item.title,
@@ -659,7 +690,8 @@ function collectNonTextDirectives(
       const picked = pickVerifiedMediaForSubSkills(
         verifiedItems,
         input.subSkills,
-        input.customFocus,
+        [requiredScope, input.customFocus].filter(Boolean).join(" "),
+        requiredScope,
       );
       if (picked) {
         pushDirective({
@@ -727,7 +759,14 @@ function collectNonTextDirectives(
     input.preferredDataFormat === "stacked-bar" ||
     input.preferredDataFormat === "pie";
   if (!hasDataDirective && wantsSpecificDataFormat && directives.length < 2) {
-    const [bestStat] = selectVerifiedStatsForTopic(topicId, input.customFocus);
+    const scopedStats = selectVerifiedStatsForTopic(
+      topicId,
+      [requiredScope, input.customFocus].filter(Boolean).join(" "),
+    ).filter(
+      (stat) =>
+        !requiredScope || matchesSelectedScope(stat.title, stat.keywords, requiredScope),
+    );
+    const [bestStat] = scopedStats;
     if (bestStat) {
       if (input.preferredDataFormat === "table") {
         pushDirective({
@@ -829,6 +868,7 @@ function buildDbqGeneratorMessages(input: {
   visionImages: ChatImageAttachment[];
   webSources: TutorWebPromptSource[];
   customFocus?: string;
+  scopeFocus?: string;
   allowCartoonGeneration?: boolean;
 }): ChatMessage[] {
   const skillMeta = DBQ_SKILL_META[input.skillType];
@@ -886,7 +926,16 @@ function buildDbqGeneratorMessages(input: {
   );
   const verifiedStatsCandidates =
     !hasExplicitDataDirective && input.topicId
-      ? selectVerifiedStatsForTopic(input.topicId, input.customFocus).slice(0, 2)
+      ? selectVerifiedStatsForTopic(
+          input.topicId,
+          [input.scopeFocus, input.customFocus].filter(Boolean).join(" "),
+        )
+          .filter(
+            (stat) =>
+              !input.scopeFocus ||
+              matchesSelectedScope(stat.title, stat.keywords, input.scopeFocus),
+          )
+          .slice(0, 2)
       : [];
   const verifiedStatsBlock =
     verifiedStatsCandidates.length > 0
@@ -920,6 +969,9 @@ function buildDbqGeneratorMessages(input: {
       ? `4. 擬卷規格（${formatLabel}）：必須提供 2 至 3 則互相呼應或對照的歷史資料（資料 A 與資料 B），並設計階梯分題（預設為 (a) 3 分、(b) 4 分、(c) 8 分＝15 分，要求兼顧資料引證與個人史實及平衡結論）。嚴守本校高中範圍：絕不可涉及「0 引言」、「3.2 東南亞的現代化與蛻變」或「4.3.2 其他主要衝突（以阿、南非種族隔離、南斯拉夫等）」。`
       : `4. 擬卷規格（${formatLabel}）：提供 1 至 2 則簡明易懂的歷史資料（比較題須提供資料 A 與資料 B），必須設計 3 道階梯分題：(a) 2 分（提取資料線索）、(b) 4 分（推論／比較／史料局限解釋）、(c) 6 分（基於本題資料的開放式雙向延伸討論題，須兼顧資料引證、個人所知史實與正反平衡小結），合共 12 分，並可為初中分題附上 \`scaffold: { stepQuestions, binaryChoicePrompt, sentenceStarters }\` 鷹架提示（絕不可洩露答案）。`,
     `5. 題組主訓技能為：${skillMeta.label}（${skillMeta.dseFocus}）${input.subSkills?.length ? `；兼顧微技能：${input.subSkills.join("、")}` : ""}。`,
+    ...(input.scopeFocus
+      ? [`5a. 用家已限定練習範圍為「${input.scopeFocus}」；所有史料、數據、圖像、分題及史實延伸均必須限於所選範圍，不可擴展至課題的其他分節。`]
+      : []),
     "6. `markingPoints` 為伺服器端教師評分參考，須具體列出「資料線索要點（若為圖像／海報須列明具體視覺線索）」與「個人史實／舉例要點」；另可附上 `structuredMarkingPoints`（`basis: \"source\" | \"knowledge\" | \"synthesis\"`）、`levelRubric`（L1/L2/L3）及 `commonPitfalls`（常見失分誤區）。`skillHint` 只提供答題結構指引，不可洩露標準答案。",
     ...(isSenior
       ? [
@@ -935,7 +987,7 @@ function buildDbqGeneratorMessages(input: {
     `課題：${input.topicTitle}`,
     `課題簡介：${input.topicDescription}`,
     input.sectionSummaries.length > 0
-      ? `相關分節重點：\n- ${input.sectionSummaries.join("\n- ")}`
+      ? `${input.scopeFocus ? "練習範圍（只限所選分節）" : "相關分節重點"}：\n- ${input.sectionSummaries.join("\n- ")}`
       : "",
     input.seniorFocus ? `高中課題學習重點：\n${input.seniorFocus}` : "",
     nonTextBlock
@@ -1175,11 +1227,21 @@ export async function generateDbqPromptDraft(
 
   const sectionIds = input.sectionIds ?? [];
   const flatSections = flatSectionSeeds(topic.sections);
+  if (sectionIds.some((sectionId) => !flatSections.some((section) => section.id === sectionId))) {
+    throw new Error("所選練習範圍不屬於此課題，請重新選擇。");
+  }
   const selectedSections =
     sectionIds.length > 0
       ? flatSections.filter((s) => sectionIds.includes(s.id))
       : flatSections.slice(0, 4);
   const sectionSummaries = selectedSections.map((s) => `${s.title}：${s.summary}`);
+  const scopeFocus =
+    sectionIds.length > 0
+      ? selectedSections.map((section) => section.title).join("、")
+      : undefined;
+  const generationFocus = [scopeFocus, input.customFocus?.trim()]
+    .filter(Boolean)
+    .join(" ");
 
   const snippets = loadDbqMaterialSnippets({
     topicId: topic.id,
@@ -1200,7 +1262,7 @@ export async function generateDbqPromptDraft(
   const warnings: string[] = [];
   let usedDemoFallback = false;
 
-  const nonTextDirectives = collectNonTextDirectives(input, topic.id);
+  const nonTextDirectives = collectNonTextDirectives(input, topic.id, scopeFocus);
   const canAttachVision = config.visionLlm.configured;
   const imageAssetsToLoad = nonTextDirectives
     .filter((d): d is NonTextDirective & { assetId: string } => Boolean(d.assetId))
@@ -1223,7 +1285,7 @@ export async function generateDbqPromptDraft(
   if (input.useWebSources !== false) {
     const webResult = await collectDbqWebTextSources({
       topicTitle: topic.title,
-      customFocus: input.customFocus,
+      customFocus: generationFocus,
       topicId: topic.id,
     });
     webSources = webResult.sources;
@@ -1250,7 +1312,7 @@ export async function generateDbqPromptDraft(
       topicDescription: topic.description,
       skillType: input.skillType,
       snippets,
-      customFocus: input.customFocus,
+      customFocus: generationFocus,
     });
     warnings.push("目前為示範／離線模式，已依據校本教材與課綱重點產生結構化練習題組。");
   } else {
@@ -1264,7 +1326,7 @@ export async function generateDbqPromptDraft(
       topicTitle: topic.title,
       topicDescription: topic.description,
       sectionSummaries,
-      seniorFocus: isTopicSenior ? seniorLearningFocusText(topic.id) : "",
+      seniorFocus: isTopicSenior && !scopeFocus ? seniorLearningFocusText(topic.id) : "",
       skillType: input.skillType,
       snippets,
       referencePatterns,
@@ -1272,6 +1334,7 @@ export async function generateDbqPromptDraft(
       visionImages,
       webSources,
       customFocus: input.customFocus,
+      scopeFocus,
       allowCartoonGeneration: canGenerateDbqCartoonImage(config),
     });
 

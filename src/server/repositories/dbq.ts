@@ -1105,6 +1105,23 @@ export function listDbqMediaItems(filter?: {
   return rows.map(mapDbqMediaRow);
 }
 
+export function listDbqMediaDedupKeys(stage: DbqStage, topicId?: string): {
+  title: string;
+  sourceUrl: string | null;
+}[] {
+  const rows = topicId
+    ? getDb()
+        .prepare("SELECT title, source_url FROM dbq_media_library WHERE stage = ? AND topic_id = ?")
+        .all(stage, topicId)
+    : getDb()
+        .prepare("SELECT title, source_url FROM dbq_media_library WHERE stage = ?")
+        .all(stage);
+  return (rows as { title: string; source_url: string | null }[]).map((row) => ({
+    title: row.title,
+    sourceUrl: row.source_url,
+  }));
+}
+
 export function updateDbqMediaItem(
   id: string,
   patch: Partial<{
