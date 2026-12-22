@@ -1,5 +1,5 @@
 /**
- * 校本原創歷史科論述題初始題庫（共 84 題：高中 DSE 卷二 50 題 ＋ 初中論述自學 34 題，涵蓋全數 5 個高中課題、全數 12 個初中課題及 6 種常考題型）。
+ * 校本原創歷史科論述題初始題庫（共 148 題：高中 DSE 卷二 75 題 ＋ 初中論述自學 73 題，涵蓋全數 5 個高中課題、全數 12 個初中課題、6 種常考題型及 6 種 questionFormat 題式；每題均附 questionFormat 及對應 maxMarks）。
  *
  * 原則：
  *   1. 全屬依教育局高中及初中課程重點設計的原創校本論述題，
@@ -13,9 +13,15 @@ import type {
   EssayBlueprint,
   EssayPromptOrigin,
   EssayPromptStage,
+  EssayQuestionFormat,
   EssayStudentHints,
   EssayThemeScope,
   EssayType,
+} from "@/lib/essay-types";
+import {
+  defaultEssayQuestionFormat,
+  essayQuestionFormatDefaultMarks,
+  normalizeEssayQuestionFormat,
 } from "@/lib/essay-types";
 import { HKDSE_ESSAY_EXTENSION_PROMPTS } from "./hkdse-starter-extensions";
 
@@ -28,6 +34,8 @@ export interface StarterEssayPromptSeed {
   topicIds: string[];
   sectionIds: string[];
   essayType: EssayType;
+  questionFormat?: EssayQuestionFormat;
+  maxMarks?: number;
   timeSpan: string;
   studentHints: EssayStudentHints;
   blueprint: EssayBlueprint;
@@ -5091,7 +5099,7 @@ const BASE_STARTER_ESSAY_PROMPTS: readonly StarterEssayPromptSeed[] = [
     },
     origin: "school-starter",
   },
-  // ── 擴充初中論述自學（Beta）題庫 Part 1：topic-1 至 topic-6（+18 題） ──
+  // ── 擴充初中論述自學題庫 Part 1：topic-1 至 topic-6（+18 題） ──
   {
     id: "essay-jr-t1-nile-extent",
     title: "評價尼羅河與自然環境在古埃及文明成就上的作用（topic-1・幅度評估）",
@@ -5849,7 +5857,7 @@ const BASE_STARTER_ESSAY_PROMPTS: readonly StarterEssayPromptSeed[] = [
     },
     origin: "school-starter",
   },
-  // ── 擴充初中論述自學（Beta）題庫 Part 2：topic-7 至 topic-12（+20 題 → 初中合計 72 題） ──
+  // ── 擴充初中論述自學題庫 Part 2：topic-7 至 topic-12（+20 題 → 初中合計 72 題） ──
   {
     id: "essay-jr-t7-american-democracy-extent",
     title: "評價 1787 年美國憲法與早期立國原則實現民主平等的程度（topic-7・幅度評估）",
@@ -6697,7 +6705,477 @@ const BASE_STARTER_ESSAY_PROMPTS: readonly StarterEssayPromptSeed[] = [
   },
 ];
 
+const EXTRA_FORMAT_ESSAY_PROMPTS: readonly StarterEssayPromptSeed[] = [
+  {
+    id: "essay-jr-t12-hk-1945-empathy-letter",
+    title: "1945 年前後香港居民書信：戰後重建的期盼與局限",
+    promptText:
+      "假設你是 1945 年香港重光後返回市區的一名普通居民，試以書信形式向家鄉親人描述你的生活處境、你對港英政府重建工作的期望，以及當時社會面對的實際困難與局限。",
+    stage: "junior",
+    curriculumTheme: "A",
+    topicIds: ["topic-12"],
+    sectionIds: ["topic-12-post-war"],
+    essayType: "event-significance",
+    questionFormat: "empathy-writing",
+    maxMarks: 8,
+    timeSpan: "1945–1953",
+    studentHints: {
+      timeSpanHint: "聚焦 1945 年重光後至 1950 年代初的社會重建，包括人口回升、住屋與食水短缺及政府救濟。",
+      keyConcepts: ["香港重光", "人口膨脹", "住屋與公共衛生", "港英政府重建", "居民生活困境"],
+      thinkingAngles: [
+        "從普通居民角度寫出戰後生活：人口急增、物資短缺、住屋不足與就業困難",
+        "交代當時政府與民間團體的回應（例如救濟、徙置、慈善團體）及其局限",
+      ],
+      comparisonTip: "書信須符合 1945–1950 年代居民的語氣與處境，不可寫出 1950 年代後期才出現的建設或詞彙。",
+    },
+    blueprint: {
+      timeBounds: { startYear: 1945, endYear: 1953 },
+      requiredPeriods: ["1945–1949（重光初期與人口回升）", "1950–1953（韓戰禁運與社會調整）"],
+      requiredDimensions: ["居民生活處境", "政府與社會回應及其局限"],
+      factorCategories: {
+        targetLabel: "戰後生活困境",
+        targetExamples: ["人口激增與住屋不足", "物資短缺與物價高漲", "就業與公共衛生問題"],
+        otherLabel: "政府與民間回應",
+        otherExamples: ["港英政府救濟與重建", "東華三院等慈善團體", "1951 年後工業起步"],
+        boundaryWarnings: ["不可把 1970 年代後的十年建屋計劃等政策寫入 1945–1953 年的書信。"],
+      },
+      requiresOtherFactorsComparison: false,
+      requiresContinuityCounter: false,
+      requiresSingleSuperlative: false,
+      requiresMultiCountryRegionalScope: true,
+      comparisonCriteriaHints: ["居民期望與實際政策落差"],
+      keyFactsChecklist: [
+        "1945 年香港重光，人口由戰時低位迅速回升",
+        "住屋、食水與糧食供應緊張，貧民區與露宿問題嚴重",
+        "港英政府與民間慈善團體提供有限救濟",
+        "1951 年韓戰禁運後經濟轉向輕工業",
+      ],
+      commonPitfalls: ["只寫現代香港政策，忽略 1945–1953 年居民真實處境。"],
+      anchorBlockIds: [],
+    },
+    origin: "school-starter",
+  },
+  {
+    id: "essay-hs2-china-reform-two-part",
+    title: "改革開放前後中國現代化的轉變與延續",
+    promptText:
+      "（1）1978 年改革開放前，中國現代化發展面對哪些主要困難？（2）1978 年後的改革開放如何改變這些困難，又在多大程度上延續了原有的政治與社會結構？試分別作答並結合史實解釋。",
+    stage: "senior",
+    curriculumTheme: "A",
+    topicIds: ["hs-topic-2"],
+    sectionIds: ["hs-topic-2-reform"],
+    essayType: "watershed",
+    questionFormat: "two-part",
+    maxMarks: 25,
+    timeSpan: "1949–2000",
+    studentHints: {
+      timeSpanHint: "先交代 1949–1978 年建國初期至文革的問題，再分析 1978 年後改革開放的轉變與延續。",
+      keyConcepts: ["大躍進與文革", "計劃經濟", "改革開放", "家庭聯產承包責任制", "經濟特區", "一黨領導"],
+      thinkingAngles: [
+        "第一部分：計劃經濟失衡、政治運動干擾、農業與民生困難",
+        "第二部分：改革開放帶來經濟體制轉變，但政治結構與部分社會制度延續",
+      ],
+      comparisonTip: "兩部分均須作答，第二部分須同時交代「轉變」與「延續」，不可只寫成就。",
+    },
+    blueprint: {
+      timeBounds: { startYear: 1949, endYear: 2000 },
+      requiredPeriods: ["1949–1978（建國至文革）", "1978–2000（改革開放）"],
+      requiredDimensions: ["經濟體制轉變", "政治與社會結構的延續"],
+      factorCategories: {
+        targetLabel: "改革開放的轉變",
+        targetExamples: ["家庭聯產承包責任制", "經濟特區與對外開放", "市場機制引入"],
+        otherLabel: "原有結構的延續",
+        otherExamples: ["中國共產黨一黨領導", "城鄉戶籍制度", "國有企業與計劃思維殘餘"],
+        boundaryWarnings: ["不可將改革開放誤寫成政治體制全面民主化。"],
+      },
+      requiresOtherFactorsComparison: true,
+      requiresContinuityCounter: true,
+      requiresSingleSuperlative: false,
+      requiresMultiCountryRegionalScope: false,
+      comparisonCriteriaHints: ["經濟層面劇變 vs. 政治與社會結構延續"],
+      keyFactsChecklist: [
+        "1958–1962 大躍進與飢荒",
+        "1966–1976 文化大革命",
+        "1978 十一屆三中全會與家庭聯產承包責任制",
+        "1980 深圳等經濟特區與 1990 年代市場經濟發展",
+      ],
+      commonPitfalls: ["只回答第（2）部分而忽略第（1）部分。", "第二部分只寫轉變，未交代延續面。"],
+      anchorBlockIds: [],
+    },
+    origin: "school-starter",
+  },
+  {
+    id: "essay-hs5-un-direct-discussion",
+    title: "聯合國如何在冷戰至後冷戰時期透過不同方式推動國際協作",
+    promptText: "解釋聯合國在 1945 至 2000 年間透過哪些方式推動國際協作，並分析這些方式在不同時期的成效與局限。",
+    stage: "senior",
+    curriculumTheme: "B",
+    topicIds: ["hs-topic-5"],
+    sectionIds: ["hs-topic-5-economic"],
+    essayType: "extent-evaluation",
+    questionFormat: "direct-discussion",
+    maxMarks: 25,
+    timeSpan: "1945–2000",
+    studentHints: {
+      timeSpanHint: "按冷戰時期與後冷戰時期分段，說明不同方式的協作及其成效差異。",
+      keyConcepts: ["維和行動", "專門機構（WHO／UNESCO／UNICEF）", "人權與難民合作", "安理會大國一致", "冷戰否決權"],
+      thinkingAngles: [
+        "安全與政治方式：維和部隊、調停、安理會決議",
+        "經濟、社會與人道方式：專門機構、發展援助、醫療與教育合作",
+        "局限：冷戰否決權、資源不足、會員國主權阻力",
+      ],
+      comparisonTip: "本題旨在闡述「方式」而非判決單一因素最重要，但須按時期比較成效及交代局限。",
+    },
+    blueprint: {
+      timeBounds: { startYear: 1945, endYear: 2000 },
+      requiredPeriods: ["1945–1991（冷戰時期）", "1991–2000（後冷戰時期）"],
+      requiredDimensions: ["安全與政治協作方式", "經濟社會與人道協作方式", "成效與局限"],
+      factorCategories: {
+        targetLabel: "聯合國推動協作的方式",
+        targetExamples: ["維和行動", "專門機構與發展援助", "人權公約與難民支援"],
+        otherLabel: "成效限制因素",
+        otherExamples: ["安理會否決權", "會員國主權與資源限制", "大國利益衝突"],
+        boundaryWarnings: ["本題不宜寫成「聯合國是否最重要」的單一因素比較題。"],
+      },
+      requiresOtherFactorsComparison: false,
+      requiresContinuityCounter: false,
+      requiresSingleSuperlative: false,
+      requiresMultiCountryRegionalScope: true,
+      comparisonCriteriaHints: ["成效廣度與持續性", "局限來源"],
+      keyFactsChecklist: [
+        "1948 年起維和行動與 1950 韓戰安理會決議",
+        "WHO、UNESCO、UNICEF 等專門機構工作",
+        "冷戰期間否決權令安理會癱瘓",
+        "1990 年代後維和與人道協作擴大但仍有局限",
+      ],
+      commonPitfalls: ["只列舉聯合國機構名稱而沒有說明「方式」及成效。", "忽略冷戰與後冷戰的時期差異。"],
+      anchorBlockIds: [],
+    },
+    origin: "school-starter",
+  },
+  {
+    id: "essay-hs1-hk-two-part-governance",
+    title: "香港社會穩定與政府管治的轉變及延續",
+    promptText:
+      "（1）1900 至 1941 年間，香港社會穩定主要依靠哪些力量維持？（2）1945 至 1997 年間，港英政府的管治方式在多大程度上出現轉變與延續？試分別作答並結合史實解釋。",
+    stage: "senior",
+    curriculumTheme: "A",
+    topicIds: ["hs-topic-1"],
+    sectionIds: ["hs-topic-1-pre-war", "hs-topic-1-post-war"],
+    essayType: "factor-weighing",
+    questionFormat: "two-part",
+    maxMarks: 25,
+    timeSpan: "1900–1997",
+    studentHints: {
+      timeSpanHint: "第（1）部分聚焦 1900–1941 年戰前香港；第（2）部分涵蓋 1945–1997 年戰後至回歸前。",
+      keyConcepts: ["華人領袖與慈善團體", "港英政府管治", "戰後社會改革", "本土政治訴求", "廉政公署"],
+      thinkingAngles: [
+        "第（1）部分：華人精英、東華醫院等團體的調解角色，以及港英政府有限度介入",
+        "第（2）部分：戰後公屋、教育、廉政與諮詢式管治的轉變，以及行政主導結構的延續",
+      ],
+      comparisonTip: "兩部分均須作答；第（2）部分須同時處理「轉變」與「延續」，不可只列戰後改革。",
+    },
+    blueprint: {
+      timeBounds: { startYear: 1900, endYear: 1997 },
+      requiredPeriods: ["1900–1941（戰前時期）", "1945–1997（戰後至回歸前）"],
+      requiredDimensions: ["華人社會力量", "港英政府管治方式", "轉變與延續"],
+      factorCategories: {
+        targetLabel: "社會穩定力量",
+        targetExamples: ["華人領袖與慈善團體調解", "港英政府行政管治", "戰後社會改革與諮詢制度"],
+        otherLabel: "管治延續與局限",
+        otherExamples: ["行政主導結構延續", "華人參政限制", "戰後社會訴求上升"],
+        boundaryWarnings: ["不可把戰後才成立的廉政公署寫成戰前制度。"],
+      },
+      requiresOtherFactorsComparison: true,
+      requiresContinuityCounter: true,
+      requiresSingleSuperlative: false,
+      requiresMultiCountryRegionalScope: false,
+      comparisonCriteriaHints: ["華人社會力量與政府管治的互動", "管治方式轉變 vs. 制度延續"],
+      keyFactsChecklist: [
+        "1900–1941 華人領袖、東華醫院等團體的社會角色",
+        "1953 石硤尾大火與公屋發展",
+        "1974 廉政公署成立與社會改革",
+        "1980 年代代議政制與本土政治訴求",
+      ],
+      commonPitfalls: ["只答第（2）部分而忽略戰前香港。", "第（2）部分只寫轉變，未交代延續面。"],
+      anchorBlockIds: [],
+    },
+    origin: "school-starter",
+  },
+  {
+    id: "essay-hs3-japan-two-part-recovery",
+    title: "日本戰後經濟復甦與社會轉變的兩面",
+    promptText:
+      "（1）1945 至 1973 年間，日本經濟迅速復甦並高速增長的主要原因和條件是甚麼？（2）1973 年後日本經濟增長放緩，但其社會與國際角色出現了哪些轉變與延續？試分別作答並結合史實解釋。",
+    stage: "senior",
+    curriculumTheme: "A",
+    topicIds: ["hs-topic-3"],
+    sectionIds: ["hs-topic-3-recovery", "hs-topic-3-asia"],
+    essayType: "watershed",
+    questionFormat: "two-part",
+    maxMarks: 25,
+    timeSpan: "1945–1991",
+    studentHints: {
+      timeSpanHint: "第（1）部分聚焦 1945–1973 年高速增長；第（2）部分由 1973 年石油危機延伸至 1990 年代。",
+      keyConcepts: ["美國援助與韓戰特需", "政府產業政策", "終身僱用", "石油危機", "對外投資與國際角色"],
+      thinkingAngles: [
+        "第（1）部分：冷戰格局下美國支持、韓戰特需、政府規劃、教育與企業管理",
+        "第（2）部分：1973 年後由高速增長轉向穩定增長，社會與國際角色出現調整但部分制度延續",
+      ],
+      comparisonTip: "兩部分均須作答；第（2）部分須交代 1973 年的轉折及延續面。",
+    },
+    blueprint: {
+      timeBounds: { startYear: 1945, endYear: 1991 },
+      requiredPeriods: ["1945–1973（高速增長）", "1973–1991（調整與國際角色提升）"],
+      requiredDimensions: ["經濟復甦因素", "社會與國際角色轉變", "延續面"],
+      factorCategories: {
+        targetLabel: "戰後經濟增長因素",
+        targetExamples: ["美國援助與韓戰特需", "政府產業政策與基建", "終身僱用與企業管理"],
+        otherLabel: "1973 年後調整與延續",
+        otherExamples: ["石油危機後增長放緩", "對外投資與技術升級", "社會福利與國際合作角色增加"],
+        boundaryWarnings: ["不可把 1973 年石油危機前的增長數據延伸至 1990 年代。"],
+      },
+      requiresOtherFactorsComparison: true,
+      requiresContinuityCounter: true,
+      requiresSingleSuperlative: false,
+      requiresMultiCountryRegionalScope: false,
+      comparisonCriteriaHints: ["高速增長條件 vs. 1973 年後調整", "制度延續與國際角色轉變"],
+      keyFactsChecklist: [
+        "韓戰特需與美國援助",
+        "1960 年國民收入倍增計劃",
+        "1973 年石油危機",
+        "1980 年代對外投資及日本國際角色提升",
+      ],
+      commonPitfalls: ["只答經濟增長原因，忽略第（2）部分的轉變與延續。"],
+      anchorBlockIds: [],
+    },
+    origin: "school-starter",
+  },
+  {
+    id: "essay-hs1-hk-direct-discussion-housing",
+    title: "香港政府應對人口與房屋問題的方式及成效",
+    promptText:
+      "解釋 1945 至 1997 年間香港政府透過哪些方式應對人口增長與房屋問題，並分析這些方式的成效與局限。",
+    stage: "senior",
+    curriculumTheme: "A",
+    topicIds: ["hs-topic-1"],
+    sectionIds: ["hs-topic-1-urban"],
+    essayType: "extent-evaluation",
+    questionFormat: "direct-discussion",
+    maxMarks: 25,
+    timeSpan: "1945–1997",
+    studentHints: {
+      timeSpanHint: "按戰後初期、1970 年代及 1980–1997 年分段，說明不同時期的方式及其成效。",
+      keyConcepts: ["徙置區", "廉租屋", "十年建屋計劃", "新市鎮", "居屋計劃"],
+      thinkingAngles: [
+        "方式：安置災民、興建公屋、發展新市鎮、公屋與居屋並軌",
+        "成效與局限：改善居住環境及社會穩定，但輪候時間、早期屋邨配套及公私營失衡仍存",
+      ],
+      comparisonTip: "本題重點在闡述「方式」及「成效與局限」，不須判斷單一因素最重要。",
+    },
+    blueprint: {
+      timeBounds: { startYear: 1945, endYear: 1997 },
+      requiredPeriods: ["1945–1971（安置與公屋起步）", "1972–1997（十年建屋與新市鎮）"],
+      requiredDimensions: ["政府應對方式", "成效", "局限"],
+      factorCategories: {
+        targetLabel: "政府應對方式",
+        targetExamples: ["1950 年代徙置大廈", "1972 年十年建屋計劃", "新市鎮與居屋計劃"],
+        otherLabel: "成效與局限",
+        otherExamples: ["改善基層居住環境", "輪候與配套不足", "公私營房屋失衡"],
+        boundaryWarnings: ["本題不宜寫成單一因素最重要比較。"],
+      },
+      requiresOtherFactorsComparison: false,
+      requiresContinuityCounter: false,
+      requiresSingleSuperlative: false,
+      requiresMultiCountryRegionalScope: false,
+      comparisonCriteriaHints: ["方式覆蓋廣度", "短期安置與長期質素"],
+      keyFactsChecklist: [
+        "1953 石硤尾大火與徙置大廈",
+        "1972 十年建屋計劃",
+        "1970 年代新市鎮發展",
+        "1978 居者有其屋計劃",
+      ],
+      commonPitfalls: ["只列政策名稱而沒有說明方式及成效。", "忽略不同時期的局限。"],
+      anchorBlockIds: [],
+    },
+    origin: "school-starter",
+  },
+  {
+    id: "essay-hs3-japan-direct-discussion-asia",
+    title: "日本處理亞洲鄰國關係的方式與成效",
+    promptText:
+      "解釋 1945 至 2000 年間日本透過哪些方式處理與亞洲鄰國的關係，並分析這些方式的成效與局限。",
+    stage: "senior",
+    curriculumTheme: "A",
+    topicIds: ["hs-topic-3"],
+    sectionIds: ["hs-topic-3-asia"],
+    essayType: "extent-evaluation",
+    questionFormat: "direct-discussion",
+    maxMarks: 25,
+    timeSpan: "1945–2000",
+    studentHints: {
+      timeSpanHint: "可按東南亞經濟關係、中日關係及歷史認識問題分段。",
+      keyConcepts: ["政府開發援助", "對外投資", "戰爭賠償與經濟合作", "歷史教科書爭議", "亞洲金融危機"],
+      thinkingAngles: [
+        "方式：政府援助、投資、貿易、外交正常化及文化交流",
+        "成效與局限：促進區域經濟合作，但歷史認識問題及貿易摩擦限制互信",
+      ],
+      comparisonTip: "本題需按「方式」分類，並兼論成效與局限。",
+    },
+    blueprint: {
+      timeBounds: { startYear: 1945, endYear: 2000 },
+      requiredPeriods: ["1945–1972（重建與外交正常化）", "1972–2000（經濟合作與歷史爭議）"],
+      requiredDimensions: ["經濟合作方式", "外交與歷史認識", "成效與局限"],
+      factorCategories: {
+        targetLabel: "處理鄰國關係的方式",
+        targetExamples: ["政府開發援助", "對外直接投資", "外交正常化與文化交流"],
+        otherLabel: "成效與局限",
+        otherExamples: ["促進區域經濟增長", "歷史認識爭議", "貿易摩擦與互信不足"],
+        boundaryWarnings: ["不宜寫成單一因素權衡題。"],
+      },
+      requiresOtherFactorsComparison: false,
+      requiresContinuityCounter: false,
+      requiresSingleSuperlative: false,
+      requiresMultiCountryRegionalScope: true,
+      comparisonCriteriaHints: ["經濟成效與政治互信落差"],
+      keyFactsChecklist: [
+        "1950–60 年代日本對東南亞賠償與經濟合作",
+        "1972 年中日邦交正常化",
+        "1980 年代日本對亞洲投資增加",
+        "1990 年代歷史認識與教科書爭議",
+      ],
+      commonPitfalls: ["只談中日關係而忽略東南亞。", "只列方式而沒有分析成效與局限。"],
+      anchorBlockIds: [],
+    },
+    origin: "school-starter",
+  },
+  {
+    id: "essay-jr-t9-ww1-empathy-letter",
+    title: "1916 年前線士兵家書：戰爭的處境與感受",
+    promptText:
+      "假設你是 1916 年一名在法國前線作戰的英國士兵，試以書信形式向家人描述你在戰壕中的生活、對戰爭的看法，以及你對和平的期盼。",
+    stage: "junior",
+    curriculumTheme: "A",
+    topicIds: ["topic-9"],
+    sectionIds: ["topic-9-ww1"],
+    essayType: "event-significance",
+    questionFormat: "empathy-writing",
+    maxMarks: 8,
+    timeSpan: "1914–1918",
+    studentHints: {
+      timeSpanHint: "聚焦 1914–1918 年第一次世界大戰，特別是 1916 年前後西線戰壕戰。",
+      keyConcepts: ["戰壕生活", "壕溝戰", "傷亡與恐懼", "宣傳與參軍", "和平期盼"],
+      thinkingAngles: [
+        "從士兵角度描述戰壕環境、物資短缺、同伴傷亡與思鄉情緒",
+        "交代當時社會對戰爭的看法及士兵對和平的期盼",
+      ],
+      comparisonTip: "書信須符合 1916 年英國士兵的身分與語氣，不可寫出現代用語。",
+    },
+    blueprint: {
+      timeBounds: { startYear: 1914, endYear: 1918 },
+      requiredPeriods: ["1914–1915（戰爭爆發與參軍）", "1916–1918（戰壕消耗與和平期盼）"],
+      requiredDimensions: ["士兵戰壕處境", "對戰爭的態度與感受"],
+      factorCategories: {
+        targetLabel: "戰壕生活與戰爭感受",
+        targetExamples: ["戰壕泥濘與疾病", "炮火與同伴傷亡", "思鄉及對宣傳的反思"],
+        otherLabel: "時代背景",
+        otherExamples: ["1914 年參軍熱潮", "1916 年索姆河戰役", "對和平的期盼"],
+        boundaryWarnings: ["不可把第二次世界大戰的武器或事件寫入 1916 年書信。"],
+      },
+      requiresOtherFactorsComparison: false,
+      requiresContinuityCounter: false,
+      requiresSingleSuperlative: false,
+      requiresMultiCountryRegionalScope: true,
+      comparisonCriteriaHints: ["個人感受與時代背景的結合"],
+      keyFactsChecklist: [
+        "1914 年大戰爆發與英國參軍",
+        "戰壕生活與壕溝戰",
+        "1916 年索姆河戰役",
+        "士兵對戰爭與和平的反思",
+      ],
+      commonPitfalls: ["只寫現代戰爭印象，缺乏 1914–1918 年史實。", "語氣不符合當時士兵身分。"],
+      anchorBlockIds: [],
+    },
+    origin: "school-starter",
+  },
+  {
+    id: "essay-jr-t6-colonial-empathy-petition",
+    title: "19 世紀末殖民地知識分子的請願信",
+    promptText:
+      "假設你是 19 世紀末一名在南亞殖民地成長的本地知識分子，試向殖民政府撰寫一封請願信，說明你對殖民管治、本地文化與自治前景的看法，並反映當時的時代背景。",
+    stage: "junior",
+    curriculumTheme: "A",
+    topicIds: ["topic-6"],
+    sectionIds: ["topic-6-methods-impact"],
+    essayType: "extent-evaluation",
+    questionFormat: "empathy-writing",
+    maxMarks: 8,
+    timeSpan: "1870–1914",
+    studentHints: {
+      timeSpanHint: "聚焦 19 世紀後期至 1914 年前的新帝國主義與殖民管治。",
+      keyConcepts: ["殖民管治", "西式教育", "本地知識分子", "文化衝擊", "自治訴求"],
+      thinkingAngles: [
+        "從本地知識分子角度說明殖民政府如何透過教育、行政與經濟控制殖民地",
+        "表達對傳統文化受衝擊及要求更大自治權的看法",
+      ],
+      comparisonTip: "請願信須符合 19 世紀末殖民地知識分子的語氣與處境，不可引用 20 世紀中後期獨立運動的事件。",
+    },
+    blueprint: {
+      timeBounds: { startYear: 1870, endYear: 1914 },
+      requiredPeriods: ["1870–1900（殖民擴張與管治建立）", "1900–1914（本地精英與自治訴求）"],
+      requiredDimensions: ["殖民管治方式", "本地回應與訴求"],
+      factorCategories: {
+        targetLabel: "殖民管治與影響",
+        targetExamples: ["西式教育與行政職位", "經濟剝削與稅收", "文化與宗教衝擊"],
+        otherLabel: "本地知識分子回應",
+        otherExamples: ["要求更大自治", "復興本土文化", "有限度合作與改革訴求"],
+        boundaryWarnings: ["不可把 1947 年印度獨立等戰後事件寫入 1914 年前的書信。"],
+      },
+      requiresOtherFactorsComparison: false,
+      requiresContinuityCounter: false,
+      requiresSingleSuperlative: false,
+      requiresMultiCountryRegionalScope: true,
+      comparisonCriteriaHints: ["殖民現代化與文化衝擊"],
+      keyFactsChecklist: [
+        "19 世紀後期新帝國主義擴張",
+        "殖民地行政與西式教育",
+        "本地知識分子與自治訴求",
+        "傳統文化受衝擊",
+      ],
+      commonPitfalls: ["寫入 20 世紀後期的獨立運動。", "只寫殖民者觀點而沒有本地聲音。"],
+      anchorBlockIds: [],
+    },
+    origin: "school-starter",
+  },
+];
+
+function annotateEssaySeed(seed: StarterEssayPromptSeed): StarterEssayPromptSeed {
+  const stage = seed.stage ?? "senior";
+  let questionFormat = seed.questionFormat;
+  if (!questionFormat) {
+    if (stage === "junior") {
+      if (/代入|書信|演講|日記|角色扮演|想像/.test(seed.promptText)) {
+        questionFormat = "empathy-writing";
+      } else if (seed.essayType === "event-significance") {
+        questionFormat = "junior-short";
+      } else {
+        questionFormat = defaultEssayQuestionFormat("junior");
+      }
+    } else {
+      questionFormat = defaultEssayQuestionFormat("senior");
+    }
+  }
+  const normalizedFormat = normalizeEssayQuestionFormat(stage, questionFormat);
+  return {
+    ...seed,
+    stage,
+    questionFormat: normalizedFormat,
+    maxMarks: seed.maxMarks ?? essayQuestionFormatDefaultMarks(normalizedFormat),
+  };
+}
+
 export const STARTER_ESSAY_PROMPTS: readonly StarterEssayPromptSeed[] = [
   ...BASE_STARTER_ESSAY_PROMPTS,
   ...HKDSE_ESSAY_EXTENSION_PROMPTS,
-];
+  ...EXTRA_FORMAT_ESSAY_PROMPTS,
+].map(annotateEssaySeed);

@@ -1,6 +1,20 @@
-import type { DbqSkill, DbqSource, DbqStage, DbqSubQuestionTeacher } from "../../lib/dbq-types";
+import type {
+  DbqExamFormat,
+  DbqInquiryStep,
+  DbqSkill,
+  DbqSource,
+  DbqStage,
+  DbqSubQuestionTeacher,
+  DbqSubSkill,
+} from "../../lib/dbq-types";
+import {
+  defaultDbqExamFormat,
+  inferDbqSubSkills,
+  inferProvenanceMeta,
+} from "../../lib/dbq-types";
 import { JUNIOR_DBQ_EXTENSION_C } from "./dbq-junior-extension-c";
 import { HKDSE_DBQ_EXTENSION_PROMPTS } from "./hkdse-starter-extensions";
+import { HKDSE_VERIFIED_HISTORICAL_STATS } from "./hkdse-historical-stats";
 
 export interface StarterDbqPromptSeed {
   id: string;
@@ -9,17 +23,20 @@ export interface StarterDbqPromptSeed {
   topicId: string;
   sectionIds: string[];
   skillType: DbqSkill;
+  examFormat?: DbqExamFormat;
+  subSkills?: DbqSubSkill[];
+  inquirySteps?: DbqInquiryStep[];
   sources: DbqSource[];
   subQuestions: DbqSubQuestionTeacher[];
   rubricNotes: string;
 }
 
 /**
- * 校本 DBQ（資料回應題）精選題庫種子資料（高中 30 題覆蓋課題 1–5，統一 DSE 卷一雙資料 3+4+8＝15 分；初中 60 題覆蓋課題 1–12，每課 5 題，統一三階 2+4+6＝12 分）。
+ * 校本 DBQ（資料回應題）精選題庫種子資料（117 題：高中 56 題覆蓋課題 1–5；初中 61 題覆蓋課題 1–12）。
  *
- * - 高中（senior）：涵蓋 DSE 卷一四大核心技能（線索推論、比較異同、史料評估、資料＋史實），統一 2 則資料＋3 道分題（3+4+8＝15 分）。
- * - 初中（junior）：統一 (a) 2 分資料提取 → (b) 4 分推論／比較／史料評鑑 → (c) 6 分基於資料的開放式雙向延伸討論題，合共 12 分。
- * - 所有評改要點（`markingPoints`、`rubricNotes`）僅存於伺服器端。
+ * - 高中（senior）：涵蓋 DSE 卷一四大核心技能（線索推論、比較異同、史料評估、資料＋史實），標準為 2–3 則資料＋3 道分題（3+4+8＝15 分），另有 4 資料＋4 分題的 `inquiry-multi` 多史料探究示例。
+ * - 初中（junior）：標準三階 (a) 2 分資料提取 → (b) 4 分推論／比較／史料評鑑 → (c) 6 分開放式雙向延伸討論（合共 12 分），另有 `junior-quick` 快練 (a) 2 分＋(b) 4 分＝6 分。
+ * - 每題均標註 `examFormat`、`subSkills`，分題亦按內容自動推斷微技能；所有評改要點（`markingPoints`、`rubricNotes`）僅存於伺服器端。
  */
 const RAW_STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
   /* ------------------------------------------------------------------ */
@@ -1321,7 +1338,7 @@ const RAW_STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
         provenance: "改寫自世界早期人類生活研究摘要",
         sourceType: "text",
         content:
-          "「當人們學會播種小麥與馴養羊隻後，不再需要每日追逐獸群遷徙。他們在河畔搭起泥磚房屋，製作陶器儲存多餘糧食，村落人口隨之逐漸增加。」",
+          "「當人們學會播種小麥與馴養羊隻後，不再需要每日追逐獸群遷徙。他們在河畔搭起泥磚房屋，製作陶器儲存多餘糧食，村落人口隨之逐漸增加。這種由遊牧走向農耕定居的轉變，亦促使人們發展分工、交易與更穩定的社會組織。」",
       },
     ],
     subQuestions: [
@@ -1935,7 +1952,7 @@ const RAW_STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
         provenance: "引述自邱吉爾對 1930 年代綏靖政策的評論",
         sourceType: "speech",
         content:
-          "「綏靖者就是那種不斷向鱷魚餵食的人，希望自己會是最後一個被吃掉的人。」",
+          "「綏靖者就是那種不斷向鱷魚餵食的人，希望自己會是最後一個被吃掉的人。他們以為只要滿足侵略者一次又一次的要求，就能換來和平，結果卻只令對方的野心更加膨脹，最終威脅整個歐洲的安全。」",
       },
     ],
     subQuestions: [
@@ -5392,7 +5409,7 @@ const RAW_STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
         provenance: "校本整理自法國大革命核心歷史宣言",
         sourceType: "text",
         content:
-          "「第一條：人生來而且始終是自由平等的……第三條：整個主權的本原主要寄託於國民。任何團體、任何個人都不得行使未經國民明確授予的權力。」",
+          "「第一條：人生來而且始終是自由平等的……第三條：整個主權的本原主要寄託於國民。任何團體、任何個人都不得行使未經國民明確授予的權力。第四條：自由包括一切不損害他人的行為；因此，每個人行使自然權利只受確保社會其他成員享有同樣權利的限制。」",
       },
     ],
     subQuestions: [
@@ -6085,7 +6102,621 @@ function upgradeJuniorStarterSeed(seed: StarterDbqPromptSeed): StarterDbqPromptS
   };
 }
 
+const EXTRA_FORMAT_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
+  {
+    id: "dbq-junior-quick-t9-ww1-clue",
+    title: "初中快練：第一次世界大戰爆發前的歐洲局勢",
+    stage: "junior",
+    topicId: "topic-9",
+    sectionIds: ["topic-9-ww1"],
+    skillType: "clue-inference",
+    examFormat: "junior-quick",
+    sources: [
+      {
+        label: "資料 A",
+        title: "1914 年歐洲列強同盟與軍備概況",
+        provenance: "校本改寫自一戰前歐洲局勢整理",
+        sourceType: "text",
+        content:
+          "「二十世紀初，歐洲列強分組結盟：德國、奧地利與意大利組成三國同盟，法國、俄國與英國則結成三國協約。各國同時擴充陸軍與海軍，德國更積極建造無畏艦，列強之間的猜忌與衝突風險隨之上升。」",
+      },
+      {
+        label: "資料 B",
+        title: "1914 年薩拉熱窩事件後奧匈帝國最後通牒摘要",
+        provenance: "校本改寫自 1914 年奧匈致塞爾維亞通牒",
+        sourceType: "speech",
+        content:
+          "「塞爾維亞須嚴厲取締反奧宣傳，並容許奧匈派人參與調查境內涉及暗殺的組織。若塞爾維亞不接受全部條件，奧匈將保留採取行動的權利。」奧匈並限定塞爾維亞於四十八小時內回覆，否則兩國關係將進一步惡化。",
+      },
+    ],
+    subQuestions: [
+      {
+        id: "q1",
+        label: "(a)",
+        question: "根據資料 A，寫出兩項導致第一次世界大戰爆發的歐洲局勢特徵。",
+        marks: 2,
+        skillHint: "從資料 A 找出兩個具體事實或關鍵字詞作答，例如結盟與軍備競賽。",
+        markingPoints: [
+          "從資料 A 指出歐洲列強分組結盟（三國同盟／三國協約）",
+          "從資料 A 指出列強軍備競賽或海軍建造加劇衝突風險",
+        ],
+      },
+      {
+        id: "q2",
+        label: "(b)",
+        question: "參考資料 A 及資料 B，並就你所知，解釋為何薩拉熱窩事件會引發第一次世界大戰。",
+        marks: 4,
+        skillHint: "先引用資料 B 指出最後通牒的強硬要求，再結合資料 A 的結盟與軍備競賽，說明危機如何迅速擴大。",
+        markingPoints: [
+          "引用資料 B 指出奧匈對塞爾維亞提出嚴厲最後通牒",
+          "結合資料 A 的同盟體系，說明俄國、德國等列強捲入危機",
+          "結合所學指出軍備競賽與民族主義令外交妥協空間收窄",
+        ],
+      },
+    ],
+    rubricNotes: "初中快練 6 分規格（2+4）：(a) 提取資料線索、(b) 結合雙資料與所學解釋成因。",
+  },
+  {
+    id: "dbq-hkdse-inquiry-hs4-cold-war",
+    title: "多史料探究：冷戰的形成、危機與緩和（資料 A 至 D）",
+    stage: "senior",
+    topicId: "hs-topic-4",
+    sectionIds: ["hs-topic-4-cold-war"],
+    skillType: "source-and-knowledge",
+    examFormat: "inquiry-multi",
+    sources: [
+      {
+        label: "資料 A",
+        title: "1947 年杜魯門對國會演說節錄（校本改寫）",
+        provenance: "校本改寫自 1947 年杜魯門主義演詞",
+        sourceType: "text",
+        content:
+          "「世界各國正面臨兩種生活方式的抉擇：一種以自由制度與民選代表為基礎，另一種則以少數人的意志與壓制為基礎。美國必須支持那些抵抗武裝少數或外來壓力、爭取自由與國家獨立的民族。」",
+      },
+      {
+        label: "資料 B",
+        title: "1948 年柏林危機期間西方報章評論",
+        provenance: "校本改寫自 1948 年西方報章評述",
+        sourceType: "speech",
+        content:
+          "「蘇聯封鎖西柏林陸路交通，企圖迫使西方盟國撤出城市。西方國家隨即以空運燃料、糧食與日用品支援西柏林居民；這場封鎖不但沒有令西方退讓，反而促成西方國家加強軍事合作並籌組北大西洋公約組織。」",
+      },
+      {
+        label: "資料 C",
+        title: "1945–1962 年冷戰主要事件簡表",
+        provenance: "校本整理自冷戰史年表",
+        sourceType: "table",
+        tableData: {
+          headers: ["年份", "主要事件", "美蘇關係變化"],
+          rows: [
+            ["1947", "杜魯門主義與馬歇爾計劃", "對抗公開化"],
+            ["1948–1949", "柏林封鎖與北約成立", "歐洲陣營對立"],
+            ["1950–1953", "朝鮮戰爭", "局部熱戰與軍備擴張"],
+            ["1962", "古巴導彈危機", "瀕臨核戰後展開緩和對話"],
+          ],
+        },
+        content:
+          "資料 C 按年份列出 1945–1962 年冷戰主要事件，顯示美蘇由戰後對抗走向局部衝突與核危機。",
+      },
+      {
+        label: "資料 D",
+        title: "兩位冷戰史學者的模擬對話（校本教學示例）",
+        provenance: "校本模擬對話（教學示例）",
+        sourceType: "dialogue",
+        content:
+          "甲：「冷戰的根源主要來自斯大林在東歐擴張勢力，美國只是被迫回應。」\n乙：「我認為不能只看蘇聯行動；美國以杜魯門主義和馬歇爾計劃主動重塑歐洲秩序，同樣加深了雙方的不信任。」\n甲：「然而，若沒有蘇聯的軍事壓力，西方國家未必會迅速組成北約。」",
+      },
+    ],
+    subQuestions: [
+      {
+        id: "q1",
+        label: "(a)",
+        question: "根據資料 A，指出杜魯門主義所強調的兩項對外政策目標。",
+        marks: 2,
+        skillHint: "從資料 A 原文摘錄美國支持抵抗壓力與維護自由制度的目標。",
+        subSkills: ["multi-perspective"],
+        markingPoints: [
+          "指出美國支持抵抗武裝少數或外來壓力的民族",
+          "指出維護自由制度與民選代表的生活方式",
+        ],
+      },
+      {
+        id: "q2",
+        label: "(b)",
+        question: "根據資料 C，描述 1945 至 1962 年間美蘇關係的變化趨勢，並援引兩項事件說明。",
+        marks: 3,
+        skillHint: "先概括由對抗公開化到核危機的趨勢，再引用表中兩個年份及事件。",
+        subSkills: ["data-trend"],
+        markingPoints: [
+          "概括美蘇關係由戰後對抗走向局部衝突與核危機",
+          "準確引用資料 C 至少兩項事件及年份（如 1948–49 柏林封鎖、1962 古巴導彈危機）",
+        ],
+      },
+      {
+        id: "q3",
+        label: "(c)",
+        question: "比較資料 B 與資料 D 對冷戰成因及責任的觀點，並指出資料 D 作為模擬對話在史料價值上的局限。",
+        marks: 4,
+        skillHint: "分別歸納兩則資料對美蘇責任的側重，並指出模擬對話並非當時一手史料。",
+        subSkills: ["multi-perspective", "usefulness-limitation"],
+        markingPoints: [
+          "比較資料 B 強調蘇聯封鎖行動與西方回應，資料 D 則並陳美蘇雙方責任",
+          "指出資料 D 屬校本模擬對話，非當時原始史料，不能直接作一手證據",
+          "說明資料 B 屬報章評述，或帶有西方立場",
+        ],
+      },
+      {
+        id: "q4",
+        label: "(d)",
+        question: "綜合資料 A 至資料 D，並就你所知，評析「冷戰的爆發主要是由美國主動挑起」這一說法的可信程度。",
+        marks: 6,
+        skillHint: "須整合四則資料，兼論美蘇雙方行動及結構因素，並就說法作出平衡評價。",
+        subSkills: ["multi-perspective", "usefulness-limitation"],
+        markingPoints: [
+          "引用資料 A 指出美國以杜魯門主義主動介入歐洲事務",
+          "引用資料 B 及 D 指出蘇聯在東歐擴張與封鎖柏林的責任",
+          "結合個人所知補充意識形態對立、戰後權力真空及核武因素",
+          "就「主要是美國主動挑起」一說作出平衡評價並得出清晰結論",
+        ],
+      },
+    ],
+    inquirySteps: [
+      { sourceLabel: "資料 A", question: "細讀資料 A，摘錄美國對外政策的核心目標與對象：" },
+      { sourceLabel: "資料 B", question: "細讀資料 B，指出蘇聯行動與西方回應分別是甚麼：" },
+      { sourceLabel: "資料 C", question: "細讀資料 C，按年份整理美蘇關係的變化階段：" },
+      { sourceLabel: "資料 D", question: "細讀資料 D，歸納甲、乙對冷戰成因的不同解釋：" },
+    ],
+    rubricNotes:
+      "多史料探究 15 分規格（2+3+4+6）：須檢查學生能否整合四則資料類型，並區分一手史料、報章評述與模擬對話的價值與局限。",
+  },
+  {
+    id: "dbq-hkdse-inquiry-hs1-hk-housing",
+    title: "多史料探究：戰後香港房屋問題、公屋發展與社會穩定",
+    stage: "senior",
+    topicId: "hs-topic-1",
+    sectionIds: ["hs-topic-1-post-war", "hs-topic-1-urban"],
+    skillType: "source-and-knowledge",
+    examFormat: "inquiry-multi",
+    sources: [
+      {
+        label: "資料 A",
+        title: "1953 年石硤尾大火後房屋問題評述（校本改寫）",
+        provenance: "校本改寫自 1950 年代香港房屋政策評述",
+        provenanceMeta: { year: "1950 年代", publisher: "校本整理" },
+        sourceType: "text",
+        content:
+          "「1953 年石硤尾大火令數萬名居民一夜之間無家可歸。當時大量內地移民湧入香港，木屋區與臨時安置區人滿為患，公共衛生與治安問題日益嚴重。港府面對社會壓力，開始大規模興建徙置大廈與廉租屋，以紓緩住屋短缺並維持社會穩定。」",
+      },
+      {
+        label: "資料 B",
+        title: "1972 年港督公布十年建屋計劃演說節錄（校本改寫）",
+        provenance: "校本改寫自 1972 年港督施政演說",
+        provenanceMeta: { year: "1972", author: "港督", audience: "香港市民" },
+        sourceType: "speech",
+        content:
+          "「政府決定推行十年建屋計劃，目標是為超過一百五十萬名市民提供設備較完善的公營房屋。新市鎮將會配合公屋、學校、醫療及其他社區設施同步發展，讓居民能夠在較有秩序的環境中生活及工作。」",
+      },
+      {
+        label: "資料 C",
+        title: "戰後香港公營房屋居住人口增長（1954–1996）",
+        provenance: "整理自香港房屋委員會公開歷史統計",
+        provenanceMeta: { year: "1954–1996", publisher: "香港房屋委員會" },
+        sourceType: "table",
+        tableData: {
+          headers: ["年份", "公營房屋居住人口（約萬人）", "政策階段"],
+          rows: [
+            ["1954", "5", "石硤尾大火後初建徙置區"],
+            ["1961", "41", "廉租屋與徙置屋邨擴展"],
+            ["1971", "156", "公屋人口突破一百五十萬"],
+            ["1981", "211", "十年建屋計劃與新市鎮落成"],
+            ["1991", "285", "公屋及居屋並軌發展"],
+            ["1996", "316", "約佔全港人口近半"],
+          ],
+        },
+        content:
+          "1954 至 1996 年間公營房屋居住人口由約 5 萬人增至約 316 萬人，反映香港房屋政策由初期安置逐步發展為大規模公營房屋體系。",
+        sourceNote: "數字為約數，不同年份的統計口徑及房屋類別可能略有差異。",
+      },
+      {
+        label: "資料 D",
+        title: "兩位香港居民對公屋生活的模擬對話（校本教學示例）",
+        provenance: "校本模擬對話（教學示例）",
+        provenanceMeta: { purpose: "教學示例" },
+        sourceType: "dialogue",
+        content:
+          "甲：「我們一家從木屋區搬入徙置大廈後，總算有固定屋頂和水電，孩子也可以就近上學。」\n乙：「但單位面積很小，一家數口要共用走廊煮食，部分早期屋邨衛生和通風仍然欠佳。近年新市鎮雖然環境較好，但交通和就業仍需時間改善。」",
+      },
+    ],
+    subQuestions: [
+      {
+        id: "q1",
+        label: "(a)",
+        question: "根據資料 A，指出石硤尾大火後香港面對的兩項社會問題。",
+        marks: 2,
+        skillHint: "從資料 A 摘錄居民無家可歸及公共衛生／治安問題。",
+        markingPoints: [
+          "指出大火令大量居民失去居所",
+          "指出木屋區及安置區人滿為患並引發公共衛生或治安問題",
+        ],
+      },
+      {
+        id: "q2",
+        label: "(b)",
+        question: "根據資料 C，描述 1954 至 1996 年間香港公營房屋居住人口的變化趨勢，並引用一項數據說明。",
+        marks: 3,
+        skillHint: "先概括持續上升趨勢，再引用兩個年份及數字。",
+        markingPoints: [
+          "概括公營房屋居住人口持續大幅上升",
+          "準確引用資料 C 至少兩個年份與數字（如 1954 年 5 萬、1996 年 316 萬）",
+        ],
+      },
+      {
+        id: "q3",
+        label: "(c)",
+        question: "比較資料 B 與資料 D 對公屋政策的觀點，並指出資料 D 作為模擬對話在史料價值上的局限。",
+        marks: 4,
+        skillHint: "比較政府規劃願景與居民實際生活體驗，並指出模擬對話並非當時一手史料。",
+        markingPoints: [
+          "指出資料 B 強調政府規劃目標與社會穩定，資料 D 側重居民生活體驗及局限",
+          "指出資料 D 屬校本模擬對話，不能直接作為當時一手證據",
+          "指出資料 B 為官方演說，或帶有宣傳政策成效的立場",
+        ],
+      },
+      {
+        id: "q4",
+        label: "(d)",
+        question: "綜合資料 A 至資料 D，並就你所知，評析「香港公營房屋發展主要是為了改善市民生活質素」這一說法的可信程度。",
+        marks: 6,
+        skillHint: "須整合四則資料，兼論改善民生與維持社會穩定等目的，並作平衡評價。",
+        markingPoints: [
+          "引用資料 A 及 D 指出房屋不足與居民生活困境",
+          "引用資料 B 及 C 指出政府大規模建屋與人口增長",
+          "結合個人所知補充新市鎮發展、公屋與居屋並軌、社會穩定等因素",
+          "就說法作出平衡評價並得出清晰結論",
+        ],
+      },
+    ],
+    inquirySteps: [
+      { sourceLabel: "資料 A", question: "細讀資料 A，摘錄大火後香港面對的社會問題：" },
+      { sourceLabel: "資料 B", question: "細讀資料 B，指出政府推行十年建屋計劃的目標與內容：" },
+      { sourceLabel: "資料 C", question: "細讀資料 C，找出公營房屋人口增長的主要階段及數字：" },
+      { sourceLabel: "資料 D", question: "細讀資料 D，歸納居民對公屋生活正反兩面的評價：" },
+    ],
+    rubricNotes:
+      "多史料探究 15 分規格（2+3+4+6）：須檢查學生能否整合文字、演說、數據表及模擬對話，並評價官方與居民視角的差異。",
+  },
+  {
+    id: "dbq-hkdse-inquiry-hs5-global-trade",
+    title: "多史料探究：戰後多邊貿易協作、全球化與發展中國家的質疑",
+    stage: "senior",
+    topicId: "hs-topic-5",
+    sectionIds: ["hs-topic-5-economic"],
+    skillType: "source-evaluation",
+    examFormat: "inquiry-multi",
+    sources: [
+      {
+        label: "資料 A",
+        title: "GATT 與 WTO 貿易協作原則節錄（校本改寫）",
+        provenance: "校本改寫自 GATT／WTO 公開原則簡介",
+        provenanceMeta: { year: "1947–1995", publisher: "GATT／WTO" },
+        sourceType: "text",
+        content:
+          "「關稅及貿易總協定（GATT）於 1947 年成立，旨在透過多邊談判逐步降低關稅及其他貿易壁壘，並以最惠國待遇及國民待遇等原則促進國際貿易。1995 年世界貿易組織（WTO）成立後，進一步強化爭端解決機制，並把服務貿易及知識產權納入協作範圍。」",
+      },
+      {
+        label: "資料 B",
+        title: "發展中國家代表在國際會議上的發言（校本改寫）",
+        provenance: "校本改寫自發展中國家貿易政策評論",
+        provenanceMeta: { year: "1990 年代", author: "發展中國家代表", audience: "國際社會" },
+        sourceType: "speech",
+        content:
+          "「多邊貿易規則表面上對所有成員一視同仁，但發達國家長期補貼農業並掌握技術與品牌優勢，發展中國家則多出口初級產品及低增值工業品。當我們嘗試以關稅保護本國新興工業時，卻被指違反自由貿易原則，這種雙重標準令全球收益分配更加不均。」",
+      },
+      {
+        label: "資料 C",
+        title: "戰後全球商品出口量指數增長（1950–1995，1950＝100）",
+        provenance: "整理自世界貿易組織（WTO）公開國際貿易歷史統計",
+        provenanceMeta: { year: "1950–1995", publisher: "世界貿易組織（WTO）" },
+        sourceType: "table",
+        tableData: {
+          headers: ["年份", "全球商品出口量指數（1950＝100）", "國際貿易脈絡"],
+          rows: [
+            ["1950", "100", "戰後重建與 GATT 初期減稅"],
+            ["1960", "198", "西歐經濟共同體成立促進貿易"],
+            ["1970", "432", "肯尼迪回合減稅與經濟黃金期"],
+            ["1980", "670", "雖歷石油危機仍保持增長"],
+            ["1990", "980", "跨國供應鏈與亞太貿易崛起"],
+            ["1995", "1,330", "世貿組織（WTO）正式運作"],
+          ],
+        },
+        content:
+          "1950 至 1995 年間全球商品出口量指數由 100 上升至 1,330，顯示戰後國際貿易規模持續大幅擴張。",
+        sourceNote: "指數以 1950 年為 100，只反映貿易量增長，不顯示收益分配。",
+      },
+      {
+        label: "資料 D",
+        title: "兩位經濟史學者的模擬對話（校本教學示例）",
+        provenance: "校本模擬對話（教學示例）",
+        provenanceMeta: { purpose: "教學示例" },
+        sourceType: "dialogue",
+        content:
+          "甲：「GATT 與 WTO 大幅降低關稅，帶動全球貿易量倍增，證明多邊協作促進共同繁榮。」\n乙：「但貿易量增長不等於所有國家均等受益；發達國家在規則制定及技術優勢上佔優，發展中國家的初級產品價格波動亦往往令收益不穩。」\n甲：「所以世貿的爭端解決機制至少為較弱國家提供申訴渠道。」",
+      },
+    ],
+    subQuestions: [
+      {
+        id: "q1",
+        label: "(a)",
+        question: "根據資料 A，指出 GATT 成立的目的及其中一項貿易原則。",
+        marks: 2,
+        skillHint: "從資料 A 摘錄降低貿易壁壘的目的及最惠國待遇／國民待遇原則。",
+        markingPoints: [
+          "指出 GATT 旨在透過多邊談判降低關稅及貿易壁壘",
+          "指出最惠國待遇或國民待遇等其中一項原則",
+        ],
+      },
+      {
+        id: "q2",
+        label: "(b)",
+        question: "根據資料 C，描述 1950 至 1995 年間全球商品出口量的變化趨勢，並引用一項數據說明。",
+        marks: 3,
+        skillHint: "先概括持續大幅上升，再引用具體年份及指數。",
+        markingPoints: [
+          "概括全球商品出口量持續大幅上升",
+          "準確引用資料 C 至少兩個年份及指數（如 1950 年 100、1995 年 1,330）",
+        ],
+      },
+      {
+        id: "q3",
+        label: "(c)",
+        question: "比較資料 B 與資料 D 對全球貿易協作的評價，並指出資料 B 作為發言節錄的局限。",
+        marks: 4,
+        skillHint: "比較發展中國家批評與學者對話的不同立場，並指出發言者立場及缺乏數據支持的局限。",
+        markingPoints: [
+          "比較資料 B 強調規則雙重標準及收益不均，資料 D 並陳貿易增長與分配不均",
+          "指出資料 B 代表發展中國家立場，可能側重自身利益",
+          "指出資料 B 未提供具體數據或反方觀點，須配合其他資料核證",
+        ],
+      },
+      {
+        id: "q4",
+        label: "(d)",
+        question: "綜合資料 A 至資料 D，並就你所知，評析「戰後多邊貿易協作主要帶來共同繁榮」這一說法的可信程度。",
+        marks: 6,
+        skillHint: "須整合四則資料，兼論貿易增長與收益分配不均，並作平衡評價。",
+        markingPoints: [
+          "引用資料 A 及 C 指出 GATT／WTO 降低壁壘並帶動貿易量大幅增長",
+          "引用資料 B 及 D 指出發展中國家面對雙重標準及收益分配不均",
+          "結合個人所知補充亞洲四小龍、跨國企業、農業補貼及服務貿易等因素",
+          "就說法作出平衡評價並得出清晰結論",
+        ],
+      },
+    ],
+    inquirySteps: [
+      { sourceLabel: "資料 A", question: "細讀資料 A，摘錄 GATT 的目的與基本原則：" },
+      { sourceLabel: "資料 B", question: "細讀資料 B，指出發展中國家對貿易規則的兩項批評：" },
+      { sourceLabel: "資料 C", question: "細讀資料 C，整理全球商品出口量指數的變化：" },
+      { sourceLabel: "資料 D", question: "細讀資料 D，歸納甲、乙對貿易協作成效的不同評價：" },
+    ],
+    rubricNotes:
+      "多史料探究 15 分規格（2+3+4+6）：須檢查學生能否區分貿易量增長與收益分配，並評價官方原則、發展中國家立場與學者對話的資料價值。",
+  },
+  {
+    id: "dbq-junior-quick-t5-industrial-rev",
+    title: "初中快練：工業革命的特徵與影響",
+    stage: "junior",
+    topicId: "topic-5",
+    sectionIds: ["topic-5-industrial"],
+    skillType: "clue-inference",
+    examFormat: "junior-quick",
+    sources: [
+      {
+        label: "資料 A",
+        title: "工業革命時期工廠制度簡介",
+        provenance: "校本改寫自工業革命歷史整理",
+        provenanceMeta: { year: "18–19 世紀" },
+        sourceType: "text",
+        content:
+          "「十八世紀中葉以後，英國出現一系列技術改良，例如珍妮紡紗機與蒸汽機。工廠逐漸取代家庭手工業，大量工人集中在新興工業城市工作，生產效率大幅提高，但也帶來工時長、環境擁擠及童工等社會問題。」",
+      },
+      {
+        label: "資料 B",
+        title: "工業革命三個主要發展階段",
+        provenance: "校本整理自工業革命發展概況",
+        sourceType: "table",
+        tableData: {
+          headers: ["時期", "主要特徵"],
+          rows: [
+            ["1760–1780 年代", "紡織技術改良，水力紡織廠開始出現"],
+            ["1780–1850 年代", "蒸汽機普及，鐵路與工廠城市迅速擴張"],
+            ["1850 年後", "重工業、鐵路網及城市人口持續增長"],
+          ],
+        },
+        content: "資料 B 按時期整理工業革命由紡織技術改良發展至蒸汽機、鐵路及重工業的過程。",
+      },
+    ],
+    subQuestions: [
+      {
+        id: "q1",
+        label: "(a)",
+        question: "根據資料 A，寫出工業革命帶來的兩項社會變化。",
+        marks: 2,
+        skillHint: "從資料 A 找出工廠制度、城市人口或工人生活問題等線索。",
+        markingPoints: [
+          "指出工廠取代家庭手工業或大量工人集中城市工作",
+          "指出工時長、環境擁擠或童工等社會問題",
+        ],
+      },
+      {
+        id: "q2",
+        label: "(b)",
+        question: "參考資料 A 及資料 B，並就你所知，解釋工業革命為何首先在英國出現。",
+        marks: 4,
+        skillHint: "先引用資料 A／B 指出技術改良與工廠發展，再結合所學說明英國的資金、煤炭、市場及政治條件。",
+        markingPoints: [
+          "引用資料 A 或 B 指出技術改良與蒸汽機應用",
+          "結合所學指出英國擁有豐富煤炭與鐵礦資源",
+          "結合所學指出英國海外貿易市場、資金累積及相對穩定的政治環境",
+        ],
+      },
+    ],
+    rubricNotes: "初中快練 6 分規格（2+4）：(a) 提取資料線索、(b) 結合雙資料與所學解釋成因。",
+  },
+  {
+    id: "dbq-junior-quick-t12-hk-postwar-housing",
+    title: "初中快練：戰後香港人口與公營房屋發展",
+    stage: "junior",
+    topicId: "topic-12",
+    sectionIds: ["topic-12-post-war"],
+    skillType: "source-and-knowledge",
+    examFormat: "junior-quick",
+    sources: [
+      {
+        label: "資料 A",
+        title: "戰後香港住屋問題簡介",
+        provenance: "校本改寫自戰後香港社會發展整理",
+        provenanceMeta: { year: "1950 年代" },
+        sourceType: "text",
+        content:
+          "「戰後大量人口湧入香港，木屋區與臨時安置區迅速擴張。1953 年石硤尾大火後，港府開始興建徙置大廈及廉租屋，以安置受影響居民並改善居住環境。其後公營房屋逐步擴展至新市鎮，成為香港社會發展的重要部分。」",
+      },
+      {
+        label: "資料 B",
+        title: "戰後香港公營房屋居住人口（1954–1996 部分年份）",
+        provenance: "整理自香港房屋委員會公開歷史統計",
+        provenanceMeta: { year: "1954–1996", publisher: "香港房屋委員會" },
+        sourceType: "table",
+        tableData: {
+          headers: ["年份", "公營房屋居住人口（約萬人）"],
+          rows: [
+            ["1954", "5"],
+            ["1971", "156"],
+            ["1996", "316"],
+          ],
+        },
+        content: "資料 B 顯示 1954 至 1996 年間香港公營房屋居住人口由約 5 萬人增至約 316 萬人。",
+        sourceNote: "數字為約數。",
+      },
+    ],
+    subQuestions: [
+      {
+        id: "q1",
+        label: "(a)",
+        question: "根據資料 A，寫出港府興建徙置大廈及廉租屋的兩個目的。",
+        marks: 2,
+        skillHint: "從資料 A 找出安置受影響居民及改善居住環境。",
+        markingPoints: [
+          "指出安置受大火或住屋問題影響的居民",
+          "指出改善居住環境或紓緩住屋短缺",
+        ],
+      },
+      {
+        id: "q2",
+        label: "(b)",
+        question: "參考資料 A 及資料 B，並就你所知，說明公營房屋發展對戰後香港社會的兩項影響。",
+        marks: 4,
+        skillHint: "先引用資料 B 的人口增長趨勢，再結合所學說明社會穩定、新市鎮發展或生活質素改善及局限。",
+        markingPoints: [
+          "引用資料 B 指出公營房屋居住人口大幅增加",
+          "結合所學說明公屋有助改善基層居住環境及社會穩定",
+          "結合所學說明公屋推動新市鎮發展，或指出早期屋邨環境與配套的局限",
+        ],
+      },
+    ],
+    rubricNotes: "初中快練 6 分規格（2+4）：(a) 提取資料線索、(b) 結合雙資料與所學說明影響。",
+  },
+];
+
+function verifiedStatSource(label: string, statId: string): DbqSource | null {
+  const stat = HKDSE_VERIFIED_HISTORICAL_STATS.find((item) => item.id === statId);
+  if (!stat) return null;
+  return {
+    label,
+    title: stat.title,
+    provenance: stat.provenance,
+    provenanceMeta: inferProvenanceMeta({ provenance: stat.provenance, title: stat.title }),
+    sourceType: "table",
+    content: stat.historicalContextNote,
+    ...(stat.sourceUrl ? { sourceUrl: stat.sourceUrl } : {}),
+    ...(stat.sourceNote ? { sourceNote: stat.sourceNote } : {}),
+    tableData: stat.tableData,
+  };
+}
+
+/**
+ * 逐步為原本只有文字資料的既有題組補入已核實數據表，增加 DSE 常見的混合類型組合。
+ */
+const MIXED_SOURCE_UPGRADES: Record<string, readonly string[]> = {
+  "dbq-senior-hs1-new-towns-housing": ["stat-hk-public-housing-1954-1996"],
+  "dbq-senior-hs2-mao-vs-deng": ["stat-cn-grain-output-1952-1984"],
+  "dbq-senior-hs3-postwar-recovery-clue": ["stat-jp-export-structure-1955-1985"],
+  "dbq-senior-hs3-postwar-society-culture": ["stat-jp-life-expectancy-1947-1990"],
+  "dbq-senior-hs4-ww2-postwar-settlement": ["stat-coop-un-membership-1945-1995"],
+  "dbq-senior-hs5-gatt-wto-trade": ["stat-coop-gatt-wto-tariff-rounds-1947-1994"],
+  "dbq-senior-hs5-health-tech": ["stat-social-coop-world-life"],
+};
+
+function annotateDbqSeed(seed: StarterDbqPromptSeed): StarterDbqPromptSeed {
+  const examFormat = seed.examFormat ?? defaultDbqExamFormat(seed.stage);
+  const existingLabels = new Set(seed.sources.map((s) => s.label));
+  const upgradeIds = MIXED_SOURCE_UPGRADES[seed.id] ?? [];
+  const extraSources: DbqSource[] = [];
+  if (seed.stage === "senior" && seed.sources.length < 3) {
+    for (const statId of upgradeIds) {
+      const nextLabel = ["資料 C", "資料 D"][extraSources.length];
+      if (!nextLabel || existingLabels.has(nextLabel)) continue;
+      const src = verifiedStatSource(nextLabel, statId);
+      if (src) extraSources.push(src);
+      if (seed.sources.length + extraSources.length >= 3) break;
+    }
+  }
+  const sources = [...seed.sources, ...extraSources].map((src) => {
+    const provenanceMeta =
+      src.provenanceMeta ?? inferProvenanceMeta({ provenance: src.provenance, title: src.title });
+    return provenanceMeta ? { ...src, provenanceMeta } : src;
+  });
+  const sourceTypes = sources.map((s) => s.sourceType);
+  const hasData = sources.some(
+    (s) =>
+      s.sourceType === "table" ||
+      s.sourceType === "chart" ||
+      Boolean(s.tableData || s.chartData),
+  );
+  const hasVisual = sources.some(
+    (s) =>
+      s.sourceType === "cartoon" ||
+      s.sourceType === "poster" ||
+      s.sourceType === "photo" ||
+      s.sourceType === "map" ||
+      Boolean(s.imageUrl || s.assetId),
+  );
+  const subQuestions = seed.subQuestions.map((sq) => {
+    const inferred = inferDbqSubSkills({
+      question: sq.question,
+      sourceTypes,
+      hasData,
+      hasVisual,
+      skillType: seed.skillType,
+    });
+    const merged = [...new Set([...(sq.subSkills ?? []), ...inferred])];
+    const fallback: DbqSubSkill[] =
+      merged.length > 0
+        ? merged
+        : [seed.skillType === "source-evaluation" ? "usefulness-limitation" : "multi-perspective"];
+    return { ...sq, subSkills: fallback };
+  });
+  const subSkills = [...new Set(subQuestions.flatMap((q) => q.subSkills ?? []))];
+  return {
+    ...seed,
+    examFormat,
+    sources,
+    ...(subSkills.length > 0 ? { subSkills } : {}),
+    subQuestions,
+  };
+}
+
 export const STARTER_DBQ_PROMPTS: readonly StarterDbqPromptSeed[] = [
   ...RAW_STARTER_DBQ_PROMPTS.map(upgradeJuniorStarterSeed),
   ...HKDSE_DBQ_EXTENSION_PROMPTS,
-];
+  ...EXTRA_FORMAT_DBQ_PROMPTS,
+].map(annotateDbqSeed);

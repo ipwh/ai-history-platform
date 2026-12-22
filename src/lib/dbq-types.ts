@@ -92,8 +92,168 @@ export const DBQ_EXAM_FORMAT_LABELS: Record<DbqExamFormat, string> = {
   "junior-quick": "初中快練（6 分：2+4）",
   "junior-exam": "初中標準三階（12 分：2+4+6）",
   "senior-dse": "高中 DSE 卷一（15 分：3+4+8）",
-  "inquiry-multi": "多史料探究（4 史料＋綜合評論）",
+  "inquiry-multi": "多史料探究（4 史料、15 分：2+3+4+6）",
 };
+
+export interface DbqExamFormatSpec {
+  stage: DbqStage;
+  sourceCountMin: number;
+  sourceCountMax: number;
+  subQuestionCount: number;
+  marks: readonly number[];
+  totalMarks: number;
+  description: string;
+}
+
+/**
+ * 各擬卷規格的結構契約，供生成提示詞、正規化、驗證與題庫升級共用，
+ * 避免標籤、prompt 指示與程式驗證互相矛盾。
+ */
+export const DBQ_EXAM_FORMAT_SPECS: Record<DbqExamFormat, DbqExamFormatSpec> = {
+  "junior-quick": {
+    stage: "junior",
+    sourceCountMin: 1,
+    sourceCountMax: 2,
+    subQuestionCount: 2,
+    marks: [2, 4],
+    totalMarks: 6,
+    description:
+      "提供 1–2 則簡明易懂的歷史資料，設計 2 道分題：(a) 2 分（提取資料線索）、(b) 4 分（結合資料與所學說明／比較），合共 6 分。",
+  },
+  "junior-exam": {
+    stage: "junior",
+    sourceCountMin: 1,
+    sourceCountMax: 2,
+    subQuestionCount: 3,
+    marks: [2, 4, 6],
+    totalMarks: 12,
+    description:
+      "提供 1–2 則簡明易懂的歷史資料（比較題須提供資料 A 與資料 B），設計 3 道階梯分題：(a) 2 分（提取資料線索）、(b) 4 分（推論／比較／史料局限解釋）、(c) 6 分（基於資料的開放式雙向延伸討論題，須兼顧資料引證、個人所知史實與正反平衡小結），合共 12 分。",
+  },
+  "senior-dse": {
+    stage: "senior",
+    sourceCountMin: 2,
+    sourceCountMax: 3,
+    subQuestionCount: 3,
+    marks: [3, 4, 8],
+    totalMarks: 15,
+    description:
+      "提供 2 至 3 則互相呼應或對照的歷史資料（資料 A、資料 B，可增資料 C），設計 3 道階梯分題：(a) 3 分、(b) 4 分、(c) 8 分＝15 分，要求兼顧資料引證與個人史實及平衡結論。",
+  },
+  "inquiry-multi": {
+    stage: "senior",
+    sourceCountMin: 4,
+    sourceCountMax: 4,
+    subQuestionCount: 4,
+    marks: [2, 3, 4, 6],
+    totalMarks: 15,
+    description:
+      "提供 4 則不同類型的歷史資料（資料 A 至資料 D，須包含至少一則數據或圖像史料及不同類型組合），設計 4 道分題：(a) 2 分（資料整理）、(b) 3 分（資料線索推論）、(c) 4 分（比較或史料評估）、(d) 6 分（綜合評論：結合資料與個人所知作多面向權衡），合共 15 分；另須提供 4 步 `inquirySteps` 逐步探究指引。",
+  },
+};
+
+export const DBQ_MAX_SOURCES = 4;
+
+export function dbqExamFormatSpec(format: DbqExamFormat): DbqExamFormatSpec {
+  return DBQ_EXAM_FORMAT_SPECS[format];
+}
+
+export function defaultDbqExamFormat(stage: DbqStage): DbqExamFormat {
+  return stage === "senior" ? "senior-dse" : "junior-exam";
+}
+
+export function normalizeDbqExamFormat(
+  stage: DbqStage,
+  requested?: DbqExamFormat | null,
+): DbqExamFormat {
+  if (!requested) return defaultDbqExamFormat(stage);
+  const spec = DBQ_EXAM_FORMAT_SPECS[requested];
+  return spec && spec.stage === stage ? requested : defaultDbqExamFormat(stage);
+}
+
+/** 各資料類型建議的 `content` 長度範圍（字元數）；用於生成提示與長度品質警示。 */
+export const DBQ_SOURCE_LENGTH_RULES: Partial<
+  Record<DbqSourceType, { min: number; max: number }>
+> = {
+  text: { min: 70, max: 320 },
+  speech: { min: 70, max: 320 },
+  dialogue: { min: 60, max: 300 },
+  cartoon: { min: 40, max: 240 },
+  poster: { min: 40, max: 240 },
+  photo: { min: 40, max: 240 },
+  map: { min: 40, max: 240 },
+  table: { min: 30, max: 1200 },
+  chart: { min: 30, max: 1200 },
+};
+
+export function listDbqSourceLengthWarnings(sources: DbqSource[]): string[] {
+  const warnings: string[] = [];
+  for (const src of sources) {
+    const rule = DBQ_SOURCE_LENGTH_RULES[src.sourceType];
+    if (!rule) continue;
+    const len = (src.content ?? "").trim().length;
+    if (len < rule.min) {
+      warnings.push(
+        `${src.label}（${DBQ_SOURCE_TYPE_LABELS[src.sourceType]}）內容僅 ${len} 字，低於建議下限 ${rule.min} 字，宜補充資料內容。`,
+      );
+    } else if (len > rule.max) {
+      warnings.push(
+        `${src.label}（${DBQ_SOURCE_TYPE_LABELS[src.sourceType]}）內容達 ${len} 字，超過建議上限 ${rule.max} 字，宜精簡。`,
+      );
+    }
+  }
+  return warnings;
+}
+
+/** 依分題文字及所屬資料類型推斷適用的 DBQ 微技能標籤。 */
+export function inferDbqSubSkills(input: {
+  question: string;
+  sourceTypes?: DbqSourceType[];
+  hasData?: boolean;
+  hasVisual?: boolean;
+  skillType?: DbqSkill;
+}): DbqSubSkill[] {
+  const out = new Set<DbqSubSkill>();
+  const q = input.question ?? "";
+  const types = input.sourceTypes ?? [];
+  if (
+    input.hasVisual ||
+    types.some((t) => t === "cartoon" || t === "poster" || t === "photo" || t === "map") ||
+    /漫畫|海報|圖片|照片|地圖|圖像|視覺|畫面/.test(q)
+  ) {
+    out.add("cartoon-reading");
+  }
+  if (
+    input.hasData ||
+    types.some((t) => t === "table" || t === "chart") ||
+    /數據|統計|趨勢|圖表|表格|數字/.test(q)
+  ) {
+    out.add("data-trend");
+  }
+  if (
+    input.skillType === "compare-sources" ||
+    /比較|異同|相同|相異|分別|不同|觀點|角度|立場|評析|評論|評估|分析/.test(q)
+  ) {
+    out.add("multi-perspective");
+  }
+  if (/代入|想像|如果你是|你會|抉擇|書信|日記|角色扮演|感受|演講辭/.test(q)) {
+    out.add("empathy-scenario");
+  }
+  if (
+    input.skillType === "source-evaluation" ||
+    /用處|用途|局限|價值|可信|可靠|多大程度|是否同意|偏見|評析|評論|評估|史料/.test(q)
+  ) {
+    out.add("usefulness-limitation");
+  }
+  if (out.size === 0) {
+    if (input.skillType === "source-evaluation") {
+      out.add("usefulness-limitation");
+    } else if (input.skillType) {
+      out.add("multi-perspective");
+    }
+  }
+  return [...out];
+}
 
 export const DBQ_PROMPT_STATUSES = ["draft", "published", "disabled"] as const;
 export type DbqPromptStatus = (typeof DBQ_PROMPT_STATUSES)[number];
@@ -185,10 +345,48 @@ export const dbqSourceChartSchema = z.object({
 });
 export type DbqSourceChart = z.infer<typeof dbqSourceChartSchema>;
 
+export const dbqProvenanceMetaSchema = z.object({
+  author: z.string().trim().max(160).optional(),
+  year: z.string().trim().max(60).optional(),
+  publisher: z.string().trim().max(160).optional(),
+  audience: z.string().trim().max(160).optional(),
+  purpose: z.string().trim().max(200).optional(),
+});
+export type DbqProvenanceMeta = z.infer<typeof dbqProvenanceMetaSchema>;
+
+/** 從標題／出處／內容擷取可辨識的年份，供結構化出處欄位使用。 */
+export function inferProvenanceYear(text: string): string | undefined {
+  const match = text.match(/\b(1[0-9]{3}|20[0-2][0-9])\b/);
+  return match ? match[1] : undefined;
+}
+
+export function inferProvenanceMeta(input: {
+  title?: string;
+  provenance?: string;
+  content?: string;
+  provenanceMeta?: DbqProvenanceMeta | null;
+}): DbqProvenanceMeta | undefined {
+  const base = input.provenanceMeta ?? {};
+  const meta: DbqProvenanceMeta = {
+    ...(base.author?.trim() ? { author: base.author.trim() } : {}),
+    ...(base.year?.trim() ? { year: base.year.trim() } : {}),
+    ...(base.publisher?.trim() ? { publisher: base.publisher.trim() } : {}),
+    ...(base.audience?.trim() ? { audience: base.audience.trim() } : {}),
+    ...(base.purpose?.trim() ? { purpose: base.purpose.trim() } : {}),
+  };
+  if (!meta.year) {
+    const haystack = `${input.provenance ?? ""} ${input.title ?? ""}`;
+    const inferredYear = inferProvenanceYear(haystack);
+    if (inferredYear) meta.year = inferredYear;
+  }
+  return Object.keys(meta).length > 0 ? meta : undefined;
+}
+
 export const dbqSourceSchema = z.object({
   label: z.string().min(1),
   title: z.string().min(1),
   provenance: z.string().min(1),
+  provenanceMeta: dbqProvenanceMetaSchema.optional(),
   content: z.string().min(1),
   sourceType: z.enum(DBQ_SOURCE_TYPES).default("text"),
   imageCaption: z.string().optional(),

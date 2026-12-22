@@ -206,8 +206,26 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                       <span className="badge badge-accent">{src.label}</span>
                       <span className="badge">{DBQ_SOURCE_TYPE_LABELS[display.effectiveSourceType]}</span>
                     </div>
-                    <span className="text-meta" title={src.provenance}>
-                      {formatConciseProvenance(src.provenance)}
+                    <span
+                      className="text-meta"
+                      title={[
+                        src.provenance,
+                        src.provenanceMeta?.author,
+                        src.provenanceMeta?.year,
+                        src.provenanceMeta?.purpose,
+                        src.provenanceMeta?.audience,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    >
+                      {[
+                        [src.provenanceMeta?.author, src.provenanceMeta?.year]
+                          .filter(Boolean)
+                          .join("，"),
+                        formatConciseProvenance(src.provenance),
+                      ]
+                        .filter(Boolean)
+                        .join("｜")}
                     </span>
                   </div>
                   <h2 className="text-sm font-bold">{src.title}</h2>

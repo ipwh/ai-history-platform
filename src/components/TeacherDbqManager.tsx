@@ -7,6 +7,7 @@ import {
   DBQ_CHART_TYPE_LABELS,
   DBQ_EXAM_FORMATS,
   DBQ_EXAM_FORMAT_LABELS,
+  DBQ_EXAM_FORMAT_SPECS,
   DBQ_SKILLS,
   DBQ_SKILL_META,
   DBQ_SOURCE_TYPES,
@@ -144,6 +145,7 @@ export function TeacherDbqManager() {
   const [aiCsvChartType, setAiCsvChartType] = useState<"none" | DbqChartType>("bar");
   const [aiCsvUnit, setAiCsvUnit] = useState("");
   const [aiUseWebSources, setAiUseWebSources] = useState(true);
+  const [aiPreferNonText, setAiPreferNonText] = useState(true);
   const [aiAutoPublish, setAiAutoPublish] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
 
@@ -460,6 +462,7 @@ export function TeacherDbqManager() {
           : {}),
         ...(pastedTablePayload ? { pastedTableData: pastedTablePayload } : {}),
         useWebSources: aiUseWebSources,
+        preferNonTextFromLibrary: aiPreferNonText,
         customFocus: aiFocus.trim() || undefined,
         autoPublish: aiAutoPublish,
       });
@@ -2244,11 +2247,13 @@ export function TeacherDbqManager() {
               value={aiExamFormat}
               onChange={(e) => setAiExamFormat(e.target.value as DbqExamFormat)}
             >
-              {DBQ_EXAM_FORMATS.map((fmt) => (
-                <option key={fmt} value={fmt}>
-                  {DBQ_EXAM_FORMAT_LABELS[fmt]}
-                </option>
-              ))}
+              {DBQ_EXAM_FORMATS.filter((fmt) => DBQ_EXAM_FORMAT_SPECS[fmt].stage === aiStage).map(
+                (fmt) => (
+                  <option key={fmt} value={fmt}>
+                    {DBQ_EXAM_FORMAT_LABELS[fmt]}
+                  </option>
+                ),
+              )}
             </select>
           </label>
 
@@ -2415,9 +2420,9 @@ export function TeacherDbqManager() {
                               setAiAttachedMediaIds((prev) =>
                                 prev.includes(m.id)
                                   ? prev.filter((id) => id !== m.id)
-                                  : prev.length < 2
+                                  : prev.length < 4
                                     ? [...prev, m.id]
-                                    : [prev[1], m.id],
+                                    : [...prev.slice(1), m.id],
                               )
                             }
                           >
@@ -2439,6 +2444,14 @@ export function TeacherDbqManager() {
                 onChange={(e) => setAiUseWebSources(e.target.checked)}
               />
               <span>參考權威官網文字</span>
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={aiPreferNonText}
+                onChange={(e) => setAiPreferNonText(e.target.checked)}
+              />
+              <span>優先配對已核實圖像／數據史料</span>
             </label>
             <label className="inline-flex cursor-pointer items-center gap-2">
               <input

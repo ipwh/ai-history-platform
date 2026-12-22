@@ -16,6 +16,33 @@
 
 ---
 
+## [未發布] — 2026-12-22（五十三）：DBQ 及論述題生成對齊公開試規格、介面精簡與移除論述 Beta 標示
+
+### 新增
+
+- **DBQ 擬卷規格（`examFormat`）全面對齊**：於 [dbq-types.ts](src/lib/dbq-types.ts) 新增 `DBQ_EXAM_FORMAT_SPECS`，涵蓋 `junior-quick`（6 分：`(a)2 + (b)4`，1–2 則資料）、`junior-exam`（12 分：`2+4+6`，1–2 則資料）、`senior-dse`（15 分：`3+4+8`，2–3 則資料）及 `inquiry-multi`（15 分：`2+3+4+6`，必須 4 則不同類型資料及 4 步 `inquirySteps`）；[dbq-generator.ts](src/server/services/dbq-generator.ts) 的提示詞、正規化、驗證、重試及 mock 路徑均按規格分流，並自動補齊分題及配分。
+- **9 類史料與長度規格自動重試**：涵蓋 `text`、`cartoon`、`poster`、`table`、`speech`、`map`、`photo`、`chart`、`dialogue`；`listDbqSourceLengthWarnings` 檢查過短／過長史料，生成時升級為自動重試條件；同時加入全文字題組警示。
+- **結構化出處 `provenanceMeta`**：新增 `author`、`year`、`publisher`、`audience`、`purpose` 欄位、年份推斷及生成提示，並於作答工作台顯示；史料評估題提示詞要求提供年份及作者／機構脈絡。
+- **論述題 `questionFormat` 與 `maxMarks` 規格**：於 [essay-types.ts](src/lib/essay-types.ts) 新增 `ESSAY_QUESTION_FORMAT_SPECS`，涵蓋 `standard`（25 分）、`direct-discussion`、`two-part`、`junior-short`（6 分）、`junior-structured`（8 分）、`empathy-writing`；[essay-generator.ts](src/server/services/essay-generator.ts) 提示詞、mock、配分及 [essay-feedback.ts](src/server/services/essay-feedback.ts) 回饋提示均按題式調整。
+- **題庫擴充及 metadata 持久化**：
+  - DBQ 由 110 題擴充至 **121 題組**（高中 58 題：55 題 `senior-dse` ＋ 3 題 `inquiry-multi`；初中 63 題：60 題 `junior-exam` ＋ 3 題 `junior-quick`），新增多史料探究及快練示例、7 題全文字題組加入數據／圖像組合、全部補上微技能標籤及 `provenanceMeta`（[dbq-starter-prompts.ts](src/server/seed/dbq-starter-prompts.ts)）；[dbq.ts](src/server/repositories/dbq.ts) 冪等回填 `examFormat`／`subSkills`／`inquirySteps`。
+  - 論述題由 140 題擴充至 **154 題**（高中 79 題 ＋ 初中 75 題），新增 `two-part`／`direct-discussion`／`empathy-writing` 示例各 3 題（[essay-starter-prompts.ts](src/server/seed/essay-starter-prompts.ts)）；[essays.ts](src/server/repositories/essays.ts) 冪等回填 `questionFormat`／`maxMarks`。
+- **新增測試**：[tests/dbq-essay-format-coverage.test.ts](tests/dbq-essay-format-coverage.test.ts) 覆蓋 4 種 DBQ 規格、6 種論述題式、5 個微技能、9 種資料類型、資料長度重試及 `provenanceMeta`；並更新相關 DBQ 測試 fixture 以符合長度重試要求。
+
+### 變更
+
+- **進階訓練介面精簡**：[AdvancedSectionTabs.tsx](src/components/AdvancedSectionTabs.tsx) 及 [globals.css](src/app/globals.css) 縮短切換卡；[DbqHubView.tsx](src/components/DbqHubView.tsx) 將 AI 表單選項收於「更多選項」，並要求學生**自行點選練習範圍／主題（不預設全選，未選取不能生成）**；[EssayHubView.tsx](src/components/EssayHubView.tsx) 將跨課題及題式選項收於「更多選項」並精簡卡片文字；[EssayRubricPanel.tsx](src/components/EssayRubricPanel.tsx) 及 [EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 縮短說明。
+- **移除論述題 Beta 標示**：更新 `/essay` 頁面、工作台、學習記錄、教師論述題管理、學伴返回連結、種子註解及 [docs/dse-essay-self-study.md](docs/dse-essay-self-study.md)；AI 歷史學伴的 Beta 標示維持不變。
+- **文件對齊**：更新 [README.md](README.md) 題庫數量、題式規格、範圍狀態與功能描述，以及 [docs/dbq-self-study.md](docs/dbq-self-study.md) 的 121 題分佈及手動選取流程。
+
+### 驗證
+
+- `npm run typecheck` 通過。
+- `npm run lint` 通過（0 錯誤，1 項既有警告：`scripts/verify-questionbank-sync.ts`）。
+- `npm test` 通過：204 個測試檔，3,066 項通過、4 項略過。
+
+---
+
 ## [未發布] — 2026-12-22（五十二）：DBQ 上載與儲存限制加固、跨階段史料精準分流
 
 ### 新增

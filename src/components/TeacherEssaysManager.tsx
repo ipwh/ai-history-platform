@@ -11,11 +11,16 @@ import {
   ESSAY_PROMPT_STAGES,
   ESSAY_PROMPT_STAGE_LABELS,
   ESSAY_PROMPT_STATUS_LABELS,
+  ESSAY_QUESTION_FORMATS,
+  ESSAY_QUESTION_FORMAT_LABELS,
+  ESSAY_QUESTION_FORMAT_SPECS,
   ESSAY_STAGE_SHORT_LABELS,
   ESSAY_STAGES,
   ESSAY_TYPE_LABELS,
   ESSAY_TYPES,
+  normalizeEssayQuestionFormat,
   type EssayPromptStage,
+  type EssayQuestionFormat,
   type EssayPromptStatus,
   type EssayPromptTeacher,
   type EssayReferenceSample,
@@ -50,6 +55,7 @@ export function TeacherEssaysManager() {
   const [genStage, setGenStage] = useState<EssayPromptStage>("senior");
   const [genTopicIds, setGenTopicIds] = useState<string[]>(["hs-topic-1"]);
   const [genType, setGenType] = useState<EssayType>("factor-weighing");
+  const [genQuestionFormat, setGenQuestionFormat] = useState<EssayQuestionFormat>("standard");
   const [genRefIds, setGenRefIds] = useState<string[]>([]);
   const [genCustomFocus, setGenCustomFocus] = useState("");
   const [generating, setGenerating] = useState(false);
@@ -180,6 +186,7 @@ export function TeacherEssaysManager() {
         stage: genStage,
         topicIds: genTopicIds,
         essayType: genType,
+        questionFormat: effectiveGenFormat,
         referenceSampleIds: genRefIds,
         customFocus: genCustomFocus.trim() || undefined,
       });
@@ -314,23 +321,30 @@ export function TeacherEssaysManager() {
   function handleGenStageChange(nextStage: EssayPromptStage) {
     setGenStage(nextStage);
     setGenTopicIds(nextStage === "junior" ? ["topic-1"] : ["hs-topic-1"]);
+    setGenQuestionFormat(normalizeEssayQuestionFormat(nextStage, null));
     if (nextStage === "junior") setGenRefIds([]);
   }
 
   const genTopicOptions = genStage === "junior" ? JUNIOR_TOPICS_IN_ORDER : SENIOR_CURRICULUM_TOPICS;
+  const genQuestionFormats = ESSAY_QUESTION_FORMATS.filter(
+    (fmt) => ESSAY_QUESTION_FORMAT_SPECS[fmt].stage === genStage,
+  );
+  const effectiveGenFormat = genQuestionFormats.includes(genQuestionFormat)
+    ? genQuestionFormat
+    : normalizeEssayQuestionFormat(genStage, null);
 
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-2xl font-bold">✍️ 高中 DSE 論述自學管理 (Beta) 與公開試參考</h1>
+          <h1 className="text-2xl font-bold">✍️ 高中 DSE 論述自學管理與公開試參考</h1>
           <p className="text-xs text-gray-600 mt-1">
             管理高中論述題庫、教師專用公開試參考及班別表現分析。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href="/essay" className="btn text-xs">
-            預覽學生端論述工作坊 (Beta) →
+            預覽學生端論述工作坊 →
           </Link>
           <Link href="/teacher" className="btn text-xs">
             返回教師端
@@ -631,7 +645,9 @@ export function TeacherEssaysManager() {
           </div>
 
           <label className="flex flex-col gap-1 text-sm">
-            <span className="font-semibold">2. 選擇 DSE 卷二題型</span>
+            <span className="font-semibold">
+              {genStage === "junior" ? "2. 選擇初中論述題型" : "2. 選擇 DSE 卷二題型"}
+            </span>
             <select
               className="input"
               value={genType}
@@ -640,6 +656,21 @@ export function TeacherEssaysManager() {
               {ESSAY_TYPES.map((t) => (
                 <option key={t} value={t}>
                   {ESSAY_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="font-semibold">2b. 題式規格</span>
+            <select
+              className="input"
+              value={effectiveGenFormat}
+              onChange={(e) => setGenQuestionFormat(e.target.value as EssayQuestionFormat)}
+            >
+              {genQuestionFormats.map((fmt) => (
+                <option key={fmt} value={fmt}>
+                  {ESSAY_QUESTION_FORMAT_LABELS[fmt]}（{ESSAY_QUESTION_FORMAT_SPECS[fmt].defaultMarks} 分）
                 </option>
               ))}
             </select>

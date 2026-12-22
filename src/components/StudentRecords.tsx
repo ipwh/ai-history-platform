@@ -219,7 +219,7 @@ export function StudentRecords() {
               className={`btn text-xs ${activeTab === "essay" ? "btn-primary" : ""}`}
               onClick={() => setActiveTab("essay")}
             >
-              ✍️ 論述自學記錄 (Beta)（獨立統計）
+              ✍️ 論述自學記錄（獨立統計）
             </button>
           </div>
         ) : null}

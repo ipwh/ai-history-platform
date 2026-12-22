@@ -1,6 +1,12 @@
 import { z } from "zod";
 
-import { essayPromptStageSchema, essayTypeSchema, type EssayPromptStage } from "@/lib/essay-types";
+import {
+  essayPromptStageSchema,
+  essayQuestionFormatSchema,
+  essayTypeSchema,
+  normalizeEssayQuestionFormat,
+  type EssayPromptStage,
+} from "@/lib/essay-types";
 import { isAuthEnabled } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody } from "@/server/http";
 import { getPublishedEssayPromptForStudent } from "@/server/repositories/essays";
@@ -19,6 +25,7 @@ const studentGenerateEssaySchema = z.object({
   topicIds: z.array(z.string().trim().min(1)).min(1, "請至少選擇一個課題").max(2),
   sectionIds: z.array(z.string().trim().min(1)).optional(),
   essayType: essayTypeSchema,
+  questionFormat: essayQuestionFormatSchema.optional(),
   customFocus: z.string().trim().max(200).optional(),
   learnerId: z.string().trim().optional(),
 });
@@ -73,6 +80,7 @@ export async function POST(request: Request) {
       topicIds: body.topicIds,
       sectionIds: body.sectionIds,
       essayType: body.essayType,
+      questionFormat: normalizeEssayQuestionFormat(effectiveStage, body.questionFormat),
       customFocus: body.customFocus,
       actorEmail: `student:${actor.learnerId}`,
       status: "published",

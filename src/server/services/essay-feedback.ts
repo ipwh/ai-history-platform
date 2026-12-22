@@ -1161,7 +1161,13 @@ function buildFeedbackMessages(input: {
           ? "（直述與追溯解釋題：重點評核多面向闡述、時序覆蓋與史論結合，不強求他因反方）"
           : input.prompt.questionFormat === "two-part"
             ? "（雙問題／互動題：必須均衡回應兩部份或雙向因果，漏答其一即屬缺必答面向）"
-            : ""
+            : input.prompt.questionFormat === "empathy-writing"
+              ? "（歷史代入與想像寫作：須符合角色身分、時代口吻與史實，不可出現現代穿越用語）"
+              : input.prompt.questionFormat === "junior-short"
+                ? "（初中短論述 4–7 分：聚焦雙面向／因果要點並輔以準確史實）"
+                : input.prompt.questionFormat === "junior-structured"
+                  ? "（初中結構化論述 8–10 分：引入＋兩大論點＋小結，段落分明）"
+                  : ""
       }`
     : "";
   const paragraphModeHint =

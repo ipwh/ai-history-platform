@@ -6,11 +6,15 @@ import { useEffect, useMemo, useState } from "react";
 import {
   DBQ_DATA_FORMATS,
   DBQ_DATA_FORMAT_LABELS,
+  DBQ_EXAM_FORMATS,
+  DBQ_EXAM_FORMAT_LABELS,
+  DBQ_EXAM_FORMAT_SPECS,
   DBQ_SKILLS,
   DBQ_SKILL_META,
   DBQ_SUB_SKILLS,
   DBQ_SUB_SKILL_LABELS,
   type DbqDataFormat,
+  type DbqExamFormat,
   type DbqPromptListItem,
   type DbqPromptPublic,
   type DbqSkill,
@@ -129,10 +133,10 @@ export function DbqHubView({
   const [aiFocus, setAiFocus] = useState("");
   const [aiSectionIds, setAiSectionIds] = useState<string[]>([]);
   const [aiSubSkills, setAiSubSkills] = useState<DbqSubSkill[]>([]);
+  const [aiExamFormat, setAiExamFormat] = useState<DbqExamFormat>("junior-exam");
   const [aiDataFormat, setAiDataFormat] = useState<DbqDataFormat>("auto");
   const [preferNonText, setPreferNonText] = useState(true);
   const [useWebSources, setUseWebSources] = useState(true);
-  const [aiCapabilities, setAiCapabilities] = useState<DbqAiCapabilities | null>(null);
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [generatedPrompt, setGeneratedPrompt] = useState<{
@@ -149,9 +153,6 @@ export function DbqHubView({
       .then((data) => {
         if (!active) return;
         setPrompts(data.prompts);
-        if (data.aiCapabilities) {
-          setAiCapabilities(data.aiCapabilities);
-        }
         const params = new URLSearchParams(window.location.search);
         const urlStage = params.get("stage");
         const urlTopic = params.get("topic");
@@ -199,6 +200,12 @@ export function DbqHubView({
   }, [initialStage, initialJuniorLevel]);
 
   const stage: DbqStage = gradeBand === "senior" ? "senior" : "junior";
+  const stageExamFormats = DBQ_EXAM_FORMATS.filter(
+    (fmt) => DBQ_EXAM_FORMAT_SPECS[fmt].stage === stage,
+  );
+  const effectiveExamFormat = stageExamFormats.includes(aiExamFormat)
+    ? aiExamFormat
+    : stageExamFormats[0];
   const gradeTopicOptions = useMemo(() => topicsForGrade(gradeBand), [gradeBand]);
   const selectedTopic = useMemo(
     () => gradeTopicOptions.find((topic) => topic.id === selectedTopicId) ?? null,
@@ -268,6 +275,10 @@ export function DbqHubView({
     setGenError(null);
   }
 
+  function handleToggleAiPanel() {
+    setShowAiPanel((prev) => !prev);
+  }
+
   function toggleAiSection(sectionId: string) {
     setAiSectionIds((current) =>
       current.includes(sectionId)
@@ -280,7 +291,11 @@ export function DbqHubView({
 
   async function handleStudentGenerate(e: React.FormEvent) {
     e.preventDefault();
-    if (!canGenerateAi || aiSectionIds.length === 0) {
+    if (!canGenerateAi) {
+      setGenError("請先選擇課題。");
+      return;
+    }
+    if (aiSectionIds.length === 0) {
       setGenError("請先選擇至少一個練習範圍。");
       return;
     }
@@ -298,6 +313,7 @@ export function DbqHubView({
         topicId: selectedTopicId,
         sectionIds: aiSectionIds,
         skillType: chosenSkill,
+        examFormat: effectiveExamFormat,
         ...(aiSubSkills.length > 0 ? { subSkills: aiSubSkills } : {}),
         ...(aiDataFormat !== "auto" ? { preferredDataFormat: aiDataFormat } : {}),
         preferNonTextFromLibrary: preferNonText,
@@ -332,9 +348,9 @@ export function DbqHubView({
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="badge badge-success">曾提交批改：{practicedCount} 題</span>
+            <span className="badge badge-success">已練：{practicedCount} 題</span>
             <Link href="/study" className="btn btn-sm">
-              📚 課題脈絡與雙語詞彙
+              📚 課題筆記
             </Link>
           </div>
         </div>
@@ -417,7 +433,7 @@ export function DbqHubView({
           <button
             type="button"
             className="btn btn-sm"
-            onClick={() => setShowAiPanel((prev) => !prev)}
+            onClick={handleToggleAiPanel}
           >
             {showAiPanel ? "收起 AI 出題" : "✨ AI 自訂出題"}
           </button>
@@ -426,55 +442,17 @@ export function DbqHubView({
 
       {showAiPanel && (
         <form onSubmit={handleStudentGenerate} className="card card--accent space-y-3">
-          <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">✨ AI 自訂出題</h3>
-            {!canGenerateAi && <p className="text-meta">請先選擇課題。</p>}
+            {!canGenerateAi && <span className="text-meta">請先選擇課題</span>}
           </div>
 
           {canGenerateAi && (
-            <div className="space-y-3 rounded-lg border border-slate-200 bg-white/80 p-3 text-xs">
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-700">
-                    練習範圍（已選 {aiSectionIds.length}／{practiceRangeSections.length} 個主題）
-                  </span>
-                  {practiceRangeSections.length > 1 && (
-                    <span className="flex items-center gap-3">
-                      {aiSectionIds.length < practiceRangeSections.length && (
-                        <button
-                          type="button"
-                          className="underline"
-                          style={{ color: "var(--accent)" }}
-                          disabled={generating}
-                          onClick={() => {
-                            setAiSectionIds(practiceRangeSections.map((section) => section.id));
-                            setGeneratedPrompt(null);
-                            setGenError(null);
-                          }}
-                        >
-                          全選
-                        </button>
-                      )}
-                      {aiSectionIds.length > 0 && (
-                        <button
-                          type="button"
-                          className="underline"
-                          style={{ color: "var(--text-muted)" }}
-                          disabled={generating}
-                          onClick={() => {
-                            setAiSectionIds([]);
-                            setGeneratedPrompt(null);
-                            setGenError(null);
-                          }}
-                        >
-                          清除
-                        </button>
-                      )}
-                    </span>
-                  )}
-                </div>
-                {practiceRangeSections.length > 0 ? (
-                  <div className="choice-grid" role="group" aria-label="DBQ 練習範圍">
+            <div className="space-y-3 text-xs">
+              {practiceRangeSections.length > 0 && (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-slate-700">練習範圍</span>
                     {practiceRangeSections.map((section) => {
                       const selected = aiSectionIds.includes(section.id);
                       return (
@@ -492,19 +470,17 @@ export function DbqHubView({
                       );
                     })}
                   </div>
-                ) : (
-                  <p className="text-meta">此課題暫未設定練習範圍。</p>
-                )}
-                {aiSectionIds.length === 0 && (
-                  <p className="text-meta">請至少選擇一個主題，生成內容會聚焦於所選範圍。</p>
-                )}
-              </div>
+                  {aiSectionIds.length === 0 && (
+                    <p className="text-meta">請自行選擇至少一個主題。</p>
+                  )}
+                </div>
+              )}
 
               <label className="block space-y-1">
                 <span className="font-semibold text-slate-700">自訂焦點（選填）</span>
                 <textarea
                   rows={2}
-                  className="input min-h-[76px] w-full text-sm leading-relaxed"
+                  className="input min-h-[64px] w-full text-sm leading-relaxed"
                   placeholder={
                     stage === "senior"
                       ? "例如：冷戰緩和、戰後香港公屋、改革開放"
@@ -515,72 +491,86 @@ export function DbqHubView({
                 />
               </label>
 
-              <div className="space-y-1">
-                <span className="font-semibold text-slate-700">題型能力（選填）</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {DBQ_SUB_SKILLS.map((sub) => {
-                    const selected = aiSubSkills.includes(sub);
-                    return (
-                      <button
-                        key={sub}
-                        type="button"
-                        className={`chip ${selected ? "chip--selected" : ""}`}
-                        onClick={() =>
-                          setAiSubSkills((prev) =>
-                            prev.includes(sub) ? prev.filter((item) => item !== sub) : [...prev, sub],
-                          )
-                        }
-                      >
-                        {DBQ_SUB_SKILL_LABELS[sub]}
-                      </button>
-                    );
-                  })}
+              <details className="rounded-lg border border-slate-200 bg-white/80 px-3 py-2">
+                <summary className="cursor-pointer font-semibold text-slate-700">
+                  更多選項（規格・技能・數據・來源）
+                </summary>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <label className="block space-y-1">
+                    <span className="font-semibold text-slate-700">擬卷規格</span>
+                    <select
+                      className="input text-xs"
+                      value={effectiveExamFormat}
+                      onChange={(e) => setAiExamFormat(e.target.value as DbqExamFormat)}
+                    >
+                      {stageExamFormats.map((fmt) => (
+                        <option key={fmt} value={fmt}>
+                          {DBQ_EXAM_FORMAT_LABELS[fmt]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="block space-y-1">
+                    <span className="font-semibold text-slate-700">數據呈現</span>
+                    <select
+                      className="input text-xs"
+                      value={aiDataFormat}
+                      onChange={(e) => setAiDataFormat(e.target.value as DbqDataFormat)}
+                    >
+                      {DBQ_DATA_FORMATS.map((fmt) => (
+                        <option key={fmt} value={fmt}>
+                          {DBQ_DATA_FORMAT_LABELS[fmt]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
-              </div>
 
-              <label className="block space-y-1">
-                <span className="font-semibold text-slate-700">數據呈現（選填）</span>
-                <select
-                  className="input text-xs"
-                  value={aiDataFormat}
-                  onChange={(e) => setAiDataFormat(e.target.value as DbqDataFormat)}
-                >
-                  {DBQ_DATA_FORMATS.map((fmt) => (
-                    <option key={fmt} value={fmt}>
-                      {DBQ_DATA_FORMAT_LABELS[fmt]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <div className="mt-2 space-y-1">
+                  <span className="font-semibold text-slate-700">題型能力</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DBQ_SUB_SKILLS.map((sub) => {
+                      const selected = aiSubSkills.includes(sub);
+                      return (
+                        <button
+                          key={sub}
+                          type="button"
+                          className={`chip ${selected ? "chip--selected" : ""}`}
+                          onClick={() =>
+                            setAiSubSkills((prev) =>
+                              prev.includes(sub)
+                                ? prev.filter((item) => item !== sub)
+                                : [...prev, sub],
+                            )
+                          }
+                        >
+                          {DBQ_SUB_SKILL_LABELS[sub]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-              <div className="space-y-2 text-slate-700">
-                <label className="flex cursor-pointer flex-wrap items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={preferNonText}
-                    onChange={(e) => setPreferNonText(e.target.checked)}
-                  />
-                  <span>優先使用已核實圖像／數據史料</span>
-                  {aiCapabilities && (
-                    <span className="text-[11px] text-slate-500">
-                      （{aiCapabilities.verifiedMediaCountsByTopic[selectedTopicId] ?? 0} 件）
-                    </span>
-                  )}
-                </label>
-                <label className="flex cursor-pointer flex-wrap items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={useWebSources}
-                    onChange={(e) => setUseWebSources(e.target.checked)}
-                  />
-                  <span>參考權威官網文字</span>
-                  {aiCapabilities && (
-                    <span className="text-[11px] text-slate-500">
-                      （{aiCapabilities.webSourcesEnabled ? "已啟用" : "未啟用"}）
-                    </span>
-                  )}
-                </label>
-              </div>
+                <div className="mt-2 flex flex-wrap gap-3 text-slate-700">
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={preferNonText}
+                      onChange={(e) => setPreferNonText(e.target.checked)}
+                    />
+                    <span>優先使用已核實圖像／數據史料</span>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={useWebSources}
+                      onChange={(e) => setUseWebSources(e.target.checked)}
+                    />
+                    <span>參考權威官網文字</span>
+                  </label>
+                </div>
+              </details>
             </div>
           )}
 
@@ -593,7 +583,7 @@ export function DbqHubView({
               {generating
                 ? "生成中…"
                 : aiSectionIds.length === 0
-                  ? "請先選擇練習範圍"
+                  ? "請先選擇範圍"
                   : "✨ 生成新題"}
             </button>
           </div>
@@ -608,12 +598,6 @@ export function DbqHubView({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-950">
               <div className="space-y-1">
                 <p className="font-bold">已生成：{generatedPrompt.prompt.title}</p>
-                {generatedPrompt.meta && (
-                  <div className="flex flex-wrap gap-1.5 text-[11px] text-emerald-900">
-                    <span className="badge">已核實素材 {generatedPrompt.meta.matchedVerifiedMediaCount} 件</span>
-                    <span className="badge">官網文字 {generatedPrompt.meta.webSourcesCount} 則</span>
-                  </div>
-                )}
                 {generatedPrompt.warnings.length > 0 && (
                   <p className="text-xs text-emerald-800">{generatedPrompt.warnings.join("；")}</p>
                 )}

@@ -227,10 +227,18 @@ export function ensureStarterDbqPrompts(): void {
   const insert = db.prepare(
     `INSERT OR IGNORE INTO dbq_prompts
      (id, title, stage, topic_id, section_ids_json, skill_type, sources_json, sub_questions_json,
-      rubric_notes, status, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', 'system', ?, ?)`,
+      rubric_notes, status, created_by, metadata_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'published', 'system', ?, ?, ?)`,
   );
   const now = nowIso();
+  const buildStarterMetadata = (seed: (typeof STARTER_DBQ_PROMPTS)[number]) =>
+    JSON.stringify({
+      ...(seed.examFormat ? { examFormat: seed.examFormat } : {}),
+      ...(seed.subSkills && seed.subSkills.length > 0 ? { subSkills: seed.subSkills } : {}),
+      ...(seed.inquirySteps && seed.inquirySteps.length > 0
+        ? { inquirySteps: seed.inquirySteps }
+        : {}),
+    });
   for (const seed of STARTER_DBQ_PROMPTS) {
     insert.run(
       seed.id,
@@ -242,9 +250,19 @@ export function ensureStarterDbqPrompts(): void {
       JSON.stringify(seed.sources),
       JSON.stringify(seed.subQuestions),
       seed.rubricNotes,
+      buildStarterMetadata(seed),
       now,
       now,
     );
+  }
+
+  // 冪等補填既有系統種子題的 metadata（examFormat／subSkills／inquirySteps）
+  const backfillMetaStmt = db.prepare(
+    `UPDATE dbq_prompts SET metadata_json = ?, updated_at = ?
+     WHERE id = ? AND created_by = 'system' AND (metadata_json IS NULL OR metadata_json = '' OR metadata_json = '{}')`,
+  );
+  for (const seed of STARTER_DBQ_PROMPTS) {
+    backfillMetaStmt.run(buildStarterMetadata(seed), now, seed.id);
   }
 
   // 修正早期種子題的舊版 sectionIds 拼寫（僅更新仍為預設舊字串的系統種子）
@@ -295,7 +313,7 @@ export function ensureStarterDbqPrompts(): void {
     }
   }
 
-  // 冪等升級全部 60 題初中種子題至 (a) 2 分 ＋ (b) 4 分 ＋ (c) 6 分＝12 分三階規格
+  // 冪等升級初中種子題至對應 examFormat 規格（標準三階 12 分／快練 6 分）
   const upgradeJuniorStmt = db.prepare(
     `UPDATE dbq_prompts
      SET sub_questions_json = ?, rubric_notes = ?, updated_at = ?
@@ -309,7 +327,13 @@ export function ensureStarterDbqPrompts(): void {
     if (!existing) continue;
     const currentSubs = parseSubQuestionsTeacher(existing.sub_questions_json);
     const currentTotal = currentSubs.reduce((sum, item) => sum + item.marks, 0);
-    if (currentSubs.length < 3 || currentTotal !== 12) {
+    const expectedMarks = seed.subQuestions.map((item) => item.marks);
+    const expectedTotal = expectedMarks.reduce((sum, mark) => sum + mark, 0);
+    const needsUpgrade =
+      currentSubs.length !== seed.subQuestions.length ||
+      currentTotal !== expectedTotal ||
+      currentSubs.some((item, index) => item.marks !== expectedMarks[index]);
+    if (needsUpgrade) {
       upgradeJuniorStmt.run(
         JSON.stringify(seed.subQuestions),
         seed.rubricNotes,

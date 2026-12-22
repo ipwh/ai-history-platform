@@ -11,13 +11,18 @@ import {
 } from "@/lib/essay-access";
 import {
   ESSAY_GRADE_BAND_META,
+  ESSAY_QUESTION_FORMATS,
+  ESSAY_QUESTION_FORMAT_LABELS,
+  ESSAY_QUESTION_FORMAT_SPECS,
   ESSAY_STAGE_SHORT_LABELS,
   ESSAY_STAGES,
   ESSAY_TYPE_LABELS,
   ESSAY_TYPES,
+  normalizeEssayQuestionFormat,
   type EssayGradeBand,
   type EssayPromptPublic,
   type EssayPromptStage,
+  type EssayQuestionFormat,
   type EssayType,
 } from "@/lib/essay-types";
 import { ALL_CURRICULUM_TOPICS, CURRICULUM_TOPICS } from "@/server/seed/curriculum";
@@ -127,6 +132,7 @@ export function EssayHubView({
 
   const [aiSecondaryTopicId, setAiSecondaryTopicId] = useState<string>("");
   const [aiFocus, setAiFocus] = useState("");
+  const [aiQuestionFormat, setAiQuestionFormat] = useState<EssayQuestionFormat | "auto">("auto");
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState<unknown>(null);
   const [generatedEssay, setGeneratedEssay] = useState<{
@@ -212,6 +218,13 @@ export function EssayHubView({
       ? gradeChoice
       : "senior";
   const currentStage: EssayPromptStage = effectiveGrade === "senior" ? "senior" : "junior";
+  const stageQuestionFormats = ESSAY_QUESTION_FORMATS.filter(
+    (fmt) => ESSAY_QUESTION_FORMAT_SPECS[fmt].stage === currentStage,
+  );
+  const effectiveAiQuestionFormat: EssayQuestionFormat =
+    aiQuestionFormat !== "auto" && stageQuestionFormats.includes(aiQuestionFormat)
+      ? aiQuestionFormat
+      : normalizeEssayQuestionFormat(currentStage, null);
 
   const visibleGradeChoices = isS3Bridge
     ? GRADE_CHOICES.filter((g) => g.stage === "junior")
@@ -275,9 +288,6 @@ export function EssayHubView({
   const completedCount = stagePrompts.filter((p) =>
     p.progress.completedStages.some((st) => isStageAllowedInMode(st, effectiveMode)),
   ).length;
-  const fullCompletedCount = stagePrompts.filter((p) =>
-    p.progress.completedStages.includes("full"),
-  ).length;
 
   const canGenerateAi = topicFilter !== "all";
   const showGradeSelect = visibleGradeChoices.length > 1;
@@ -315,6 +325,7 @@ export function EssayHubView({
         stage: currentStage,
         topicIds,
         essayType: chosenType,
+        questionFormat: effectiveAiQuestionFormat,
         customFocus: aiFocus.trim() || undefined,
         learnerId,
       });
@@ -364,16 +375,13 @@ export function EssayHubView({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900">
-              📚 歷史論述題庫（{isS3Bridge || currentStage === "junior" ? "初中" : "高中 DSE"} · {stagePrompts.length} 題）
+              📚 論述題庫（{isS3Bridge || currentStage === "junior" ? "初中" : "高中 DSE"} · {stagePrompts.length} 題）
             </h2>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="badge badge-success">曾練習：{completedCount} 題</span>
-            {!isS3Bridge && currentStage === "senior" ? (
-              <span className="badge">完成完整論述：{fullCompletedCount} 題</span>
-            ) : null}
+            <span className="badge badge-success">已練：{completedCount} 題</span>
             <Link href="/records?tab=essay" className="btn btn-sm">
-              📄 我的論述記錄與 PDF 匯出
+              📄 我的記錄
             </Link>
           </div>
         </div>
@@ -501,29 +509,12 @@ export function EssayHubView({
           </div>
 
           {canGenerateAi ? (
-            <div className="grid gap-3 rounded-lg border border-slate-200 bg-white/80 p-3 text-xs sm:grid-cols-2">
-              <label className="flex flex-col gap-1">
-                <span className="font-semibold text-slate-700">跨課題配搭（選填）</span>
-                <select
-                  className="input"
-                  value={aiSecondaryTopicId}
-                  onChange={(e) => setAiSecondaryTopicId(e.target.value)}
-                >
-                  <option value="">單一課題</option>
-                  {secondaryTopicPool
-                    .filter((t) => t.id !== topicFilter)
-                    .map((topic) => (
-                      <option key={topic.id} value={topic.id}>
-                        {topic.title}
-                      </option>
-                    ))}
-                </select>
-              </label>
+            <div className="space-y-3 text-xs">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold text-slate-700">自訂焦點（選填）</span>
                 <textarea
                   rows={2}
-                  className="input min-h-[76px] w-full text-sm leading-relaxed"
+                  className="input min-h-[64px] w-full text-sm leading-relaxed"
                   placeholder={
                     currentStage === "junior"
                       ? "例如：一次大戰成因、冷戰起源、文藝復興"
@@ -533,6 +524,44 @@ export function EssayHubView({
                   onChange={(e) => setAiFocus(e.target.value)}
                 />
               </label>
+              <details className="rounded-lg border border-slate-200 bg-white/80 px-3 py-2">
+                <summary className="cursor-pointer font-semibold text-slate-700">
+                  更多選項（跨課題・題式）
+                </summary>
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="font-semibold text-slate-700">跨課題配搭</span>
+                    <select
+                      className="input"
+                      value={aiSecondaryTopicId}
+                      onChange={(e) => setAiSecondaryTopicId(e.target.value)}
+                    >
+                      <option value="">單一課題</option>
+                      {secondaryTopicPool
+                        .filter((t) => t.id !== topicFilter)
+                        .map((topic) => (
+                          <option key={topic.id} value={topic.id}>
+                            {topic.title}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="font-semibold text-slate-700">題式規格</span>
+                    <select
+                      className="input"
+                      value={effectiveAiQuestionFormat}
+                      onChange={(e) => setAiQuestionFormat(e.target.value as EssayQuestionFormat)}
+                    >
+                      {stageQuestionFormats.map((fmt) => (
+                        <option key={fmt} value={fmt}>
+                          {ESSAY_QUESTION_FORMAT_LABELS[fmt]}（{ESSAY_QUESTION_FORMAT_SPECS[fmt].defaultMarks} 分）
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </details>
             </div>
           ) : null}
 
@@ -583,7 +612,7 @@ export function EssayHubView({
             </button>
           }
         >
-          可更改篩選或使用 AI 出題。
+          請更改篩選或使用 AI 出題。
         </EmptyState>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
@@ -606,30 +635,39 @@ export function EssayHubView({
                     </span>
                     <span className="badge">{ESSAY_TYPE_LABELS[prompt.essayType]}</span>
                     {prompt.isPersonalAi ? (
-                      <span className="badge">✨ AI 自訂練習</span>
-                    ) : (
-                      <span className="badge badge-success">🏛️ 平台精選</span>
-                    )}
+                      <span className="badge">✨ AI 自訂</span>
+                    ) : null}
                     {prompt.timeSpan ? (
-                      <span className="badge">時期：{prompt.timeSpan}</span>
+                      <span className="text-meta">{prompt.timeSpan}</span>
                     ) : null}
                   </div>
 
                   <h2 className="text-base font-bold leading-snug">{prompt.title}</h2>
-                  <p className="text-sm leading-relaxed text-slate-700">{prompt.promptText}</p>
+                  <p
+                    className="text-sm leading-relaxed text-slate-700"
+                    style={{
+                      display: "-webkit-box",
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: "vertical",
+                      overflow: "hidden",
+                    }}
+                  >
+                    {prompt.promptText}
+                  </p>
 
-                  <div className="flex flex-wrap gap-1 text-xs text-slate-500">
-                    {prompt.topicIds.map((topicId) => (
-                      <span key={topicId} className="badge">
-                        {ALL_TOPIC_MAP.get(topicId) ?? topicId}
-                      </span>
-                    ))}
-                  </div>
+                  {prompt.topicIds.length > 1 ? (
+                    <div className="flex flex-wrap gap-1 text-xs text-slate-500">
+                      {prompt.topicIds.map((topicId) => (
+                        <span key={topicId} className="badge">
+                          {ALL_TOPIC_MAP.get(topicId) ?? topicId}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="flex flex-col gap-2 pt-2 border-t" style={{ borderColor: "var(--border)" }}>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-meta">階段進度：</span>
                     {visibleStages.map((stage) => {
                       const done = prompt.progress.completedStages.includes(stage);
                       const inDraft = prompt.progress.draftStages.includes(stage);

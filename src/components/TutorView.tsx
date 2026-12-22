@@ -898,7 +898,7 @@ export function TutorView({
         <div className="practice-return" role="navigation" aria-label="返回練習">
           <Link className="btn btn-primary" href={returnHref}>
             {returnHref.startsWith("/essay")
-              ? "← 返回論述自學 (Beta) 工作台"
+              ? "← 返回論述自學工作台"
               : returnHref.startsWith("/dbq")
                 ? "← 返回資料回應題工作台"
                 : "← 返回這題繼續作答"}

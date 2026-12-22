@@ -12,8 +12,11 @@ import { z } from "zod";
 
 import {
   ESSAY_QUESTION_FORMAT_LABELS,
+  ESSAY_QUESTION_FORMAT_SPECS,
   ESSAY_TYPE_LABELS,
   essayBlueprintSchema,
+  essayQuestionFormatDefaultMarks,
+  normalizeEssayQuestionFormat,
   essayStudentHintsSchema,
   type EssayBlueprint,
   type EssayPromptStage,
@@ -179,6 +182,8 @@ function buildGeneratorMessages(input: {
   customFocus?: string;
 }): ChatMessage[] {
   const isJunior = input.stage === "junior";
+  const effectiveFormat = normalizeEssayQuestionFormat(input.stage, input.questionFormat);
+  const formatSpec = ESSAY_QUESTION_FORMAT_SPECS[effectiveFormat];
   const focusSummary = isJunior
     ? buildJuniorLearningFocusText(input.topicIds, input.sectionIds)
     : input.topicIds
@@ -246,7 +251,7 @@ function buildGeneratorMessages(input: {
   const userPrompt = [
     `目標階段：${isJunior ? "初中論述自學（中一至中三・審題拆解 ＋ PEEL／短論述）" : "高中 DSE 卷二（25 分制）"}`,
     `目標題型：${input.essayType}（${ESSAY_TYPE_LABELS[input.essayType]}）`,
-    input.questionFormat ? `題式規格：${ESSAY_QUESTION_FORMAT_LABELS[input.questionFormat]}` : "",
+    `題式規格：${ESSAY_QUESTION_FORMAT_LABELS[effectiveFormat]}（${formatSpec.defaultMarks} 分；${ESSAY_QUESTION_FORMAT_SPECS[effectiveFormat].stage === "junior" ? "初中" : "高中"}）\n${formatSpec.guide}`,
     !isJunior ? `高中課程學習目標：\n${seniorLearningGoalsText()}` : "",
     hotspotBlock ? `DSE 趨勢與可探討之新角度：\n${hotspotBlock}` : "",
     `目標課題學習重點：\n${focusSummary || input.topicIds.join("、")}`,
@@ -320,6 +325,7 @@ function buildMockGeneratedDraft(input: {
   stage: EssayPromptStage;
   topicIds: string[];
   essayType: EssayType;
+  questionFormat?: EssayQuestionFormat;
   snippets: MaterialSnippet[];
   customFocus?: string;
   isStudentPersonal?: boolean;
@@ -358,13 +364,24 @@ function buildMockGeneratedDraft(input: {
         comparison: `比較二十世紀相關時期${focus || topicTitles}在現代化或國際互動方面的異同，並解釋造成差異的主要原因。`,
       };
 
+  const effectiveFormat = normalizeEssayQuestionFormat(input.stage, input.questionFormat);
   const isEventOnly = input.essayType === "event-significance";
+  let promptText = promptByType[input.essayType];
+  if (effectiveFormat === "empathy-writing") {
+    promptText = `假設你是${periodLabel}身處「${focus || topicTitles}」相關事件中的一名當事人，撰寫一封書信或演講辭，向當時的社會說明你所面對的處境、選擇與感受，並反映該時代的史實與局限。`;
+  } else if (effectiveFormat === "two-part") {
+    promptText = `（1）在${periodLabel}，${focus || topicTitles}的主要發展特徵是甚麼？（2）這些特徵如何影響其後期的發展方向？試分別作答，並結合史實解釋。`;
+  } else if (effectiveFormat === "direct-discussion") {
+    promptText = `解釋${focus || topicTitles}在${periodLabel}的發展原因與主要方式，並分析其歷史影響。`;
+  } else if (effectiveFormat === "junior-short") {
+    promptText = `簡述${focus || topicTitles}在${periodLabel}的一項重要轉變，並說明其原因或影響。`;
+  }
   return {
-    title: `${focus || topicTitles}（${ESSAY_TYPE_LABELS[input.essayType]}${studentMode ? "練習" : "草稿"}）`.slice(
+    title: `${focus || topicTitles}（${ESSAY_TYPE_LABELS[input.essayType]}・${ESSAY_QUESTION_FORMAT_LABELS[effectiveFormat]}${studentMode ? "練習" : "草稿"}）`.slice(
       0,
       72,
     ),
-    promptText: promptByType[input.essayType],
+    promptText,
     timeSpan: studentMode ? defaultSpan.timeSpan : `${defaultSpan.timeSpan}（請教師依實際考點調整）`,
     studentHints: {
       timeSpanHint: "請先圈出題目所屬時期，並將該時期分成前後兩至三個階段作答。",
@@ -567,6 +584,7 @@ export async function generateEssayPromptDraft(
     input.topicIds.every((id) => SENIOR_CURRICULUM_TOPICS.some((t) => t.id === id));
 
   const stage: EssayPromptStage = input.stage ?? (allJunior ? "junior" : "senior");
+  const effectiveQuestionFormat = normalizeEssayQuestionFormat(stage, input.questionFormat);
   if (stage === "junior" && !allJunior) {
     throw new Error("初中論述自學必須選擇初中課題（課題 1 至 12，topic-1 至 topic-12）。");
   }
@@ -625,6 +643,7 @@ export async function generateEssayPromptDraft(
       stage,
       topicIds: validTopicIds,
       essayType: input.essayType,
+      questionFormat: effectiveQuestionFormat,
       snippets,
       customFocus: input.customFocus,
       isStudentPersonal: isPersonalStudentPublish,
@@ -641,7 +660,7 @@ export async function generateEssayPromptDraft(
       topicIds: validTopicIds,
       sectionIds,
       essayType: input.essayType,
-      questionFormat: input.questionFormat,
+      questionFormat: effectiveQuestionFormat,
       references: selectedReferences,
       snippets,
       customFocus: input.customFocus,
@@ -738,6 +757,7 @@ export async function generateEssayPromptDraft(
         stage,
         topicIds: validTopicIds,
         essayType: input.essayType,
+        questionFormat: effectiveQuestionFormat,
         snippets,
         customFocus: input.customFocus,
         isStudentPersonal: isPersonalStudentPublish,
@@ -764,6 +784,7 @@ export async function generateEssayPromptDraft(
       stage,
       topicIds: validTopicIds,
       essayType: input.essayType,
+      questionFormat: effectiveQuestionFormat,
       snippets,
       customFocus: input.customFocus,
       isStudentPersonal: true,
@@ -796,8 +817,8 @@ export async function generateEssayPromptDraft(
     topicIds: validTopicIds,
     sectionIds,
     essayType: input.essayType,
-    questionFormat: input.questionFormat ?? (stage === "junior" ? "junior-structured" : "standard"),
-    maxMarks: stage === "junior" ? 8 : 25,
+    questionFormat: effectiveQuestionFormat,
+    maxMarks: essayQuestionFormatDefaultMarks(effectiveQuestionFormat),
     timeSpan: draftData.timeSpan,
     studentHints: draftData.studentHints,
     blueprint: draftData.blueprint,

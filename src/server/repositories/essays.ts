@@ -70,9 +70,16 @@ export function ensureStarterEssayPrompts(): number {
     `INSERT OR IGNORE INTO essay_prompts
       (id, title, prompt_text, language, stage, curriculum_theme, topic_ids_json, section_ids_json,
        essay_type, time_span, student_hints_json, blueprint_json, reference_sample_ids_json,
-       similarity_warning, max_similarity_score, origin, status, revision, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, 'zh', ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, 0, ?, 'published', 1, ?, ?, ?)`,
+       similarity_warning, max_similarity_score, origin, status, revision, created_by, metadata_json,
+       created_at, updated_at)
+     VALUES (?, ?, ?, 'zh', ?, ?, ?, ?, ?, ?, ?, ?, '[]', 0, 0, ?, 'published', 1, ?, ?, ?, ?)`,
   );
+
+  const buildSeedMetadata = (seed: (typeof STARTER_ESSAY_PROMPTS)[number]) =>
+    JSON.stringify({
+      ...(seed.questionFormat ? { questionFormat: seed.questionFormat } : {}),
+      ...(typeof seed.maxMarks === "number" ? { maxMarks: seed.maxMarks } : {}),
+    });
 
   let inserted = 0;
   for (const seed of STARTER_ESSAY_PROMPTS) {
@@ -90,10 +97,21 @@ export function ensureStarterEssayPrompts(): number {
       JSON.stringify(seed.blueprint),
       seed.origin,
       "system:school-starter",
+      buildSeedMetadata(seed),
       now,
       now,
     );
     if (Number(result.changes ?? 0) > 0) inserted += 1;
+  }
+
+  // 冪等補填既有系統示範題的 questionFormat／maxMarks metadata
+  const backfillStmt = db.prepare(
+    `UPDATE essay_prompts SET metadata_json = ?, updated_at = ?
+     WHERE id = ? AND created_by = 'system:school-starter'
+       AND (metadata_json IS NULL OR metadata_json = '' OR metadata_json = '{}')`,
+  );
+  for (const seed of STARTER_ESSAY_PROMPTS) {
+    backfillStmt.run(buildSeedMetadata(seed), now, seed.id);
   }
   return inserted;
 }

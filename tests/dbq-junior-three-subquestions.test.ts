@@ -42,11 +42,21 @@ describe("初中 DBQ 擴充至 (a) 2 分 ＋ (b) 4 分 ＋ (c) 6 分（共 12 �
     else process.env.LLM_MODEL = originalLlmModel;
   });
 
-  it("全部 60 題初中種子題皆具備 (a) 2 分、(b) 4 分、(c) 6 分（合共 12 分）及完整鷹架與評分要點", () => {
+  it("全部 60 題初中標準三階種子題皆具備 (a) 2 分、(b) 4 分、(c) 6 分（合共 12 分）及完整鷹架與評分要點，快練題目符 2+4＝6 分", () => {
     const juniorSeeds = STARTER_DBQ_PROMPTS.filter((p) => p.stage === "junior");
-    expect(juniorSeeds).toHaveLength(60);
+    const juniorStandardSeeds = juniorSeeds.filter((p) => (p.examFormat ?? "junior-exam") !== "junior-quick");
+    const juniorQuickSeeds = juniorSeeds.filter((p) => p.examFormat === "junior-quick");
+    expect(juniorStandardSeeds).toHaveLength(60);
+    expect(juniorQuickSeeds.length).toBeGreaterThanOrEqual(1);
 
-    for (const seed of juniorSeeds) {
+    for (const seed of juniorQuickSeeds) {
+      expect(seed.subQuestions).toHaveLength(2);
+      expect(seed.subQuestions.map((q) => q.marks)).toEqual([2, 4]);
+      expect(seed.sources.length).toBeGreaterThanOrEqual(1);
+      expect(seed.sources.length).toBeLessThanOrEqual(2);
+    }
+
+    for (const seed of juniorStandardSeeds) {
       expect(seed.subQuestions).toHaveLength(3);
       expect(seed.subQuestions.map((q) => q.id)).toEqual(["q1", "q2", "q3"]);
       expect(seed.subQuestions.map((q) => q.label)).toEqual(["(a)", "(b)", "(c)"]);
@@ -144,7 +154,8 @@ describe("初中 DBQ 擴充至 (a) 2 分 ＋ (b) 4 分 ＋ (c) 6 分（共 12 �
                         title: "人文主義筆記",
                         provenance: "改寫自史料",
                         sourceType: "text",
-                        content: "「人文主義強調人本身的價值與理性探索精神。」",
+                        content:
+                          "「人文主義強調人本身的價值與理性探索精神，重視古典文學與藝術研究，並主張透過教育培養具備判斷力與品格的公民，衝擊中世紀以神學為中心的思維方式。」",
                       },
                     ],
                     subQuestions: [
@@ -173,7 +184,8 @@ describe("初中 DBQ 擴充至 (a) 2 分 ＋ (b) 4 分 ＋ (c) 6 分（共 12 �
                       title: "人文主義筆記",
                       provenance: "改寫自史料",
                       sourceType: "text",
-                      content: "「人文主義強調人本身的價值與理性探索精神。」",
+                      content:
+                        "「人文主義強調人本身的價值與理性探索精神，重視古典文學與藝術研究，並主張透過教育培養具備判斷力與品格的公民，衝擊中世紀以神學為中心的思維方式。」",
                     },
                   ],
                   subQuestions: [

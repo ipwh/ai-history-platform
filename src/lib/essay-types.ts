@@ -94,6 +94,69 @@ export const ESSAY_QUESTION_FORMAT_LABELS: Record<EssayQuestionFormat, string> =
   "empathy-writing": "初中歷史代入與想像寫作",
 };
 
+export interface EssayQuestionFormatSpec {
+  stage: EssayPromptStage;
+  defaultMarks: number;
+  guide: string;
+}
+
+export const ESSAY_QUESTION_FORMAT_SPECS: Record<EssayQuestionFormat, EssayQuestionFormatSpec> = {
+  standard: {
+    stage: "senior",
+    defaultMarks: 25,
+    guide:
+      "標準 DSE 卷二 25 分論述題：須有清晰立場、比較準則、史實依據及駁論，結語回應題旨。",
+  },
+  "direct-discussion": {
+    stage: "senior",
+    defaultMarks: 25,
+    guide:
+      "直述與追溯解釋題（例如「解釋為何／透過何種方式」）：須按不同面向或階段分類闡述，史論結合，不強制設反方，但須交代主次。",
+  },
+  "two-part": {
+    stage: "senior",
+    defaultMarks: 25,
+    guide:
+      "雙問題／互動因果題：題目包含兩部分，兩部分均須均衡作答並互相扣連，切忌只答其中一部分。",
+  },
+  "junior-short": {
+    stage: "junior",
+    defaultMarks: 6,
+    guide:
+      "初中短論述（4–7 分）：圍繞雙面向或因果要點作 1–2 段清晰說明，史實簡明準確，不需長篇駁論。",
+  },
+  "junior-structured": {
+    stage: "junior",
+    defaultMarks: 8,
+    guide:
+      "初中結構化論述（8–10 分）：包含引入、兩大論點（各配史實）及小結，段落分明。",
+  },
+  "empathy-writing": {
+    stage: "junior",
+    defaultMarks: 8,
+    guide:
+      "初中歷史代入與想像寫作（書信／演講辭／日記等）：須符合角色身分與時代口吻，並引用準確史實、時人關注與局限。",
+  },
+};
+
+export function defaultEssayQuestionFormat(stage: EssayPromptStage): EssayQuestionFormat {
+  return stage === "junior" ? "junior-structured" : "standard";
+}
+
+export function normalizeEssayQuestionFormat(
+  stage: EssayPromptStage,
+  requested?: EssayQuestionFormat | null,
+): EssayQuestionFormat {
+  if (!requested) return defaultEssayQuestionFormat(stage);
+  return ESSAY_QUESTION_FORMAT_SPECS[requested]?.stage === stage
+    ? requested
+    : defaultEssayQuestionFormat(stage);
+}
+
+export function essayQuestionFormatDefaultMarks(format: EssayQuestionFormat): number {
+  return ESSAY_QUESTION_FORMAT_SPECS[format]?.defaultMarks ?? 25;
+}
+
 export const ESSAY_PROMPT_STAGES = ["junior", "senior"] as const;
 export const essayPromptStageSchema = z.enum(ESSAY_PROMPT_STAGES);
 export type EssayPromptStage = z.infer<typeof essayPromptStageSchema>;

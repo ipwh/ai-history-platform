@@ -18,7 +18,7 @@ export function EssayRubricPanel({ activeEssayType }: { activeEssayType?: EssayT
   return (
     <details className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
       <summary className="cursor-pointer font-bold text-slate-800">
-        📋 查看 HKDSE 歷史科卷二批改準則、六大題型評核重點與封頂規則（25 分制校準）
+        📋 批改準則與題型重點（25 分制）
       </summary>
       <div className="mt-3 space-y-3.5">
         {activeEssayType && activeGuide ? (

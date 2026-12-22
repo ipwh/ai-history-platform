@@ -17,15 +17,7 @@ export function AdvancedSectionTabs({
   essayLabel = "論述題",
 }: AdvancedSectionTabsProps) {
   return (
-    <section className="advanced-header mb-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="eyebrow">進階訓練專區</p>
-          <p className="text-meta">
-            選擇題型、年級及課題，開始練習。
-          </p>
-        </div>
-      </div>
+    <section className="advanced-header mb-4">
       <nav
         className="advanced-switcher-grid"
         data-single={!showEssay ? "true" : "false"}
@@ -40,17 +32,7 @@ export function AdvancedSectionTabs({
           <span className="advanced-switcher-card__icon" aria-hidden="true">
             📜
           </span>
-          <span className="advanced-switcher-card__body">
-            <span className="advanced-switcher-card__title-row">
-              <span className="advanced-switcher-card__title">資料回應題（DBQ）</span>
-              {active === "dbq" ? (
-                <span className="advanced-switcher-card__pill">目前項目</span>
-              ) : null}
-            </span>
-            <span className="advanced-switcher-card__desc">
-              分析史料，練習資料題
-            </span>
-          </span>
+          <span className="advanced-switcher-card__title">資料回應題（DBQ）</span>
         </Link>
         {showEssay ? (
           <Link
@@ -62,17 +44,7 @@ export function AdvancedSectionTabs({
             <span className="advanced-switcher-card__icon" aria-hidden="true">
               ✍️
             </span>
-            <span className="advanced-switcher-card__body">
-              <span className="advanced-switcher-card__title-row">
-                <span className="advanced-switcher-card__title">{essayLabel}</span>
-                {active === "essay" ? (
-                  <span className="advanced-switcher-card__pill">目前項目</span>
-                ) : null}
-              </span>
-              <span className="advanced-switcher-card__desc">
-                審題、組織論點及寫作
-              </span>
-            </span>
+            <span className="advanced-switcher-card__title">{essayLabel}</span>
           </Link>
         ) : null}
       </nav>

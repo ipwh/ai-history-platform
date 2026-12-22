@@ -672,8 +672,8 @@ export function EssayWorkbenchView({
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
           <span className="badge">
             {prompt.stage === "junior" || essayMode === "s3-bridge"
-              ? "初中論述自學 (Beta)"
-              : "論述自學 (Beta)"}
+              ? "初中論述自學"
+              : "論述自學"}
           </span>
           {prompt.topicIds.map((topicId) => (
             <span key={topicId} className="badge">
@@ -700,7 +700,7 @@ export function EssayWorkbenchView({
             className="text-xs font-semibold underline"
             onClick={() => setHintsOpen((open) => !open)}
           >
-            {hintsOpen ? "▾ 收起審題方向與高分比較準則錦囊" : "▸ 展開審題方向與高分比較準則錦囊"}
+            {hintsOpen ? "▾ 收起審題提示與比較錦囊" : "▸ 審題提示與比較錦囊"}
           </button>
 
           {hintsOpen ? (
@@ -961,7 +961,7 @@ export function EssayWorkbenchView({
           return (
             <details className="rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-2 text-xs">
               <summary className="cursor-pointer font-semibold text-blue-900">
-                📌 參考我剛寫的審題／論綱重點（已收錄 {carryItems.length} 項，點按展開對照）
+                📌 前階段重點（{carryItems.length} 項）
               </summary>
               <dl className="mt-2 space-y-1.5 text-slate-700">
                 {carryItems.map((item) => (

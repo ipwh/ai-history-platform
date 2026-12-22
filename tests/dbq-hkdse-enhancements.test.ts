@@ -609,8 +609,24 @@ describe("HKDSE 增強：公有領域圖庫、Wikimedia 匯入、統計數據與
     const aiPayload = {
       ...template,
       sources: [
-        { label: "資料 A", title: "測試海報", provenance: "測試", sourceType: "poster", content: "畫面", imageTextTranslation: "實圖譯文" },
-        { label: "資料 B", title: "文字資料", provenance: "測試", sourceType: "text", content: "文字", imageTextTranslation: "不應顯示" },
+        {
+          label: "資料 A",
+          title: "測試海報",
+          provenance: "測試",
+          sourceType: "poster",
+          content:
+            "海報畫面描繪工廠工人與戰時生產標語，背景可見廠房煙囪與運輸車輛，反映戰時動員社會投入軍需生產的宣傳信息。",
+          imageTextTranslation: "實圖譯文",
+        },
+        {
+          label: "資料 B",
+          title: "文字資料",
+          provenance: "測試",
+          sourceType: "text",
+          content:
+            "這是一則用於測試圖片譯註顯示規則的文字史料節錄，內容說明戰時生產動員、政府宣傳與社會回應，並提供不同群體的觀點與立場作分析；同時交代政策背景、推行過程及歷史影響。",
+          imageTextTranslation: "不應顯示",
+        },
       ],
     };
     const response = () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(aiPayload) } }] }), {
