@@ -797,19 +797,41 @@ describe("HKDSE 增強：公有領域圖庫、Wikimedia 匯入、統計數據與
     expect(expanded.some((item) => item.searchQuery === "File:Map of the Battle of Nanshan.jpg")).toBe(true);
   });
 
-  it("初中與高中重疊課題共用已核實統計、圖像索引及跨階段素材", () => {
+  it("初中與高中重疊課題按子範圍精準共用已核實統計、圖像索引及跨階段素材", () => {
+    expect(relatedTopicIds("topic-8")).toEqual(["topic-8"]);
     expect(relatedTopicIds("topic-9")).toEqual(["topic-9", "hs-topic-4"]);
     expect(relatedTopicIds("hs-topic-4")).toEqual(["hs-topic-4", "topic-9", "topic-10"]);
     expect(relatedStageTopicPairs("junior", "topic-9")).toEqual([
       { stage: "junior", topicId: "topic-9" },
       { stage: "senior", topicId: "hs-topic-4" },
     ]);
-    expect(findVerifiedStatsForTopic("topic-9").length).toBe(findVerifiedStatsForTopic("hs-topic-4").length);
-    expect(findVerifiedStatsForTopic("topic-8").some((ds) => ds.id.startsWith("stat-exp2-"))).toBe(true);
-    expect(findVerifiedStatsForTopic("topic-11").some((ds) => ds.id === "stat-exp2-wa-marshall-plan-aid")).toBe(true);
+
+    // topic-8 不再共用 hs-topic-1 的 20 世紀統計或圖像
+    expect(findVerifiedStatsForTopic("topic-8")).toHaveLength(0);
+    expect(listCuratedVisualsForTopic("topic-8")).toHaveLength(0);
+
+    // topic-9 僅共用兩次大戰子集，排除冷戰
+    const topic9Stats = findVerifiedStatsForTopic("topic-9");
+    const hs4Stats = findVerifiedStatsForTopic("hs-topic-4");
+    expect(topic9Stats.length).toBeGreaterThan(30);
+    expect(topic9Stats.length).toBeLessThan(hs4Stats.length);
+    expect(topic9Stats.some((ds) => ds.id === "stat-war-battle-deaths-project-mars")).toBe(true);
+    expect(listCuratedVisualsForTopic("topic-9").some((item) => item.id === "vis-file-exp2-ww1-serbien-muss-sterbien-1914")).toBe(true);
+
+    // topic-10 僅共用冷戰子集
+    const topic10Stats = findVerifiedStatsForTopic("topic-10");
+    expect(topic10Stats.length).toBeGreaterThan(15);
+    expect(topic10Stats.length).toBeLessThan(hs4Stats.length);
+    expect(topic10Stats.some((ds) => ds.id === "stat-war-battle-deaths-project-mars")).toBe(false);
+
+    // topic-11 共用全球／聯合國協作，排除 5.1 歐洲經濟統合（如馬歇爾計劃）
+    const topic11Stats = findVerifiedStatsForTopic("topic-11");
+    expect(topic11Stats.length).toBeGreaterThan(100);
+    expect(topic11Stats.some((ds) => ds.id === "stat-exp2-wa-marshall-plan-aid")).toBe(false);
+
+    // topic-12 完整共用 hs-topic-1
     expect(listCuratedVisualsForTopic("topic-12").length).toBe(listCuratedVisualsForTopic("hs-topic-1").length);
     expect(listCuratedVisualsForTopic("topic-12").some((item) => item.id.startsWith("vis-file-exp2-"))).toBe(true);
-    expect(listCuratedVisualsForTopic("topic-9").some((item) => item.id === "vis-file-exp2-ww1-serbien-muss-sterbien-1914")).toBe(true);
   });
 
   it("Wikimedia API 的錯誤會明確回報", async () => {

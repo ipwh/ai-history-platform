@@ -30,16 +30,16 @@ import {
   type ChatMessage,
 } from "../llm/chat-client";
 import {
-  deleteDbqMediaItem,
   getDbqAssetById,
   updateDbqMediaItem,
 } from "../repositories/dbq";
+import { deleteDbqMediaItemWithAssetCleanup } from "./dbq-asset-cleanup";
 import { ALL_CURRICULUM_TOPICS } from "../seed/curriculum";
 import { readStoredFile } from "../storage";
 import { formatChartDataForPrompt, formatTableDataForPrompt } from "./dbq-media-helper";
 import { categorizeLlmError, logLlmUsage } from "./llm-usage";
 
-const MAX_VISION_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_VISION_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const VALID_TOPIC_MAP = new Map(ALL_CURRICULUM_TOPICS.map((t) => [t.id, t]));
 
@@ -228,7 +228,7 @@ export async function reviewAndApplyDbqMediaItem(
         id: item.id,
         decision: "needs-review",
         confidence: "low",
-        reason: "圖片檔案超過 4 MB 視覺模型上限，請教師手動核實或壓縮後重試。",
+        reason: "圖片檔案超過 5 MB 視覺模型上限，請教師手動核實或壓縮後重試。",
         flags: defaultFlags(),
         provider: "guardrail",
         model: null,
@@ -368,7 +368,7 @@ export async function reviewAndApplyDbqMediaItem(
     }
 
     if (finalDecision === "reject" && autoDeleteRejected) {
-      const deleted = deleteDbqMediaItem(item.id);
+      const deleted = await deleteDbqMediaItemWithAssetCleanup(item.id);
       return {
         id: item.id,
         decision: "reject",

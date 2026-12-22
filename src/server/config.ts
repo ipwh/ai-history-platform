@@ -173,6 +173,8 @@ export interface ServerConfig {
   maxUploadBytes: number;
   /** 伺服器端寫入的最大教材段落數，避免超大文件拖垮服務 */
   maxBlocksPerDocument: number;
+  /** 啟用 GCS 鏡像時，本機 /tmp DBQ 圖片快取上限（bytes）；0 代表不設限 */
+  dbqAssetCacheMaxBytes: number;
 }
 
 export interface EssayConfig {
@@ -359,6 +361,7 @@ const DEFAULT_TIMEOUT_MS = 45_000;
 const DEFAULT_SCHOOL_DOMAIN = "pochiu.edu.hk";
 const DEFAULT_MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const DEFAULT_MAX_BLOCKS = 4_000;
+const DEFAULT_DBQ_ASSET_CACHE_MAX_BYTES = 256 * 1024 * 1024;
 const DEFAULT_OCR_IMAGE_TIMEOUT_MS = 60_000;
 const DEFAULT_OCR_MAX_IMAGES = 150;
 const DEFAULT_OCR_RUN_TIMEOUT_MS = 15 * 60 * 1000;
@@ -932,6 +935,10 @@ export function getServerConfig(): ServerConfig {
     backup: readBackupConfig(),
     maxUploadBytes: readPositiveInt("APP_MAX_UPLOAD_BYTES", DEFAULT_MAX_UPLOAD_BYTES),
     maxBlocksPerDocument: readPositiveInt("APP_MAX_BLOCKS", DEFAULT_MAX_BLOCKS),
+    dbqAssetCacheMaxBytes: readNonNegativeInt(
+      "DBQ_ASSET_CACHE_MAX_BYTES",
+      DEFAULT_DBQ_ASSET_CACHE_MAX_BYTES,
+    ),
   };
 }
 

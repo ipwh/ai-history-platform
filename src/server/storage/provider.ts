@@ -30,9 +30,10 @@ export interface StorageProvider {
 }
 
 export class StorageError extends Error {
-  readonly status = 500;
-  constructor(message: string) {
+  readonly status: number;
+  constructor(message: string, status = 500) {
     super(message);
     this.name = "StorageError";
+    this.status = status;
   }
 }

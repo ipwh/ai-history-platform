@@ -5,12 +5,15 @@ import { getRequestUser, resolveLearnerId } from "@/server/auth/guards";
 import { getServerConfig } from "@/server/config";
 import { handleRoute, jsonOk } from "@/server/http";
 import {
-  listDbqMediaItems,
+  countVerifiedDbqMediaByTopic,
   listPublishedDbqPromptsForStudent,
+  listVerifiedDbqMediaMetasForTopics,
 } from "@/server/repositories/dbq";
 import { isTutorWebSearchProviderReady } from "@/server/services/tutor-web-search-provider";
 import {
+  HKDSE_TO_JUNIOR_TOPIC_IDS,
   JUNIOR_TO_HKDSE_TOPIC_IDS,
+  isMaterialEligibleForCrossStageTopic,
   relatedTopicIds,
 } from "@/server/seed/stage-overlap";
 
@@ -36,18 +39,29 @@ export async function GET(request: Request) {
           ? "junior"
           : "senior";
 
-    const verifiedItems = listDbqMediaItems({ verifiedOnly: true, limit: 200 });
-    const verifiedMediaCountsByTopic: Record<string, number> = {};
-    for (const item of verifiedItems) {
-      verifiedMediaCountsByTopic[item.topicId] =
-        (verifiedMediaCountsByTopic[item.topicId] ?? 0) + 1;
-    }
-    // 初中與高中內容重疊的課題共用已核實史料，計數須一併反映共用部分。
-    for (const juniorTopicId of Object.keys(JUNIOR_TO_HKDSE_TOPIC_IDS)) {
-      verifiedMediaCountsByTopic[juniorTopicId] = relatedTopicIds(juniorTopicId).reduce(
-        (sum, relatedId) => sum + (verifiedMediaCountsByTopic[relatedId] ?? 0),
-        0,
-      );
+    const rawCounts = countVerifiedDbqMediaByTopic();
+    const verifiedMediaCountsByTopic: Record<string, number> = { ...rawCounts };
+    // 初中與高中內容重疊的課題按子範圍精準共用已核實史料，計數須與實際抽題口徑一致。
+    const overlapTopicIds = Array.from(
+      new Set([
+        ...Object.keys(JUNIOR_TO_HKDSE_TOPIC_IDS),
+        ...Object.keys(HKDSE_TO_JUNIOR_TOPIC_IDS),
+      ]),
+    );
+    const overlapMetas = listVerifiedDbqMediaMetasForTopics(overlapTopicIds);
+    for (const topicId of overlapTopicIds) {
+      const related = new Set(relatedTopicIds(topicId));
+      verifiedMediaCountsByTopic[topicId] = overlapMetas.filter(
+        (meta) =>
+          related.has(meta.topicId) &&
+          isMaterialEligibleForCrossStageTopic(topicId, {
+            topicId: meta.topicId,
+            title: meta.title,
+            provenance: meta.provenance,
+            yearLabel: meta.yearLabel,
+            summary: meta.visualSummary,
+          }),
+      ).length;
     }
 
     const webCfg = getServerConfig().webSupplement;

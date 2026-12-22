@@ -46,13 +46,22 @@ export async function register(): Promise<void> {
   // 定期維護（資料保留期清理）：在啟動時強制執行一次，令保留期有明確的執行保證，
   // 而不只是「剛好有請求時才順帶清理」。還原資料庫之後才執行，確保作用於正式資料。
   try {
-    const { runMaintenance } = await import("./server/services/maintenance");
+    const { runMaintenance, runOrphanAssetMaintenance } = await import(
+      "./server/services/maintenance"
+    );
     const result = runMaintenance("ai-operation-retention", { force: true });
     if (result.error !== null) {
       console.error(`[maintenance] 保留期清理失敗：${result.error}`);
     } else if (result.executed) {
       console.log(`[maintenance] 保留期清理完成，刪除 ${result.deleted} 筆用量記錄`);
     }
+    void runOrphanAssetMaintenance({ force: true }).then((orphanResult) => {
+      if (orphanResult.error !== null) {
+        console.error(`[maintenance] DBQ 孤兒資產清理失敗：${orphanResult.error}`);
+      } else if (orphanResult.executed && orphanResult.deleted > 0) {
+        console.log(`[maintenance] 已清理 ${orphanResult.deleted} 項 DBQ 孤兒圖片資產`);
+      }
+    });
   } catch (error) {
     // 維護失敗不應阻止服務啟動（使用者仍可正常使用平台）
     console.error(

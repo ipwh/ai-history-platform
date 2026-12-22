@@ -10,11 +10,13 @@ import {
 import { requireTeacher } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody } from "@/server/http";
 import {
+  countDbqMediaItems,
   createDbqMediaItem,
   getDbqAssetById,
   listDbqMediaItems,
   upsertDbqMediaItem,
 } from "@/server/repositories/dbq";
+import { cleanupUnreferencedDbqAsset } from "@/server/services/dbq-asset-cleanup";
 
 export const runtime = "nodejs";
 
@@ -42,9 +44,22 @@ export async function GET(request: Request) {
     const stageRaw = searchParams.get("stage");
     const topicId = searchParams.get("topicId") ?? undefined;
     const verifiedOnly = searchParams.get("verifiedOnly") === "true";
-    const stage = stageRaw === "junior" || stageRaw === "senior" ? stageRaw : undefined;
+    const stage: "junior" | "senior" | undefined =
+      stageRaw === "junior" || stageRaw === "senior" ? stageRaw : undefined;
+    const rawLimit = Number.parseInt(searchParams.get("limit") ?? "100", 10);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(400, rawLimit)) : 100;
+    const rawOffset = Number.parseInt(searchParams.get("offset") ?? "0", 10);
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+
+    const filter = { stage, topicId, verifiedOnly };
+    const total = countDbqMediaItems(filter);
+    const items = listDbqMediaItems({ ...filter, limit, offset });
     return jsonOk({
-      items: listDbqMediaItems({ stage, topicId, verifiedOnly, limit: 400 }),
+      items,
+      total,
+      limit,
+      offset,
+      hasMore: offset + items.length < total,
     });
   });
 }
@@ -70,6 +85,9 @@ export async function POST(request: Request) {
         ...payload,
         createdBy: teacher?.email ?? "teacher:demo",
       });
+      if (!result.inserted && body.assetId && body.assetId !== result.item.assetId) {
+        await cleanupUnreferencedDbqAsset(body.assetId);
+      }
       return jsonOk(
         { item: result.item, inserted: result.inserted },
         result.inserted ? 201 : 200,

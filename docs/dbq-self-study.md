@@ -46,7 +46,7 @@
    - **第三階段擴充統計（113 組）**：再增 113 組（累計 503 組），涵蓋五個高中課題（`hs-topic-1` 29 組、`hs-topic-2` 24 組、`hs-topic-3` 23 組、`hs-topic-4` 4 組、`hs-topic-5` 33 組）。主要取自[世界銀行世界發展指標](https://data.worldbank.org/)，涵蓋 1960–1996 年香港、中國、日本及東亞跨地比較的農業用地、鄉村人口、穀物產量、通脹、貿易佔 GDP、失業、女性勞動參與、教育、醫療、互聯網使用與購買力平價人均 GDP；另加世界層面的環境、能源、衞生、貧窮與性別代表性指標。軍事史及國際合作數據包括二戰主要國家飛機產量、美國《租借法案》援助分配、[核彈頭存量估算（Our World in Data）](https://ourworldindata.org/grapher/nuclear-warhead-stockpiles-lines)、二戰主要國家死亡人數估計、馬歇爾計劃援助分配，以及中國 1957–1961 年糧食產量。每組附來源、統計口徑及局限、歷史脈絡與出題角度；戰時產量、傷亡、核彈頭與糧食產量等屬歷史估算或跨口徑比較，不能視為精確數字或直接因果證據。
    - **第四階段擴充統計（36 組）**：再增 36 組（累計 539 組），涵蓋五個高中課題（`hs-topic-1` 至 `hs-topic-3` 各 8 組、`hs-topic-4` 2 組、`hs-topic-5` 10 組）。資料取自[世界銀行世界發展指標](https://data.worldbank.org/)，包括 1960–1996 年東亞與主要經濟體的城鎮化、預期壽命、生育、人口增長、貿易、政府開支、軍事開支與航空客運量等。每組附指標來源、統計口徑、跨國比較限制及歷史出題角度；估算或分類口徑差異不能單獨證明歷史因果。
    - **第五階段擴充統計（3 組）**：再增 3 組（累計 542 組），補充 `hs-topic-4` 的冷戰軍事開支現價美元、軍費佔政府開支比率及現役軍事人員佔勞動力比率，數值可由世界銀行 WDI API 重現。現價美元未調整通脹或購買力；各地預算、軍人及勞動力統計口徑可能不同，不能單憑數據判斷軍力、戰爭風險或政策成效。
-   - **初中重疊課題共用史料**：中三課題與高中課題內容重疊的部分會共用已核實史料（[stage-overlap.ts](../src/server/seed/stage-overlap.ts)）：`topic-8`、`topic-12` 對應 `hs-topic-1`；`topic-9`、`topic-10` 對應 `hs-topic-4`；`topic-11` 對應 `hs-topic-5`。統計查找、圖像索引、AI 生成 DBQ 的已核實統計與圖像候選，以及教師匯入圖像時的推薦目錄，均按此對照跨階段檢索，初中學生亦可使用重疊課題的 HKDSE 史料。
+   - **初中重疊課題精準共用史料**：中三課題與高中課題實質重疊的部分會經 `isMaterialEligibleForCrossStageTopic`（[stage-overlap.ts](../src/server/seed/stage-overlap.ts)）自動按子範圍雙向共用已核實史料：`topic-12` ↔ `hs-topic-1`（20 世紀香港）；`topic-9` ↔ `hs-topic-4`（僅 1900–1945 兩次世界大戰）；`topic-10` ↔ `hs-topic-4`（僅 1945–1991 冷戰）；`topic-11` ↔ `hs-topic-5`（僅全球／聯合國協作，排除 5.1 歐洲經濟統合）。已移除 `topic-8`（中二 19 世紀末前香港）對 `hs-topic-1` 的全面共用，避免抽中 20 世紀戰後／日治史料。所有現有及往後新增之統計、圖像索引、`dbq_media_library` 項目及 `GET /api/dbq/prompts` 計數均統一套用此規則。
    - **既有數據限制**：以上新增資料以列明的來源核對；最初 80 組統計尚未全部逐點追溯至原始來源，使用時應另行核實。
    - **圖像目錄總數**：共 1,033 項，包括 115 個搜尋建議及 918 個具體 Commons 檔案索引；具體檔案尚未下載，開放學生使用前仍須教師核實內容與香港適用授權。
    - **圖像搜尋擴充**：新增 30 個高中課題搜尋建議，並非已下載或已核實的圖片。教師可選擇批次逐批匯入（每批最多六項）；匯入保留搜尋結果本身的標題、日期與描述，仍須逐張核對內容、來源及授權，才可開放給學生出題使用；搜尋結果不保證符合建議主題。
@@ -56,7 +56,7 @@
    - **其他網站的權利狀態**：Chinese Posters 表明須自行處理圖像版權；Flickr Commons 的「無已知版權限制」亦不等於確定公有領域。香港圖片檔案及一般免費圖片網站可作線索，但免費瀏覽不代表圖像可自由再用；必須逐項核對原作者、來源及香港適用權利，不會自動匯入。
    - 第二至第五階段新增的 697 個檔案索引按公有領域／CC0 及可匯入格式（JPEG／PNG／GIF／WebP）篩選，未按長邊 1,600、短邊 900 像素門檻篩選，部分原檔解析度較低；第一階段新增的 24 個檔案索引則符合上述解析度門檻，既有索引尚未全部按此門檻核對，不能視為全數符合高解像度要求。
    - **英文圖片譯註**：部分具體檔案附有圖中文字的中文譯註；啟用視覺模型時，其他實圖亦可產生譯註。系統要求只翻譯可見原文、不作畫面分析或洩露答案，但 AI 可能出錯，須由教師對照原文核實。未成功附圖的文字模式不會採用 AI 猜測的譯註；二戰海報中的「聯合國家」指戰時盟國，並不一定指戰後成立的聯合國組織。
-   - **校本非文字史料庫（`dbq_media_library`）**：教師可在 `/teacher/dbq` 選擇本機圖片、DOCX、CSV／TSV 或資料夾；普通檔案可指定階段及課題。DOCX 上限 15 MB，按文件順序擷取最多 15 張合資格內嵌圖片（每張 4 KB–5 MB）及 8 個表格，不支援 PDF。出版社題庫及歷屆試題會按路徑、檔名及 DOCX 文字特徵攔截，不會透過一般圖像／表格匯入端點繞過隔離；請勿上載學生個人資料。圖片及相關脈絡會送往已設定的 AI 服務，初篩可指出適切性和可見疑點，但不能證明圖片真偽、來源、年份或授權。新流程不會自動開放或刪除，教師須核對後逐項或確認批次開放。AI 可建議標題及課題，但不覆蓋原始出處與年份。視覺服務不可用、圖片無法讀取或大於 4 MB 時需人手覆核。只有開放後，學生端 AI 出題才能配對素材。
+   - **校本非文字史料庫（`dbq_media_library`）**：教師可在 `/teacher/dbq` 選擇本機圖片、DOCX、CSV／TSV 或資料夾；普通檔案可指定階段及課題。所有單張與批次圖片上載於前端會自動壓縮超過 4 MB 之非 GIF 圖片（轉 JPEG、最長邊 2000px、品質 0.85），後端驗證上限為 5 MB。DOCX 上限 15 MB，按文件順序擷取最多 15 張合資格內嵌圖片（每張 4 KB–5 MB）及 8 個表格，不支援 PDF。出版社題庫及歷屆試題會按路徑、檔名及 DOCX 文字特徵攔截，不會透過一般圖像／表格匯入端點繞過隔離；請勿上載學生個人資料。圖片及相關脈絡會送往已設定的 AI 服務，初篩可指出適切性和可見疑點，但不能證明圖片真偽、來源、年份或授權。新流程不會自動開放或刪除，教師須核對後逐項或確認批次開放。AI 可建議標題及課題，但不覆蓋原始出處與年份。視覺服務不可用、圖片無法讀取或大於 5 MB 時需人手覆核。只有開放後，學生端 AI 出題才能配對素材。
    - **白名單官網文字參考**（[dbq-web-sources.ts](../src/server/services/dbq-web-sources.ts)）：在啟用 `TUTOR_WEB_SUPPLEMENT_ENABLED` 及搜尋供應商（主要／後備 `Brave → DeepSeek`）就緒時，教師與學生端 AI 生成 DBQ 可參考白名單權威官網的**文字摘錄**並標註 `sourceUrl` 出處（**僅限文字補充，不會直接抓取外部網站圖片**）。透過 [tutor-web-supplement.ts](../src/server/services/tutor-web-supplement.ts) 新增之可選 `maxBudgetMs` 參數，DBQ 出題採用獨立的 **5,000 ms** 搜尋與抓取預算（學伴即時對話維持 2,000 ms 上限），並於 `GET /api/dbq/prompts` 回報 `aiCapabilities.webSourcesEnabled`。
 3. **初中 BD 答題鷹架（`scaffold`）**：
    - 初中分題可配摺疊「🪜 開啟答題鷹架」，提供思考步驟（`stepQuestions`）、二選一立場引導（`binaryChoicePrompt`）及一鍵插入作答框的句式骨架（`sentenceStarters`），絕不洩露標準答案。
@@ -82,26 +82,26 @@
 
 ## 四、雙軌隔離架構：出版社材料僅存伺服器端
 
-### 資料庫結構（Migrations `0039` & `0040`，[migrations.ts](../src/server/db/migrations.ts)）
+### 資料庫結構（Migrations `0039`–`0042`，[migrations.ts](../src/server/db/migrations.ts)）
 
 | 資料表 | 用途 | 誰可讀取 |
 | --- | --- | --- |
 | `dbq_reference_samples` | 存放出版社題庫（`NJCDN`／`HNC`／`Hist_QB`／齡記／雅集／模擬卷）及歷屆試題的**結構摘要、題型欄位與題幹指紋**（`origin_type`、`prompt_fingerprint`）；不保存原題摘錄或出版頁面圖片 | **僅伺服器端 AI 生成／教師管理 API**；學生端永不讀取 |
 | `dbq_prompts` | 存放校本自編題組與 AI 原創原題（經教師審核發布）；教師用欄位 `markingPoints`、`structuredMarkingPoints`、`levelRubric`、`commonPitfalls` 於學生端讀取時完全剝除 | 已發布題目對學生公開；草稿與教師評分點僅教師可見 |
-| `dbq_assets` | 存放校本工作紙、教師上載或 `loc.gov` 匯入之圖片儲存定位（`storage_locator`、`mime_type`、`prompt_id`）；啟用 `BACKUP_BUCKET` 時經 [dbq-asset-gcs-mirror.ts](../src/server/storage/dbq-asset-gcs-mirror.ts) 自動鏡像至 GCS 並在冷啟動時還原 | 透過 `GET /api/dbq/assets/[assetId]` 串流，**草稿／停用／未綁定／未核實圖片嚴格限教師／管理員**，已發布題目或已核實史料庫項目始容許學生讀取 |
+| `dbq_assets` | 存放校本工作紙、教師上載或公有領域匯入之圖片儲存定位（`storage_locator`、`mime_type`、`prompt_id`、`content_sha256` 跨檔去重索引）；啟用 `BACKUP_BUCKET` 時經 [dbq-asset-gcs-mirror.ts](../src/server/storage/dbq-asset-gcs-mirror.ts) 自動鏡像至 GCS（暫時錯誤重試 2 次，失敗則回滾本機檔並回傳 HTTP 502，fail-closed），冷啟動遺失時按需還原；本機 `/tmp` 快取受 `DBQ_ASSET_CACHE_MAX_BYTES`（預設 256 MiB）LRU 上限控管，刪除史料／批次撞鍵或啟動維護（`dbq-orphan-asset-cleanup`）時會回收未引用孤兒資產 | 透過 `GET /api/dbq/assets/[assetId]` 串流，**草稿／停用／未綁定／未核實圖片嚴格限教師／管理員**，已發布題目或已核實史料庫項目始容許學生讀取 |
 | `dbq_media_library` | 存放校本非文字史料（漫畫、海報、照片、地圖、CSV／TSV 表格與 SVG 圖表），支援教師核實開關（`verified_for_students`） | 教師完整管理；學生 AI 出題僅可抽取 `verified_for_students = 1` 項目 |
 | `grading_calibration_samples` | 存放校本範文評級與教師評語（`kind`、`target_band_or_score`、`teacher_commentary`），僅供批改服務端參考校準 | **僅伺服器端批改與教師介面** |
 
 ### 相關 API 與權限
 
-- `GET / POST /api/teacher/dbq/references` & `DELETE /api/teacher/dbq/references/[sampleId]`：教師專用 DBQ 參考樣本庫管理（支援上載 `.docx`／`.txt` 自動抽離結構摘要，並支援傳入 `relativePath` 推斷年級與課題及自動去重回報）。
-- `POST /api/teacher/dbq/assets`：教師圖片資產上載端點（魔術位元驗證 PNG／JPG／WebP／GIF，≤ 5 MB）。
-- `GET / POST /api/teacher/dbq/media` & `PATCH / DELETE /api/teacher/dbq/media/[mediaId]`：教師專用校本非文字史料庫管理（`GET` 上限 400 筆、`POST` 支援 `deduplicate` 去重）及核實狀態切換。
+- `GET / POST /api/teacher/dbq/references` & `DELETE /api/teacher/dbq/references/[sampleId]`：教師專用 DBQ 參考樣本庫管理（`GET` 支援 `limit`/`offset` 分頁，預設 50、上限 200，並回傳 `total`／`hasMore`；`POST` 支援上載 `.docx`／`.pdf`（須含可擷取文字層）／`.txt`／`.md` 自動抽離結構摘要，並支援傳入 `relativePath` 推斷年級與課題及自動去重回報）。
+- `POST /api/teacher/dbq/assets`：教師圖片資產上載端點（魔術位元驗證 PNG／JPG／WebP／GIF，≤ 5 MB；前端單張及批次上載均會自動壓縮 > 4 MB 非 GIF 圖片；支援 SHA-256 跨檔去重並回傳 `deduplicated`）。
+- `GET / POST /api/teacher/dbq/media` & `PATCH / DELETE /api/teacher/dbq/media/[mediaId]`：教師專用校本非文字史料庫管理（`GET` 支援 `limit`/`offset` 分頁，預設 100、上限 400，並回傳 `total`／`hasMore`；`POST` 支援 `deduplicate` 去重並自動回收撞鍵之新上載孤兒資產；`DELETE` 一併清除未被引用的 `dbq_assets` 與本機／GCS 圖檔）及核實狀態切換。
 - `POST /api/teacher/dbq/media/import-docx`：由校本 `.docx` 自動擷取內嵌圖像（附帶文件脈絡、過濾小圖示並去重）與 HTML 表格（自動產生折線／棒形圖）寫入 `dbq_assets` 與 `dbq_media_library`；按路徑、檔名及文件文字攔截出版社題庫、模擬卷和歷屆試題。
 - `POST /api/teacher/dbq/media/batch-verify`：教師一鍵批量切換待核實史料的 `verifiedForStudents` 開放狀態。
 - `POST /api/teacher/dbq/media/ai-review`：透過已設定視覺模型審閱史料（每次最多 10 筆）；教師頁明確傳入 `autoApprove: false` 及 `autoDeleteRejected: false`。舊版 API 的 `autoApprove` 預設仍為 `true`，其他呼叫端應明確設定並保留教師覆核。
 - `GET / POST /api/teacher/dbq/web-images`：教師專用美國國會圖書館（`loc.gov`）公有領域歷史圖像檢索與防 SSRF 下載匯入（預設待核實）。
-- `GET /api/dbq/prompts` & `GET /api/dbq/prompts/[promptId]`：列出或讀取已發布／本人 AI 生成之 DBQ 題組；`prompts` 端點同時回傳 `aiCapabilities`（各課題已核實非文字史料數 `verifiedMediaCountsByTopic` 及 `webSourcesEnabled`），單題端點並自動修復誤標漫畫類型與回填 `tableData`／`chartData`。
+- `GET /api/dbq/prompts` & `GET /api/dbq/prompts/[promptId]`：列出或讀取已發布／本人 AI 生成之 DBQ 題組；`prompts` 端點同時回傳 `aiCapabilities`（各課題已核實非文字史料數 `verifiedMediaCountsByTopic`，改以 SQL `GROUP BY` 搭配 `isMaterialEligibleForCrossStageTopic` 精準統計，不再受 200 筆上限截斷，以及 `webSourcesEnabled`），單題端點並自動修復誤標漫畫類型與回填 `tableData`／`chartData`。
 - `GET /api/dbq/assets/[assetId]`：圖片資產權限守門與串流端點（`Cache-Control: private, max-age=300`）。
 - `POST /api/handwriting/ocr`：學生與教職員紙筆拍照手寫 OCR 轉錄端點（優先使用 `visionLlm` 多模態視覺副引擎——Cloud Run 正式環境為 `VISION_LLM_PROVIDER=vertex` + `gemini-3.8-flash` 經 ADC 認證，亦支援 `GEMINI_API_KEY` 或 `OCR_API_KEY` Google Cloud Vision 後備；計入 AI 配額，相片不寫入永久儲存）。
 - `POST /api/teacher/dbq/generate` & `POST /api/dbq/generate`：支援可選 `examFormat`、`subSkills`、`preferredDataFormat`（指定 5 款純 SVG 圖表或 `table`）、`useWebSources`、`preferNonTextFromLibrary`（教師端另支援 `attachedMediaIds`、`inlineAssets`、`pastedTableData`）並回傳生成統計 `meta`；生成器（[dbq-generator.ts](../src/server/services/dbq-generator.ts)）優先透過 `findTutorGrounding` 檢索校本教材、參照 `listDbqReferenceSamples` 的配分結構（不複製原文），純文字請求續用 DeepSeek 低成本主引擎，附帶非文字圖像時自動路由至 `visionLlm`（Vertex AI Gemini 3.8 Flash）讀圖命題與批改，並執行 `checkDbqAnswerability` 與相似度檢核。
@@ -119,4 +119,4 @@
    - 支援 `--apply-local`（寫入本機資料庫與圖片儲存）及 `--remote <網址>`（配合 `--admin-token` 或 `--cookie` 上載至遠端伺服器）
 3. **DBQ 校準與批次上載測試**：
    - `npm run dbq:eval`（[scripts/dbq-golden-eval.ts](../scripts/dbq-golden-eval.ts)）：於隔離暫存資料庫執行 8 項確定性校準案例。
-   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts tests/dbq-multimodal-and-web.test.ts tests/dbq-junior-three-subquestions.test.ts tests/dbq-cartoon-generation.test.ts tests/dbq-chart-inference.test.ts tests/dbq-hist-batch-import.test.ts tests/dbq-media-ai-review.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿／未核實圖片存取守門、純視覺史料顯示規則、漫畫文字 Vision 核對重繪與示範 SVG 回填、5 款純 SVG 圖表推斷轉換與漏繪維度重試、`aiCapabilities`／`preferredDataFormat`／`meta`、初中 60 題 `(a)(b)(c)` 12 分擴充、Vision 訊息序列化、美國國會圖書館匯入防 SSRF 檢查、`HIST` 批次掃描與 DOCX 擷取、GCS 鏡像還原及 AI 讀圖與文件脈絡自動核實。
+   - `npx vitest run tests/dbq-workshop.test.ts tests/dbq-import-and-calibration.test.ts tests/dbq-multimodal-and-web.test.ts tests/dbq-junior-three-subquestions.test.ts tests/dbq-cartoon-generation.test.ts tests/dbq-chart-inference.test.ts tests/dbq-hist-batch-import.test.ts tests/dbq-media-ai-review.test.ts tests/dbq-storage-limits.test.ts tests/dbq-stage-overlap.test.ts`：驗證雙軌路徑分類、管線格式與校本圖片／表格解析、草稿／未核實圖片存取守門、純視覺史料顯示規則、漫畫文字 Vision 核對重繪與示範 SVG 回填、5 款純 SVG 圖表推斷轉換與漏繪維度重試、`aiCapabilities`／`preferredDataFormat`／`meta`、初中 60 題 `(a)(b)(c)` 12 分擴充、Vision 訊息序列化、美國國會圖書館匯入防 SSRF 檢查、`HIST` 批次掃描與 DOCX 擷取、GCS 鏡像重試／fail-closed 還原、SHA-256 去重與孤兒清理、LRU 快取上限、分頁與 SQL 統計、跨階段子範圍精準過濾，以及 AI 讀圖與文件脈絡自動核實。

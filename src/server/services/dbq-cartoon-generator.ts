@@ -571,7 +571,15 @@ async function runEnsureDbqPromptCartoonImages(
     const existingAsset = existingAssetId ? getDbqAssetById(existingAssetId) : null;
 
     if (existingAsset) {
-      await storage.save(existingAsset.storageLocator, generated.bytes);
+      try {
+        await storage.save(existingAsset.storageLocator, generated.bytes);
+      } catch (err) {
+        console.warn(
+          `[dbq-cartoon-generator] Failed to save regenerated cartoon ${existingAsset.id}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+        continue;
+      }
       nextSources[idx] = {
         ...src,
         sourceType: visualType,
@@ -586,7 +594,16 @@ async function runEnsureDbqPromptCartoonImages(
 
     const assetId = newId("dbqimg");
     const ext = extFromMime(generated.mimeType);
-    const locator = await storage.save(`dbq-assets/${assetId}${ext}`, generated.bytes);
+    let locator: string;
+    try {
+      locator = await storage.save(`dbq-assets/${assetId}${ext}`, generated.bytes);
+    } catch (err) {
+      console.warn(
+        `[dbq-cartoon-generator] Failed to save generated cartoon ${assetId}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+      continue;
+    }
     createDbqAssetRecord({
       id: assetId,
       promptId: prompt.id,

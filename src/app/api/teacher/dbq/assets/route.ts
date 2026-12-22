@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
+
 import { requireTeacher } from "@/server/auth/guards";
 import { newId } from "@/server/db/connection";
 import { ApiRouteError, handleRoute, jsonOk } from "@/server/http";
-import { createDbqAssetRecord } from "@/server/repositories/dbq";
+import { createDbqAssetRecord, findDbqAssetBySha256 } from "@/server/repositories/dbq";
 import { resolveStorageProvider } from "@/server/storage";
 
 export const runtime = "nodejs";
@@ -75,9 +77,27 @@ export async function POST(request: Request) {
       throw new ApiRouteError("只支援 PNG、JPG、WebP 或 GIF 圖片格式。", 400);
     }
 
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const storage = resolveStorageProvider();
+    const existing = findDbqAssetBySha256(sha256);
+    if (existing && (await storage.exists(existing.storageLocator))) {
+      return jsonOk(
+        {
+          asset: {
+            id: existing.id,
+            imageUrl: `/api/dbq/assets/${existing.id}`,
+            mimeType: existing.mimeType,
+            altText: existing.altText,
+          },
+          deduplicated: true,
+        },
+        201,
+      );
+    }
+
     const assetId = newId("dbqimg");
     const key = `dbq-assets/${assetId}${extForMime(mimeType)}`;
-    const locator = await resolveStorageProvider().save(key, bytes);
+    const locator = await storage.save(key, bytes);
 
     const record = createDbqAssetRecord({
       id: assetId,
@@ -85,6 +105,7 @@ export async function POST(request: Request) {
       storageLocator: locator,
       mimeType,
       altText: altText || file.name,
+      contentSha256: sha256,
     });
 
     return jsonOk(
@@ -95,6 +116,7 @@ export async function POST(request: Request) {
           mimeType: record.mimeType,
           altText: record.altText,
         },
+        deduplicated: false,
       },
       201,
     );

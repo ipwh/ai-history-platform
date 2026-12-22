@@ -14,7 +14,7 @@ import { HKDSE_EXPANDED_HISTORICAL_VISUALS } from "./hkdse-historical-visuals-ex
 import { HKDSE_EXPANSION2_HISTORICAL_VISUALS } from "./hkdse-historical-visuals-expansion2";
 import { HKDSE_EXPANSION3_HISTORICAL_VISUALS } from "./hkdse-historical-visuals-expansion3";
 import { HKDSE_EXPANSION4_HISTORICAL_VISUALS } from "./hkdse-historical-visuals-expansion4";
-import { relatedTopicIds } from "./stage-overlap";
+import { isMaterialEligibleForCrossStageTopic } from "./stage-overlap";
 
 export interface CuratedHistoricalVisualItem {
   id: string;
@@ -1519,6 +1519,14 @@ export const HKDSE_HISTORICAL_VISUAL_CATALOG: readonly CuratedHistoricalVisualIt
 export function listCuratedVisualsForTopic(topicId?: string): CuratedHistoricalVisualItem[] {
   const clean = topicId?.trim();
   if (!clean) return [...HKDSE_HISTORICAL_VISUAL_CATALOG];
-  const topicIds = new Set(relatedTopicIds(clean));
-  return HKDSE_HISTORICAL_VISUAL_CATALOG.filter((item) => topicIds.has(item.topicId));
+  return HKDSE_HISTORICAL_VISUAL_CATALOG.filter((item) =>
+    isMaterialEligibleForCrossStageTopic(clean, {
+      topicId: item.topicId,
+      title: item.titleZh,
+      sectionHint: item.sectionHint,
+      yearLabel: item.yearLabel,
+      summary: item.visualSummaryZh,
+      provenance: item.provenanceZh,
+    }),
+  );
 }

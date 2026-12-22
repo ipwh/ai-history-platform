@@ -819,6 +819,7 @@ export function listDbqReferenceSamples(filter?: {
   topicId?: string;
   skillType?: DbqSkill;
   limit?: number;
+  offset?: number;
 }): DbqReferenceSample[] {
   const db = getDb();
   const conds: string[] = [];
@@ -837,10 +838,38 @@ export function listDbqReferenceSamples(filter?: {
   }
   const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
   const limitClause = filter?.limit ? `LIMIT ${Math.max(1, Math.min(500, Math.round(filter.limit)))}` : "";
+  const offsetVal = filter?.offset && filter.offset > 0 ? Math.round(filter.offset) : 0;
+  const offsetClause = offsetVal > 0 ? (limitClause ? `OFFSET ${offsetVal}` : `LIMIT -1 OFFSET ${offsetVal}`) : "";
   const rows = db
-    .prepare(`SELECT * FROM dbq_reference_samples ${where} ORDER BY created_at DESC ${limitClause}`)
+    .prepare(`SELECT * FROM dbq_reference_samples ${where} ORDER BY created_at DESC ${limitClause} ${offsetClause}`)
     .all(...params) as unknown as DbqReferenceRow[];
   return rows.map(mapDbqReferenceRow);
+}
+
+export function countDbqReferenceSamples(filter?: {
+  stage?: DbqStage;
+  topicId?: string;
+  skillType?: DbqSkill;
+}): number {
+  const conds: string[] = [];
+  const params: (string | number)[] = [];
+  if (filter?.stage) {
+    conds.push("stage = ?");
+    params.push(filter.stage);
+  }
+  if (filter?.topicId) {
+    conds.push("topic_id = ?");
+    params.push(filter.topicId);
+  }
+  if (filter?.skillType) {
+    conds.push("skill_type = ?");
+    params.push(filter.skillType);
+  }
+  const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
+  const row = getDb()
+    .prepare(`SELECT COUNT(*) AS cnt FROM dbq_reference_samples ${where}`)
+    .get(...params) as unknown as { cnt: number } | undefined;
+  return Number(row?.cnt ?? 0);
 }
 
 export function deleteDbqReferenceSample(id: string): boolean {
@@ -860,7 +889,34 @@ export interface DbqAssetRecord {
   altText: string;
   width: number | null;
   height: number | null;
+  contentSha256: string | null;
   createdAt: string;
+}
+
+interface DbqAssetRow {
+  id: string;
+  prompt_id: string | null;
+  storage_locator: string;
+  mime_type: string;
+  alt_text: string;
+  width: number | null;
+  height: number | null;
+  content_sha256?: string | null;
+  created_at: string;
+}
+
+function mapDbqAssetRow(row: DbqAssetRow): DbqAssetRecord {
+  return {
+    id: row.id,
+    promptId: row.prompt_id,
+    storageLocator: row.storage_locator,
+    mimeType: row.mime_type,
+    altText: row.alt_text,
+    width: row.width,
+    height: row.height,
+    contentSha256: row.content_sha256 ?? null,
+    createdAt: row.created_at,
+  };
 }
 
 export function createDbqAssetRecord(input: {
@@ -871,14 +927,15 @@ export function createDbqAssetRecord(input: {
   altText?: string;
   width?: number | null;
   height?: number | null;
+  contentSha256?: string | null;
 }): DbqAssetRecord {
   const id = input.id?.trim() || newId("dbqimg");
   const now = nowIso();
   getDb()
     .prepare(
       `INSERT INTO dbq_assets
-       (id, prompt_id, storage_locator, mime_type, alt_text, width, height, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, prompt_id, storage_locator, mime_type, alt_text, width, height, content_sha256, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -888,6 +945,7 @@ export function createDbqAssetRecord(input: {
       (input.altText ?? "").trim(),
       input.width ?? null,
       input.height ?? null,
+      input.contentSha256 ?? null,
       now,
     );
   return getDbqAssetById(id)!;
@@ -896,29 +954,73 @@ export function createDbqAssetRecord(input: {
 export function getDbqAssetById(assetId: string): DbqAssetRecord | null {
   const row = getDb()
     .prepare("SELECT * FROM dbq_assets WHERE id = ?")
-    .get(assetId) as unknown as
-    | {
-        id: string;
-        prompt_id: string | null;
-        storage_locator: string;
-        mime_type: string;
-        alt_text: string;
-        width: number | null;
-        height: number | null;
-        created_at: string;
-      }
-    | undefined;
-  if (!row) return null;
-  return {
-    id: row.id,
-    promptId: row.prompt_id,
-    storageLocator: row.storage_locator,
-    mimeType: row.mime_type,
-    altText: row.alt_text,
-    width: row.width,
-    height: row.height,
-    createdAt: row.created_at,
-  };
+    .get(assetId) as unknown as DbqAssetRow | undefined;
+  return row ? mapDbqAssetRow(row) : null;
+}
+
+export function findDbqAssetBySha256(sha256: string): DbqAssetRecord | null {
+  const clean = sha256.trim().toLowerCase();
+  if (!clean) return null;
+  const row = getDb()
+    .prepare("SELECT * FROM dbq_assets WHERE content_sha256 = ? ORDER BY created_at ASC LIMIT 1")
+    .get(clean) as unknown as DbqAssetRow | undefined;
+  return row ? mapDbqAssetRow(row) : null;
+}
+
+export function isDbqAssetReferenced(assetId: string): boolean {
+  const cleanId = assetId.trim();
+  if (!cleanId) return false;
+  const db = getDb();
+  const inMedia = db
+    .prepare("SELECT 1 FROM dbq_media_library WHERE asset_id = ? LIMIT 1")
+    .get(cleanId);
+  if (inMedia) return true;
+
+  const boundPrompt = db
+    .prepare(
+      `SELECT 1 FROM dbq_assets a
+       JOIN dbq_prompts p ON p.id = a.prompt_id
+       WHERE a.id = ? LIMIT 1`,
+    )
+    .get(cleanId);
+  if (boundPrompt) return true;
+
+  const inPromptSources = db
+    .prepare(
+      `SELECT 1 FROM dbq_prompts
+       WHERE sources_json LIKE ? OR sources_json LIKE ?
+       LIMIT 1`,
+    )
+    .get(`%"${cleanId}"%`, `%/api/dbq/assets/${cleanId}%`);
+  return Boolean(inPromptSources);
+}
+
+export function deleteDbqAssetRecord(assetId: string): boolean {
+  const info = getDb().prepare("DELETE FROM dbq_assets WHERE id = ?").run(assetId);
+  return Number(info.changes ?? 0) > 0;
+}
+
+export function listOrphanDbqAssets(olderThanIso: string, limit = 100): DbqAssetRecord[] {
+  const safeLimit = Math.max(1, Math.min(500, Math.round(limit)));
+  const rows = getDb()
+    .prepare(
+      `SELECT a.* FROM dbq_assets a
+       WHERE a.created_at < ?
+         AND NOT EXISTS (SELECT 1 FROM dbq_media_library m WHERE m.asset_id = a.id)
+         AND NOT EXISTS (SELECT 1 FROM dbq_prompts p WHERE p.id = a.prompt_id)
+       ORDER BY a.created_at ASC
+       LIMIT ?`,
+    )
+    .all(olderThanIso, safeLimit * 2) as unknown as DbqAssetRow[];
+
+  const orphans: DbqAssetRecord[] = [];
+  for (const row of rows) {
+    if (orphans.length >= safeLimit) break;
+    if (!isDbqAssetReferenced(row.id)) {
+      orphans.push(mapDbqAssetRow(row));
+    }
+  }
+  return orphans;
 }
 
 export function bindDbqAssetToPrompt(assetId: string, promptId: string): void {
@@ -1081,6 +1183,7 @@ export function listDbqMediaItems(filter?: {
   topicId?: string;
   verifiedOnly?: boolean;
   limit?: number;
+  offset?: number;
 }): DbqMediaItem[] {
   const conds: string[] = [];
   const params: (string | number)[] = [];
@@ -1096,13 +1199,93 @@ export function listDbqMediaItems(filter?: {
     conds.push("verified_for_students = 1");
   }
   const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
-  const limitClause = filter?.limit
-    ? `LIMIT ${Math.max(1, Math.min(500, Math.round(filter.limit)))}`
-    : "LIMIT 200";
+  const limitVal = filter?.limit
+    ? Math.max(1, Math.min(500, Math.round(filter.limit)))
+    : 200;
+  const offsetVal = filter?.offset && filter.offset > 0 ? Math.round(filter.offset) : 0;
+  const offsetClause = offsetVal > 0 ? `OFFSET ${offsetVal}` : "";
   const rows = getDb()
-    .prepare(`SELECT * FROM dbq_media_library ${where} ORDER BY created_at DESC ${limitClause}`)
+    .prepare(`SELECT * FROM dbq_media_library ${where} ORDER BY created_at DESC LIMIT ${limitVal} ${offsetClause}`)
     .all(...params) as unknown as DbqMediaRow[];
   return rows.map(mapDbqMediaRow);
+}
+
+export function countDbqMediaItems(filter?: {
+  stage?: DbqStage;
+  topicId?: string;
+  verifiedOnly?: boolean;
+}): number {
+  const conds: string[] = [];
+  const params: (string | number)[] = [];
+  if (filter?.stage) {
+    conds.push("stage = ?");
+    params.push(filter.stage);
+  }
+  if (filter?.topicId) {
+    conds.push("topic_id = ?");
+    params.push(filter.topicId);
+  }
+  if (filter?.verifiedOnly) {
+    conds.push("verified_for_students = 1");
+  }
+  const where = conds.length > 0 ? `WHERE ${conds.join(" AND ")}` : "";
+  const row = getDb()
+    .prepare(`SELECT COUNT(*) AS cnt FROM dbq_media_library ${where}`)
+    .get(...params) as unknown as { cnt: number } | undefined;
+  return Number(row?.cnt ?? 0);
+}
+
+export function countVerifiedDbqMediaByTopic(): Record<string, number> {
+  const rows = getDb()
+    .prepare(
+      `SELECT topic_id, COUNT(*) AS cnt
+       FROM dbq_media_library
+       WHERE verified_for_students = 1
+       GROUP BY topic_id`,
+    )
+    .all() as unknown as { topic_id: string; cnt: number }[];
+  const counts: Record<string, number> = {};
+  for (const row of rows) {
+    counts[row.topic_id] = Number(row.cnt ?? 0);
+  }
+  return counts;
+}
+
+export interface VerifiedDbqMediaMeta {
+  topicId: string;
+  title: string;
+  provenance: string;
+  yearLabel: string;
+  visualSummary: string;
+}
+
+export function listVerifiedDbqMediaMetasForTopics(
+  topicIds: readonly string[],
+): VerifiedDbqMediaMeta[] {
+  const cleanIds = Array.from(new Set(topicIds.map((id) => id.trim()).filter(Boolean)));
+  if (cleanIds.length === 0) return [];
+  const placeholders = cleanIds.map(() => "?").join(", ");
+  const rows = getDb()
+    .prepare(
+      `SELECT topic_id, title, provenance, year_label, visual_summary
+       FROM dbq_media_library
+       WHERE verified_for_students = 1
+         AND topic_id IN (${placeholders})`,
+    )
+    .all(...cleanIds) as unknown as {
+    topic_id: string;
+    title: string;
+    provenance: string;
+    year_label: string;
+    visual_summary: string;
+  }[];
+  return rows.map((row) => ({
+    topicId: row.topic_id,
+    title: row.title,
+    provenance: row.provenance,
+    yearLabel: row.year_label ?? "",
+    visualSummary: row.visual_summary ?? "",
+  }));
 }
 
 export function listDbqMediaDedupKeys(stage: DbqStage, topicId?: string): {

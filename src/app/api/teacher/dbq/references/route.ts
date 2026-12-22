@@ -12,6 +12,7 @@ import {
   parsePipeDbqDocx,
 } from "@/server/materials/dbq-docx-import";
 import {
+  countDbqReferenceSamples,
   listDbqReferenceSamples,
   upsertDbqReferenceSample,
 } from "@/server/repositories/dbq";
@@ -39,10 +40,22 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const stageParam = searchParams.get("stage");
     const topicId = searchParams.get("topicId") ?? undefined;
-    const stage =
+    const stage: "junior" | "senior" | undefined =
       stageParam === "junior" || stageParam === "senior" ? stageParam : undefined;
+    const rawLimit = Number.parseInt(searchParams.get("limit") ?? "50", 10);
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, rawLimit)) : 50;
+    const rawOffset = Number.parseInt(searchParams.get("offset") ?? "0", 10);
+    const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
+
+    const filter = { stage, topicId };
+    const total = countDbqReferenceSamples(filter);
+    const references = listDbqReferenceSamples({ ...filter, limit, offset });
     return jsonOk({
-      references: listDbqReferenceSamples({ stage, topicId, limit: 200 }),
+      references,
+      total,
+      limit,
+      offset,
+      hasMore: offset + references.length < total,
     });
   });
 }

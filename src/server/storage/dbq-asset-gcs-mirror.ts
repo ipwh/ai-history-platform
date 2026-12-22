@@ -20,6 +20,18 @@ export interface DbqAssetMirrorIO {
   fetchImpl?: typeof fetch;
   tokenProvider?: () => Promise<string>;
   backupConfig?: BackupConfig;
+  /** 失敗時的額外重試次數（預設 2，即最多嘗試 3 次） */
+  retryAttempts?: number;
+  /** 重試指數退避起始延遲（毫秒，預設 400） */
+  retryBaseDelayMs?: number;
+}
+
+function isTransientHttpStatus(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export function extractDbqAssetFileName(keyOrLocator: string): string | null {
@@ -61,34 +73,55 @@ export async function mirrorDbqAssetToGcs(
   const backup = resolveBackup(io);
   if (!fileName || !backup.enabled || !backup.bucket) return false;
 
-  try {
-    const token = await resolveToken(io);
-    const objectName = dbqAssetGcsObjectName(backup.prefix, fileName);
-    const url = `${UPLOAD_BASE}/b/${encodeURIComponent(backup.bucket)}/o?uploadType=media&name=${encodeURIComponent(objectName)}`;
-    const fetchFn = io.fetchImpl ?? fetch;
-    const response = await fetchFn(url, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/octet-stream",
-      },
-      body: new Uint8Array(data),
-      signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
-    });
-    if (!response.ok) {
+  const extraRetries = Math.max(0, io.retryAttempts ?? 2);
+  const baseDelayMs = Math.max(0, io.retryBaseDelayMs ?? 400);
+  const fetchFn = io.fetchImpl ?? fetch;
+  const objectName = dbqAssetGcsObjectName(backup.prefix, fileName);
+  const url = `${UPLOAD_BASE}/b/${encodeURIComponent(backup.bucket)}/o?uploadType=media&name=${encodeURIComponent(objectName)}`;
+
+  for (let attempt = 0; attempt <= extraRetries; attempt += 1) {
+    try {
+      const token = await resolveToken(io);
+      const response = await fetchFn(url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/octet-stream",
+        },
+        body: new Uint8Array(data),
+        signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
+      });
+      if (response.ok) return true;
+
+      if (!isTransientHttpStatus(response.status) || attempt === extraRetries) {
+        console.warn(
+          `[storage] 鏡像 DBQ 圖片至 GCS 失敗（${fileName}，HTTP ${response.status}，第 ${attempt + 1}/${extraRetries + 1} 次嘗試）`,
+        );
+        return false;
+      }
       console.warn(
-        `[storage] 鏡像 DBQ 圖片至 GCS 失敗（${fileName}，HTTP ${response.status}）`,
+        `[storage] 鏡像 DBQ 圖片至 GCS 暫時失敗（${fileName}，HTTP ${response.status}），即將重試`,
       );
-      return false;
+    } catch (error) {
+      if (attempt === extraRetries) {
+        console.warn(
+          `[storage] 鏡像 DBQ 圖片至 GCS 失敗（${fileName}，第 ${attempt + 1}/${extraRetries + 1} 次嘗試）：`,
+          error instanceof Error ? error.message : error,
+        );
+        return false;
+      }
+      console.warn(
+        `[storage] 鏡像 DBQ 圖片至 GCS 連線異常（${fileName}），即將重試：`,
+        error instanceof Error ? error.message : error,
+      );
     }
-    return true;
-  } catch (error) {
-    console.warn(
-      `[storage] 鏡像 DBQ 圖片至 GCS 失敗（${fileName}）：`,
-      error instanceof Error ? error.message : error,
-    );
-    return false;
+
+    if (baseDelayMs > 0) {
+      await sleepMs(baseDelayMs * 2 ** attempt);
+    }
   }
+
+  return false;
 }
 
 export async function restoreDbqAssetFromGcs(

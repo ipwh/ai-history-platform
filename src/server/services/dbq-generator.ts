@@ -61,7 +61,10 @@ import {
 import { listStudentDistributableDocumentIds } from "../repositories/materials";
 import { ALL_CURRICULUM_TOPICS, flatSectionSeeds } from "../seed/curriculum";
 import { selectVerifiedStatsForTopic } from "../seed/hkdse-historical-stats";
-import { relatedStageTopicPairs } from "../seed/stage-overlap";
+import {
+  isMaterialEligibleForCrossStageTopic,
+  relatedStageTopicPairs,
+} from "../seed/stage-overlap";
 import { findCuratedImageTextTranslation } from "../seed/hkdse-public-domain-files";
 import { seniorLearningFocusText } from "../seed/senior-curriculum-focus";
 import { detectExcludedSeniorScope, promptTextSimilarity } from "./essay-similarity";
@@ -674,7 +677,7 @@ function collectNonTextDirectives(
       Boolean(input.inlineAssets && input.inlineAssets.length > 0) || Boolean(input.pastedTableData);
     if (!hasInlineOrTable) {
       const seenMediaIds = new Set<string>();
-      const sharedPairs = relatedStageTopicPairs(input.stage, topicId);
+      const sharedPairs = relatedStageTopicPairs(input.stage, topicId, input.sectionIds);
       const verifiedItems = sharedPairs.flatMap((pair) =>
         listDbqMediaItems({
           stage: pair.stage,
@@ -684,6 +687,17 @@ function collectNonTextDirectives(
         }),
       ).filter((item) => {
         if (seenMediaIds.has(item.id)) return false;
+        if (
+          !isMaterialEligibleForCrossStageTopic(topicId, {
+            topicId: item.topicId,
+            title: item.title,
+            yearLabel: item.yearLabel,
+            summary: item.visualSummary,
+            provenance: item.provenance,
+          })
+        ) {
+          return false;
+        }
         seenMediaIds.add(item.id);
         return true;
       });

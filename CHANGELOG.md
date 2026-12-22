@@ -16,6 +16,35 @@
 
 ---
 
+## [未發布] — 2026-12-22（五十二）：DBQ 上載與儲存限制加固、跨階段史料精準分流
+
+### 新增
+
+- **DBQ 圖片資產 SHA-256 跨檔去重與孤兒清理**：
+  - [migrations.ts](src/server/db/migrations.ts) 新增遷移 `0042-dbq-asset-content-sha256`（**只寫入程式碼，部署啟動時自動套用**），於 `dbq_assets` 加入 `content_sha256` 欄位及索引。
+  - [dbq.ts](src/server/repositories/dbq.ts) 新增 `findDbqAssetBySha256`、`isDbqAssetReferenced`、`deleteDbqAssetRecord`、`listOrphanDbqAssets`、`countDbqMediaItems`、`countDbqReferenceSamples`、`countVerifiedDbqMediaByTopic` 及 `listVerifiedDbqMediaMetasForTopics`。
+  - 新增 [dbq-asset-cleanup.ts](src/server/services/dbq-asset-cleanup.ts)，於刪除史料（`DELETE /api/teacher/dbq/media/[mediaId]`）、AI 審閱自動移除及批次撞鍵（`POST /api/teacher/dbq/media` `deduplicate: true`）時安全回收未被引用的 `dbq_assets` 紀錄與本機／GCS 圖檔；[assets/route.ts](src/app/api/teacher/dbq/assets/route.ts)、[import-docx/route.ts](src/app/api/teacher/dbq/media/import-docx/route.ts) 及 [dbq-web-sources.ts](src/server/services/dbq-web-sources.ts) 亦會重用相同 SHA-256 的既有資產。
+- **本機 `/tmp` DBQ 圖片 LRU 快取上限與啟動孤兒維護**：
+  - [config.ts](src/server/config.ts) 新增 `DBQ_ASSET_CACHE_MAX_BYTES`（預設 `268435456`／256 MiB，設 `0` 停用）；[storage/index.ts](src/server/storage/index.ts) 新增 `pruneLocalDbqAssetCache`，僅於 `BACKUP_BUCKET` 鏡像啟用時以 LRU 淘汰最舊本機快取至上限 85%，讀取命中時更新 `mtime`。
+  - [maintenance.ts](src/server/services/maintenance.ts) 新增 `dbq-orphan-asset-cleanup` 任務（寬限期 60 分鐘），由 [instrumentation.ts](src/instrumentation.ts) 於啟動時背景執行一次。學生作答紀錄保持永久保留。
+- **新增測試**：[tests/dbq-storage-limits.test.ts](tests/dbq-storage-limits.test.ts)（7 項）與 [tests/dbq-stage-overlap.test.ts](tests/dbq-stage-overlap.test.ts)（4 項）。
+
+### 變更
+
+- **統一圖片壓縮與 5 MB AI 審閱上限**：[dbq-media-ai-review.ts](src/server/services/dbq-media-ai-review.ts) 將 `MAX_VISION_IMAGE_BYTES` 調高至 `5 MB`；[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 於共用 `uploadDbqImageFile()` 執行前端自動壓縮（> 4 MB 非 GIF 轉 JPEG ≤ 2000px），涵蓋所有單張及批次上載。
+- **GCS 圖片鏡像重試與 fail-closed**：[dbq-asset-gcs-mirror.ts](src/server/storage/dbq-asset-gcs-mirror.ts) 對網路異常及 408／429／5xx 自動重試 2 次（指數退避）；[storage/index.ts](src/server/storage/index.ts) 若鏡像最終失敗則刪除本機暫存檔並拋出 `StorageError(502)`（[provider.ts](src/server/storage/provider.ts) 支援自訂狀態碼）；[dbq-cartoon-generator.ts](src/server/services/dbq-cartoon-generator.ts) 捕捉儲存錯誤以免拖垮學生讀題。
+- **SQL `GROUP BY` 統計與教師管理 API／UI 分頁**：[prompts/route.ts](src/app/api/dbq/prompts/route.ts) 的 `verifiedMediaCountsByTopic` 不再受 200 筆上限截斷；[media/route.ts](src/app/api/teacher/dbq/media/route.ts)（預設 100／上限 400）及 [references/route.ts](src/app/api/teacher/dbq/references/route.ts)（預設 50／上限 200）回傳 `{ total, limit, offset, hasMore }`，[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 加入「載入更多」並移除參考樣本 `.slice(0, 20)`。
+- **對齊參考樣本 PDF 上載 UI**：[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 開放 `.pdf`（附文字層提示），與後端支援 `.docx`／`.pdf`／`.txt`／`.md` 一致。
+- **跨階段 DBQ 史料精準共用規則**：[stage-overlap.ts](src/server/seed/stage-overlap.ts) 移除 `topic-8` → `hs-topic-1` 全面共用，並新增 `isMaterialEligibleForCrossStageTopic` 統一過濾 `topic-9`（僅兩次大戰）、`topic-10`（僅冷戰，fail-closed）及 `topic-11`（排除 5.1 歐洲經濟統合）；`relatedStageTopicPairs` 支援依高中 `sectionIds` 收窄對應初中課題，已同步套用至 [hkdse-historical-stats.ts](src/server/seed/hkdse-historical-stats.ts)、[hkdse-historical-visuals.ts](src/server/seed/hkdse-historical-visuals.ts)、[dbq-generator.ts](src/server/services/dbq-generator.ts)、[prompts/route.ts](src/app/api/dbq/prompts/route.ts) 及 [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx)。
+- **文件對齊**：同步更新 [docs/dbq-self-study.md](docs/dbq-self-study.md)、[README.md](README.md) 及 [.env.example](.env.example)。
+
+### 驗證
+
+- `npx vitest run tests/dbq-stage-overlap.test.ts tests/dbq-storage-limits.test.ts tests/dbq-hkdse-enhancements.test.ts tests/dbq-chart-inference.test.ts tests/dbq-workshop.test.ts tests/dbq-multimodal-and-web.test.ts tests/migration-safety.test.ts tests/storage-and-config.test.ts` 通過。
+- `npm run typecheck` 及 `npm run lint`（0 錯誤，1 項既有警告）通過。
+
+---
+
 ## [未發布] — 2026-12-20（五十一）：歷史素材擴充及教師出題流程精簡
 
 ### 新增

@@ -1893,6 +1893,13 @@ export const MIGRATIONS: Migration[] = [
          ON dbq_media_library(stage, topic_id, verified_for_students, created_at DESC)`,
     ],
   },
+  {
+    id: "0042-dbq-asset-content-sha256",
+    statements: [
+      `ALTER TABLE dbq_assets ADD COLUMN content_sha256 TEXT`,
+      `CREATE INDEX IF NOT EXISTS idx_dbq_assets_sha256 ON dbq_assets(content_sha256)`,
+    ],
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

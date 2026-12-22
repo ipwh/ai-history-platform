@@ -33,7 +33,7 @@ import {
   type HistScanOptions,
 } from "@/lib/hist-dbq-scanner";
 import { api } from "@/lib/api-client";
-import { relatedTopicIds } from "@/server/seed/stage-overlap";
+import { isMaterialEligibleForCrossStageTopic } from "@/server/seed/stage-overlap";
 import { DbqSourceChartView } from "@/components/DbqSourceChart";
 import { ShareQrModal } from "@/components/ShareQrModal";
 
@@ -150,6 +150,9 @@ export function TeacherDbqManager() {
   // 校本非文字史料庫與 loc.gov 公有領域檢索
   const [showMediaLib, setShowMediaLib] = useState(true);
   const [mediaItems, setMediaItems] = useState<DbqMediaItem[]>([]);
+  const [mediaTotal, setMediaTotal] = useState(0);
+  const [mediaHasMore, setMediaHasMore] = useState(false);
+  const [loadingMoreMedia, setLoadingMoreMedia] = useState(false);
   const [libStage, setLibStage] = useState<DbqStage>("senior");
   const [libTopicId, setLibTopicId] = useState("hs-topic-4");
   const [libSourceType, setLibSourceType] = useState<DbqSourceType>("cartoon");
@@ -218,6 +221,9 @@ export function TeacherDbqManager() {
   // 伺服器端 DBQ 參考樣本庫（永不對學生公開）
   const [showRefs, setShowRefs] = useState(false);
   const [references, setReferences] = useState<DbqReferenceSample[]>([]);
+  const [referencesTotal, setReferencesTotal] = useState(0);
+  const [referencesHasMore, setReferencesHasMore] = useState(false);
+  const [loadingMoreRefs, setLoadingMoreRefs] = useState(false);
   const [importingRef, setImportingRef] = useState(false);
   const [refOriginType, setRefOriginType] = useState<"publisher" | "past-paper">("publisher");
 
@@ -246,15 +252,23 @@ export function TeacherDbqManager() {
     Promise.all([
       api.get<{ prompts: DbqPromptTeacher[] }>("/api/teacher/dbq/prompts"),
       api.get<{ topics: TopicOption[] }>("/api/topics"),
-      api.get<{ references: DbqReferenceSample[] }>("/api/teacher/dbq/references"),
-      api.get<{ items: DbqMediaItem[] }>("/api/teacher/dbq/media"),
+      api.get<{ references: DbqReferenceSample[]; total?: number; hasMore?: boolean }>(
+        "/api/teacher/dbq/references?limit=50&offset=0",
+      ),
+      api.get<{ items: DbqMediaItem[]; total?: number; hasMore?: boolean }>(
+        "/api/teacher/dbq/media?limit=100&offset=0",
+      ),
     ])
       .then(([dbqData, topicData, refData, mediaData]) => {
         if (!active) return;
         setPrompts(dbqData.prompts);
         setTopics(topicData.topics);
         setReferences(refData.references);
+        setReferencesTotal(refData.total ?? refData.references.length);
+        setReferencesHasMore(Boolean(refData.hasMore));
         setMediaItems(mediaData.items);
+        setMediaTotal(mediaData.total ?? mediaData.items.length);
+        setMediaHasMore(Boolean(mediaData.hasMore));
         const matching = topicData.topics.filter((t) => t.id.startsWith("hs-topic-"));
         if (matching.length > 0 && !matching.some((t) => t.id === "hs-topic-4")) {
           setAiTopicId(matching[0].id);
@@ -355,8 +369,9 @@ export function TeacherDbqManager() {
   }
 
   async function uploadDbqImageFile(file: File, altText: string) {
+    const uploadFile = await compressImageIfNeeded(file);
     const form = new FormData();
-    form.append("file", file);
+    form.append("file", uploadFile);
     if (altText.trim()) form.append("altText", altText.trim());
     const res = await fetch("/api/teacher/dbq/assets", { method: "POST", body: form });
     const data = (await res.json()) as {
@@ -494,6 +509,7 @@ export function TeacherDbqManager() {
         verifiedForStudents: false,
       });
       setMediaItems((prev) => [res.item, ...prev]);
+      setMediaTotal((prev) => prev + 1);
       setLibTitle("");
       setLibProvenance("");
       setLibYear("");
@@ -524,6 +540,7 @@ export function TeacherDbqManager() {
     try {
       await api.delete(`/api/teacher/dbq/media/${encodeURIComponent(id)}`);
       setMediaItems((prev) => prev.filter((m) => m.id !== id));
+      setMediaTotal((prev) => Math.max(0, prev - 1));
       setAiAttachedMediaIds((prev) => prev.filter((mid) => mid !== id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "移除非文字史料失敗");
@@ -702,10 +719,12 @@ export function TeacherDbqManager() {
       const res = await fetch("/api/teacher/dbq/references", { method: "POST", body: form });
       const data = (await res.json()) as { imported?: DbqReferenceSample[]; error?: string };
       if (!res.ok) throw new Error(data.error || "匯入參考檔案失敗");
-      const refreshed = await api.get<{ references: DbqReferenceSample[] }>(
-        "/api/teacher/dbq/references",
+      const refreshed = await api.get<{ references: DbqReferenceSample[]; total?: number; hasMore?: boolean }>(
+        "/api/teacher/dbq/references?limit=50&offset=0",
       );
       setReferences(refreshed.references);
+      setReferencesTotal(refreshed.total ?? refreshed.references.length);
+      setReferencesHasMore(Boolean(refreshed.hasMore));
       setAiNotice(
         `已匯入 ${data.imported?.length ?? 0} 條 DBQ 參考樣本至伺服器專用隔離庫（學生端永不可見）。`,
       );
@@ -721,6 +740,7 @@ export function TeacherDbqManager() {
     try {
       await api.delete(`/api/teacher/dbq/references/${encodeURIComponent(sampleId)}`);
       setReferences((prev) => prev.filter((r) => r.id !== sampleId));
+      setReferencesTotal((prev) => Math.max(0, prev - 1));
     } catch (err) {
       setError(err instanceof Error ? err.message : "刪除 DBQ 參考樣本失敗");
     }
@@ -829,8 +849,7 @@ export function TeacherDbqManager() {
 
       try {
         if (meta.track === "media-image") {
-          const uploadFile = await compressImageIfNeeded(file);
-          const uploaded = await uploadDbqImageFile(uploadFile, meta.title);
+          const uploaded = await uploadDbqImageFile(file, meta.title);
           const res = await api.post<{ item: DbqMediaItem; inserted?: boolean }>(
             "/api/teacher/dbq/media",
             {
@@ -956,11 +975,19 @@ export function TeacherDbqManager() {
     });
     try {
       const [mediaData, refData] = await Promise.all([
-        api.get<{ items: DbqMediaItem[] }>("/api/teacher/dbq/media"),
-        api.get<{ references: DbqReferenceSample[] }>("/api/teacher/dbq/references"),
+        api.get<{ items: DbqMediaItem[]; total?: number; hasMore?: boolean }>(
+          "/api/teacher/dbq/media?limit=100&offset=0",
+        ),
+        api.get<{ references: DbqReferenceSample[]; total?: number; hasMore?: boolean }>(
+          "/api/teacher/dbq/references?limit=50&offset=0",
+        ),
       ]);
       setMediaItems(mediaData.items);
+      setMediaTotal(mediaData.total ?? mediaData.items.length);
+      setMediaHasMore(Boolean(mediaData.hasMore));
       setReferences(refData.references);
+      setReferencesTotal(refData.total ?? refData.references.length);
+      setReferencesHasMore(Boolean(refData.hasMore));
     } catch (err) {
       setError(err instanceof Error ? `重新載入史料失敗：${err.message}` : "重新載入史料失敗，請重新整理頁面。");
     }
@@ -1112,6 +1139,7 @@ export function TeacherDbqManager() {
     }
     const idSet = new Set(removed);
     setMediaItems((prev) => prev.filter((m) => !idSet.has(m.id)));
+    setMediaTotal((prev) => Math.max(0, prev - removed.length));
     setAiNotice(`已移除 ${removed.length} 項 AI 建議排除的史料。`);
     if (failed.length > 0) setError(`部分史料未能移除：${failed.join("；")}`);
   }
@@ -1140,12 +1168,64 @@ export function TeacherDbqManager() {
       setError(err instanceof Error ? err.message : "批次核實失敗");
     } finally {
       try {
-        const refreshed = await api.get<{ items: DbqMediaItem[] }>("/api/teacher/dbq/media");
+        const refreshed = await api.get<{ items: DbqMediaItem[]; total?: number; hasMore?: boolean }>(
+          "/api/teacher/dbq/media?limit=100&offset=0",
+        );
         setMediaItems(refreshed.items);
+        setMediaTotal(refreshed.total ?? refreshed.items.length);
+        setMediaHasMore(Boolean(refreshed.hasMore));
       } catch (err) {
         setError((previous) => [previous, err instanceof Error ? `重新載入史料失敗：${err.message}` : "重新載入史料失敗"].filter(Boolean).join("；"));
       }
       setBatchVerifying(false);
+    }
+  }
+
+  async function handleLoadMoreMedia() {
+    if (loadingMoreMedia || !mediaHasMore) return;
+    setLoadingMoreMedia(true);
+    try {
+      const res = await api.get<{ items: DbqMediaItem[]; total?: number; hasMore?: boolean }>(
+        `/api/teacher/dbq/media?limit=100&offset=${mediaItems.length}`,
+      );
+      setMediaItems((prev) => {
+        const seen = new Set(prev.map((m) => m.id));
+        const next = [...prev];
+        for (const item of res.items) {
+          if (!seen.has(item.id)) next.push(item);
+        }
+        return next;
+      });
+      setMediaTotal(res.total ?? mediaTotal);
+      setMediaHasMore(Boolean(res.hasMore));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "載入更多史料失敗");
+    } finally {
+      setLoadingMoreMedia(false);
+    }
+  }
+
+  async function handleLoadMoreReferences() {
+    if (loadingMoreRefs || !referencesHasMore) return;
+    setLoadingMoreRefs(true);
+    try {
+      const res = await api.get<{ references: DbqReferenceSample[]; total?: number; hasMore?: boolean }>(
+        `/api/teacher/dbq/references?limit=50&offset=${references.length}`,
+      );
+      setReferences((prev) => {
+        const seen = new Set(prev.map((r) => r.id));
+        const next = [...prev];
+        for (const ref of res.references) {
+          if (!seen.has(ref.id)) next.push(ref);
+        }
+        return next;
+      });
+      setReferencesTotal(res.total ?? referencesTotal);
+      setReferencesHasMore(Boolean(res.hasMore));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "載入更多參考樣本失敗");
+    } finally {
+      setLoadingMoreRefs(false);
     }
   }
 
@@ -1193,7 +1273,7 @@ export function TeacherDbqManager() {
           >
             {showMediaLib
               ? "收起非文字史料庫"
-              : `🖼️ 校本圖像與數據庫（${mediaItems.length}）`}
+              : `🖼️ 校本圖像與數據庫（${mediaTotal || mediaItems.length}）`}
           </button>
           <button
             type="button"
@@ -1202,7 +1282,7 @@ export function TeacherDbqManager() {
           >
             {showRefs
               ? "收起參考樣本庫"
-              : `🔒 伺服器參考樣本庫（${references.length}）`}
+              : `🔒 伺服器參考樣本庫（${referencesTotal || references.length}）`}
           </button>
           <button type="button" className="btn" onClick={() => setShowPromptList((prev) => !prev)}>
             {showPromptList ? "收起題組" : `管理題組（${prompts.length}）`}
@@ -1997,6 +2077,21 @@ export function TeacherDbqManager() {
                   );
                   })}
                 </div>
+                {mediaHasMore && (
+                  <div className="flex items-center justify-center gap-3 pt-2 text-xs text-slate-600">
+                    <span>
+                      已顯示 {mediaItems.length} ／ {mediaTotal} 項史料
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      disabled={loadingMoreMedia}
+                      onClick={() => void handleLoadMoreMedia()}
+                    >
+                      {loadingMoreMedia ? "載入中…" : "載入更多史料"}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -2031,19 +2126,23 @@ export function TeacherDbqManager() {
               </select>
             </label>
             <label className="space-y-1 text-xs">
-              <span className="font-semibold">上載 DOCX／TXT 擷取題型結構</span>
+              <span className="font-semibold">上載 DOCX／PDF／TXT 擷取題型結構</span>
               <input
                 type="file"
-                accept=".docx,.txt,.md"
+                accept=".docx,.pdf,.txt,.md"
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
                 disabled={importingRef}
                 onChange={(e) => void handleUploadDbqRef(e)}
               />
+              <span className="block text-[11px] text-slate-500">
+                PDF 須含可擷取文字層；純掃描影像檔請改用 DOCX／TXT。
+              </span>
             </label>
           </div>
           {references.length > 0 && (
-            <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
-              {references.slice(0, 20).map((ref) => (
+            <div className="space-y-2">
+              <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                {references.map((ref) => (
                 <div
                   key={ref.id}
                   className="flex items-start justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-xs"
@@ -2070,6 +2169,22 @@ export function TeacherDbqManager() {
                   </button>
                 </div>
               ))}
+              </div>
+              {referencesHasMore && (
+                <div className="flex items-center justify-center gap-3 text-xs text-slate-600">
+                  <span>
+                    已顯示 {references.length} ／ {referencesTotal} 條參考樣本
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={loadingMoreRefs}
+                    onClick={() => void handleLoadMoreReferences()}
+                  >
+                    {loadingMoreRefs ? "載入中…" : "載入更多參考樣本"}
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -2280,7 +2395,13 @@ export function TeacherDbqManager() {
                     {mediaItems
                       .filter(
                         (m) =>
-                          relatedTopicIds(aiTopicId).includes(m.topicId) || m.stage === aiStage,
+                          isMaterialEligibleForCrossStageTopic(aiTopicId, {
+                            topicId: m.topicId,
+                            title: m.title,
+                            provenance: m.provenance,
+                            yearLabel: m.yearLabel,
+                            summary: m.visualSummary,
+                          }) || m.stage === aiStage,
                       )
                       .slice(0, 12)
                       .map((m) => {

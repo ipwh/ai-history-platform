@@ -14,7 +14,8 @@ import {
   parseJsonBody,
   requireParam,
 } from "@/server/http";
-import { deleteDbqMediaItem, updateDbqMediaItem } from "@/server/repositories/dbq";
+import { updateDbqMediaItem } from "@/server/repositories/dbq";
+import { deleteDbqMediaItemWithAssetCleanup } from "@/server/services/dbq-asset-cleanup";
 
 export const runtime = "nodejs";
 
@@ -56,7 +57,7 @@ export async function DELETE(
     await requireTeacher(request);
     const { mediaId: rawId } = await context.params;
     const mediaId = requireParam(rawId, "mediaId");
-    const deleted = deleteDbqMediaItem(mediaId);
+    const deleted = await deleteDbqMediaItemWithAssetCleanup(mediaId);
     if (!deleted) {
       throw new ApiRouteError("找不到指定的校本非文字史料項目", 404);
     }

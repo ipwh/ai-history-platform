@@ -42,7 +42,7 @@ npm run dev          # 啟動開發伺服器
 | `AUTH_STAFF_ACCESS_POLICY=school-domain` + `AUTH_STAFF_DOMAINS=pochiu.edu.hk` | **擁有者授權的暫時**全校教職員政策：校內網域中非學號形式的帳戶都是教師（**不是**最小權限，見第八節） | 八、角色與權限 |
 | `AUTH_ADMIN_EMAILS=你的電郵` | 指定管理員帳戶（可使用教材管理、OCR、課題發布及系統狀態），方便本機測試 | 八、角色與權限 |
 
-**頁面入口**：學生使用 `練習`（`/`）、`進階訓練`（`/advanced`）、`學伴`（`/tutor`）及 `我的記錄`（`/records`）。進階訓練包括資料回應題與論述題；高中 DBQ 提供 542 組歷史統計資料，詳見 [資料回應題說明](docs/dbq-self-study.md)。`/study` 提供課題脈絡和詞彙。教師可在 `/teacher` 管理題目、史料和記錄；`/teacher/dbq` 提供 115 個圖像搜尋建議及 918 個具體公有領域圖像檔案索引（初中與高中重疊課題共用），圖片匯入後仍須核實才能供學生使用。管理員可在 `/admin` 管理教材及系統。
+**頁面入口**：學生使用 `練習`（`/`）、`進階訓練`（`/advanced`）、`學伴`（`/tutor`）及 `我的記錄`（`/records`）。進階訓練包括資料回應題與論述題；高中 DBQ 提供 542 組歷史統計資料，詳見 [資料回應題說明](docs/dbq-self-study.md)。`/study` 提供課題脈絡和詞彙。教師可在 `/teacher` 管理題目、史料和記錄；`/teacher/dbq` 提供 115 個圖像搜尋建議及 918 個具體公有領域圖像檔案索引（依 `isMaterialEligibleForCrossStageTopic` 精準共用：`topic-12 ↔ hs-topic-1`、`topic-9 ↔ hs-topic-4` 兩次大戰、`topic-10 ↔ hs-topic-4` 冷戰、`topic-11 ↔ hs-topic-5` 全球協作且排除歐洲經濟統合；已移除 `topic-8` 共用），圖片匯入後仍須核實才能供學生使用。管理員可在 `/admin` 管理教材及系統。
 
 首次執行 `npm run setup` 約需 1–2 分鐘（匯入 12 課教材、約 4,700 個段落）。如需同時辨識教材圖片內的文字，可執行 `npm run setup -- --ocr`（預設 `npm run setup` 不執行 OCR，因為圖表辨識較慢）。教材檔案可放在 `materials/` 根目錄或課題子資料夾（例如 `materials/課題5 近代歐洲的興起/課題5 近代歐洲的興起_筆記.docx`）：`npm run setup` 與 `npm run import:materials` 使用同一套遞迴掃描，兩種方式都會匯入全部課題的書本內容。
 
@@ -2787,6 +2787,7 @@ docker run --rm -p 8080:8080 -e LLM_PROVIDER=mock -e APP_DATABASE_PATH=/tmp/data
 | `STORAGE_PROVIDER`／`GCS_BUCKET` | `local`／空 | 檔案儲存 provider（`gcs` 尚未實作） |
 | `BACKUP_BUCKET`／`BACKUP_PREFIX`／`BACKUP_INTERVAL_SECONDS`／`BACKUP_MIN_SPACING_SECONDS` | 空／`history`／`300`／`60` | 資料持久化：備份 bucket、前置路徑、最長間隔及最短間隔 |
 | `BACKUP_RESTORE_ON_START`／`BACKUP_PREFER_CLOUD`／`BACKUP_ENABLED` | `true`／`false`／`true` | 啟動還原、以雲端版本為準及備份開關 |
+| `DBQ_ASSET_CACHE_MAX_BYTES` | `268435456`（256 MiB） | 啟用 `BACKUP_BUCKET` 圖片鏡像時，本機 `/tmp/data/uploads/dbq-assets` LRU 快取上限（bytes）；`0` 代表不設限 |
 | `APP_MAX_UPLOAD_BYTES`／`APP_MAX_BLOCKS` | `26214400`／`4000` | 上載大小及單一文件段落上限 |
 | `ADMIN_TOKEN` | 空 | 供自動化腳本以 `x-admin-token` 呼叫後台 API（教師端及管理員端）；**最少 32 個字元**，等同管理員並會繞過角色檢查 |
 | `DEMO_AUTO_PUBLISH_QUESTIONS` | 本機 `true`／正式 `false` | 示範模式是否自動發布**本地示範生成**的題目（未經任何驗證）；只限非正式環境生效 |
@@ -3443,7 +3444,7 @@ STUDENT_ROSTER_SERVICE_ACCOUNT_JSON=./secrets/roster-service-account.json
 專案已包含 [Dockerfile](Dockerfile)、[cloudbuild.yaml](cloudbuild.yaml) 及 [scripts/deploy-cloud-run.ps1](scripts/deploy-cloud-run.ps1)（見第十節）。部署時必做：`AUTH_SECRET`／LLM API key／名冊服務帳戶由 Secret Manager 注入（指令碼會建立）、把服務網址加進 OAuth 重新導向 URI、把 Google Sheet 分享給名冊服務帳戶。**資料持久化**已內建（SQLite 快照 + Cloud Storage，見第十節「資料持久化」）：設定 `BACKUP_BUCKET`（指令碼會自動建立 bucket 並授權）即會在重新部署後自動還原資料。教材檔案仍建議打包在映像檔的 `materials/`，試行階段請保持 `--max-instances=1`。
 
 **Q：重新部署後資料會不會消失？**
-若已設定 `BACKUP_BUCKET`，不會：容器啟動時會先由 Cloud Storage 還原最近的資料庫快照，之後在 API 請求週期內（資料有變更且距上次備份超過 `BACKUP_MIN_SPACING_SECONDS`，預設 60 秒；最長 `BACKUP_INTERVAL_SECONDS`，預設 300 秒）自動備份。**教師另外上載的自訂教材檔案**（`data/uploads/`）不在備份範圍，需重新上載；由 `materials/` 匯入的書本內容及校內試題則可重新匯入。
+若已設定 `BACKUP_BUCKET`，不會：容器啟動時會先由 Cloud Storage 還原最近的資料庫快照，之後在 API 請求週期內（資料有變更且距上次備份超過 `BACKUP_MIN_SPACING_SECONDS`，預設 60 秒；最長 `BACKUP_INTERVAL_SECONDS`，預設 300 秒）自動備份。**DBQ 圖片資產**（`dbq-assets/`）亦會同步鏡像至 `BACKUP_BUCKET`（暫時錯誤重試 2 次，失敗即 fail-closed 退回並清除本機暫存檔），冷啟動遺失時按需還原，本機 `/tmp` 快取則受 `DBQ_ASSET_CACHE_MAX_BYTES`（預設 256 MiB）LRU 上限控管。**教師另外上載的一般課文／教材原始檔**（`data/uploads/` 其他目錄）不在備份範圍，需重新上載；由 `materials/` 匯入的書本內容及校內試題則可重新匯入。
 
 **Q：雲端儲存要收費嗎？**
 資料庫只有數 MB，標準儲存費用約每月 HK$0.01 以下，一般落在 Cloud Storage 免費額度內；如需貼近絕對零成本，可把備份 bucket 放在美國區域（`-BackupLocation us-central1`）。另需注意 Artifact Registry 的免費額度是 0.5 GB，而本專案的映像檔約 750 MB，可能每月產生少量費用；可設定映像檔保留政策只保留最新版本。

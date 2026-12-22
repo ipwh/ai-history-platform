@@ -27,7 +27,7 @@
 import { getDb, nowIso } from "../db/connection";
 import { purgeOperationsBefore } from "../repositories/ai-operations";
 
-export type MaintenanceKind = "ai-operation-retention";
+export type MaintenanceKind = "ai-operation-retention" | "dbq-orphan-asset-cleanup";
 
 /** AI 用量記錄的保留期（天）。單一定義處，避免多處不一致。 */
 export const AI_RETENTION_DAYS = 30;
@@ -45,6 +45,7 @@ export interface MaintenanceStatus {
 /** 各類維護的最小執行間隔（毫秒）。啟動時會強制執行一次（force = true）。 */
 const MIN_INTERVAL_MS: Record<MaintenanceKind, number> = {
   "ai-operation-retention": 60 * 60 * 1000,
+  "dbq-orphan-asset-cleanup": 60 * 60 * 1000,
 };
 
 /** 程序內記憶的上次執行時間，避免每個請求都查一次資料庫 */
@@ -160,12 +161,56 @@ export function runMaintenance(
 /** AI 用量記錄的保留期（天）。與 ai-limits 共用同一個常數，避免兩處不一致。 */
 export const AI_RETENTION_DAYS_REF = AI_RETENTION_DAYS;
 
+/**
+ * 清理超過寬限期且無任何引用的孤兒 DBQ 圖片資產（dbq_assets＋本機／GCS 鏡像）。
+ * 失敗不會拋出例外，避免影響使用者請求或服務啟動。
+ */
+export async function runOrphanAssetMaintenance(
+  options: { force?: boolean; now?: Date; gracePeriodMinutes?: number } = {},
+): Promise<MaintenanceResult> {
+  const kind: MaintenanceKind = "dbq-orphan-asset-cleanup";
+  const now = options.now ?? new Date();
+  const nowMs = now.getTime();
+  const previous = lastRunAt.get(kind);
+  if (options.force !== true && previous !== undefined && nowMs - previous < MIN_INTERVAL_MS[kind]) {
+    return { kind, executed: false, deleted: 0, status: readStatus(kind), error: null };
+  }
+  lastRunAt.set(kind, nowMs);
+
+  const startedAt = now.toISOString();
+  try {
+    const { purgeOrphanDbqAssets } = await import("./dbq-asset-cleanup");
+    const res = await purgeOrphanDbqAssets({
+      gracePeriodMinutes: options.gracePeriodMinutes ?? 60,
+      now,
+    });
+    writeRun(kind, {
+      startedAt,
+      finishedAt: nowIso(),
+      status: "ok",
+      detail: `掃描 ${res.scanned} 項孤兒資產，清理 ${res.deleted} 項`,
+    });
+    return { kind, executed: true, deleted: res.deleted, status: readStatus(kind), error: null };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[maintenance] ${kind} 執行失敗：${message}`);
+    try {
+      writeRun(kind, { startedAt, finishedAt: nowIso(), status: "failed", detail: message });
+    } catch (secondary) {
+      console.error(`[maintenance] 無法寫入維護紀錄：${String(secondary)}`);
+    }
+    return { kind, executed: true, deleted: 0, status: readStatus(kind), error: message };
+  }
+}
+
 /** 所有維護工作的狀態（供管理員儀表板及健康檢查顯示） */
 export function maintenanceStatus(): MaintenanceStatus[] {
-  return (["ai-operation-retention"] as MaintenanceKind[]).flatMap((kind) => {
-    const status = readStatus(kind);
-    return status === null ? [] : [status];
-  });
+  return (["ai-operation-retention", "dbq-orphan-asset-cleanup"] as MaintenanceKind[]).flatMap(
+    (kind) => {
+      const status = readStatus(kind);
+      return status === null ? [] : [status];
+    },
+  );
 }
 
 /** 只供測試使用：重設程序內的最小間隔記憶 */

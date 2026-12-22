@@ -2,6 +2,9 @@
  * 儲存 provider 解析：依環境變數決定使用哪一種檔案儲存。
  * 未設定時使用本機檔案系統（data/uploads），維持原本的行為。
  */
+import fs from "node:fs";
+import path from "node:path";
+
 import { getServerConfig } from "../config";
 import {
   deleteDbqAssetFromGcs,
@@ -11,7 +14,66 @@ import {
 } from "./dbq-asset-gcs-mirror";
 import { GcsStorageProvider } from "./gcs";
 import { LocalStorageProvider } from "./local";
-import type { StorageProvider } from "./provider";
+import { StorageError, type StorageProvider } from "./provider";
+
+/**
+ * 以 LRU（最後存取／修改時間）清理本機 `/tmp` DBQ 圖片快取。
+ * 僅在已啟用 GCS 鏡像（persistent = true）且 maxBytes > 0 時呼叫，
+ * 避免本機開發誤刪唯一的圖片檔案；刪除後學生再讀取會自動由 GCS 按需還原。
+ */
+export function pruneLocalDbqAssetCache(
+  uploadsDir: string,
+  maxBytes: number,
+  keepFileName?: string,
+): { removed: number; freedBytes: number } {
+  if (maxBytes <= 0) return { removed: 0, freedBytes: 0 };
+  const dir = path.join(uploadsDir, "dbq-assets");
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return { removed: 0, freedBytes: 0 };
+  }
+
+  const files: { fullPath: string; fileName: string; size: number; mtimeMs: number }[] = [];
+  let totalBytes = 0;
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const fullPath = path.join(dir, entry.name);
+    try {
+      const stat = fs.statSync(fullPath);
+      totalBytes += stat.size;
+      files.push({
+        fullPath,
+        fileName: entry.name,
+        size: stat.size,
+        mtimeMs: stat.mtimeMs,
+      });
+    } catch {
+      // 忽略個別 stat 失敗
+    }
+  }
+
+  if (totalBytes <= maxBytes) return { removed: 0, freedBytes: 0 };
+
+  const targetBytes = Math.floor(maxBytes * 0.85);
+  files.sort((a, b) => a.mtimeMs - b.mtimeMs);
+  let removed = 0;
+  let freedBytes = 0;
+  for (const file of files) {
+    if (totalBytes <= targetBytes) break;
+    if (keepFileName && file.fileName === keepFileName) continue;
+    try {
+      fs.rmSync(file.fullPath, { force: true });
+      totalBytes -= file.size;
+      freedBytes += file.size;
+      removed += 1;
+    } catch {
+      // 刪除失敗不阻斷主要請求
+    }
+  }
+  return { removed, freedBytes };
+}
 
 class MirroredLocalStorageProvider implements StorageProvider {
   readonly name = "local";
@@ -19,7 +81,10 @@ class MirroredLocalStorageProvider implements StorageProvider {
   readonly persistent: boolean;
   readonly implemented = true;
 
-  constructor(private readonly local: LocalStorageProvider) {
+  constructor(
+    private readonly local: LocalStorageProvider,
+    private readonly uploadsDir: string,
+  ) {
     const backup = getServerConfig().backup;
     this.persistent = backup.enabled && Boolean(backup.bucket);
     this.label = this.persistent
@@ -29,21 +94,51 @@ class MirroredLocalStorageProvider implements StorageProvider {
 
   async save(key: string, data: Buffer): Promise<string> {
     const locator = await this.local.save(key, data);
-    if (extractDbqAssetFileName(key)) {
-      await mirrorDbqAssetToGcs(key, data);
+    const fileName = extractDbqAssetFileName(key);
+    if (fileName && this.persistent) {
+      const mirrored = await mirrorDbqAssetToGcs(key, data);
+      if (!mirrored) {
+        await this.local.remove(locator);
+        throw new StorageError(
+          "圖片同步至雲端備份（Cloud Storage）失敗，已取消本次儲存，請稍後重試。",
+          502,
+        );
+      }
+      pruneLocalDbqAssetCache(
+        this.uploadsDir,
+        getServerConfig().dbqAssetCacheMaxBytes,
+        fileName,
+      );
     }
     return locator;
   }
 
   async read(locator: string): Promise<Buffer | null> {
-    const localBytes = await this.local.read(locator);
-    if (localBytes) return localBytes;
     const fileName = extractDbqAssetFileName(locator);
+    const localBytes = await this.local.read(locator);
+    if (localBytes) {
+      if (fileName && this.persistent) {
+        try {
+          const now = new Date();
+          fs.utimesSync(path.join(this.uploadsDir, "dbq-assets", fileName), now, now);
+        } catch {
+          // LRU 時間戳更新失敗不影響讀取
+        }
+      }
+      return localBytes;
+    }
     if (!fileName) return null;
     const restored = await restoreDbqAssetFromGcs(locator);
     if (restored) {
       try {
         await this.local.save(`dbq-assets/${fileName}`, restored);
+        if (this.persistent) {
+          pruneLocalDbqAssetCache(
+            this.uploadsDir,
+            getServerConfig().dbqAssetCacheMaxBytes,
+            fileName,
+          );
+        }
       } catch {
         // 本機快取寫回失敗仍可直接回傳 bytes
       }
@@ -81,7 +176,10 @@ export function resolveStorageProvider(): StorageProvider {
   cached =
     config.storage.provider === "gcs"
       ? new GcsStorageProvider(config.storage.gcsBucket)
-      : new MirroredLocalStorageProvider(new LocalStorageProvider(config.uploadsDir));
+      : new MirroredLocalStorageProvider(
+          new LocalStorageProvider(config.uploadsDir),
+          config.uploadsDir,
+        );
   cachedKey = key;
   return cached;
 }

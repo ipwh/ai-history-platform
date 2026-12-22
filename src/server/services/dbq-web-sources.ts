@@ -9,6 +9,7 @@
  *      `dbq_assets` 與 `dbq_media_library`（預設 `verifiedForStudents = false`），學生端永不
  *      直接觸發外部圖片抓取或熱連第三方網站。
  */
+import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 
 import type { DbqMediaItem, DbqSourceType, DbqStage } from "@/lib/dbq-types";
@@ -18,6 +19,7 @@ import { newId } from "../db/connection";
 import {
   createDbqAssetRecord,
   createDbqMediaItem,
+  findDbqAssetBySha256,
   listDbqMediaDedupKeys,
 } from "../repositories/dbq";
 import { listCuratedVisualsForTopic } from "../seed/hkdse-historical-visuals";
@@ -687,17 +689,26 @@ export async function importPublicDomainImageToDbqAsset(input: {
       throw new Error("下載到的圖片檔案過小或無效。");
     }
 
-    const assetId = newId("dbqimg");
-    const storageKey = `dbq-assets/${assetId}${extFromImageMime(mimeType)}`;
-    const locator = await resolveStorageProvider().save(storageKey, bytes);
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const storage = resolveStorageProvider();
+    const existingAsset = findDbqAssetBySha256(sha256);
+    let assetId: string;
+    if (existingAsset && (await storage.exists(existingAsset.storageLocator))) {
+      assetId = existingAsset.id;
+    } else {
+      assetId = newId("dbqimg");
+      const storageKey = `dbq-assets/${assetId}${extFromImageMime(mimeType)}`;
+      const locator = await storage.save(storageKey, bytes);
 
-    createDbqAssetRecord({
-      id: assetId,
-      promptId: null,
-      storageLocator: locator,
-      mimeType,
-      altText: input.title,
-    });
+      createDbqAssetRecord({
+        id: assetId,
+        promptId: null,
+        storageLocator: locator,
+        mimeType,
+        altText: input.title,
+        contentSha256: sha256,
+      });
+    }
 
     const defaultProvenance =
       provider === "wikimedia"

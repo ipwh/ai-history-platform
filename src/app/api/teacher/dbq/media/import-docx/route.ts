@@ -23,6 +23,7 @@ import {
 import { listDocxImagesInDocumentOrder } from "@/server/materials/docx-images";
 import {
   createDbqAssetRecord,
+  findDbqAssetBySha256,
   findExistingDbqMediaItem,
   upsertDbqMediaItem,
 } from "@/server/repositories/dbq";
@@ -228,16 +229,23 @@ export async function POST(request: Request) {
         continue;
       }
 
-      const assetId = newId("dbqimg");
-      const key = `dbq-assets/${assetId}${extForMime(mimeType)}`;
-      const locator = await storage.save(key, imgBytes);
-      createDbqAssetRecord({
-        id: assetId,
-        promptId: null,
-        storageLocator: locator,
-        mimeType,
-        altText: title,
-      });
+      const existingAsset = findDbqAssetBySha256(digest);
+      let assetId: string;
+      if (existingAsset && (await storage.exists(existingAsset.storageLocator))) {
+        assetId = existingAsset.id;
+      } else {
+        assetId = newId("dbqimg");
+        const key = `dbq-assets/${assetId}${extForMime(mimeType)}`;
+        const locator = await storage.save(key, imgBytes);
+        createDbqAssetRecord({
+          id: assetId,
+          promptId: null,
+          storageLocator: locator,
+          mimeType,
+          altText: title,
+          contentSha256: digest,
+        });
+      }
 
       const res = upsertDbqMediaItem({
         stage,

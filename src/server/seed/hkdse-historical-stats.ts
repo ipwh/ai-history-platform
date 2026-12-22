@@ -17,7 +17,7 @@ import { HKDSE_EXPANDED_HISTORICAL_STATS } from "./hkdse-historical-stats-expans
 import { HKDSE_EXPANSION2_HISTORICAL_STATS } from "./hkdse-historical-stats-expansion2";
 import { HKDSE_EXPANSION3_HISTORICAL_STATS } from "./hkdse-historical-stats-expansion3";
 import { HKDSE_EXPANSION4_HISTORICAL_STATS } from "./hkdse-historical-stats-expansion4";
-import { relatedTopicIds } from "./stage-overlap";
+import { isMaterialEligibleForCrossStageTopic } from "./stage-overlap";
 
 export interface VerifiedHistoricalStatDataset {
   id: string;
@@ -2968,9 +2968,15 @@ export function findVerifiedStatsForTopic(
   topicId: string,
   customFocus?: string,
 ): VerifiedHistoricalStatDataset[] {
-  const topicIds = new Set(relatedTopicIds(topicId));
-  const matches = HKDSE_VERIFIED_HISTORICAL_STATS.filter(
-    (item) => topicIds.has(item.topicId),
+  const matches = HKDSE_VERIFIED_HISTORICAL_STATS.filter((item) =>
+    isMaterialEligibleForCrossStageTopic(topicId, {
+      topicId: item.topicId,
+      title: item.title,
+      yearRange: item.yearRange,
+      summary: item.historicalContextNote,
+      provenance: item.provenance,
+      keywords: item.keywords,
+    }),
   );
   const focus = customFocus?.trim().toLowerCase() ?? "";
   if (!focus || matches.length <= 1) return matches;
