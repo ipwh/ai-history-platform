@@ -16,6 +16,30 @@
 
 ---
 
+## [未發布] — 2026-12-23（五十五）：AI 讀圖自動修正無意義出處／年份與描述
+
+### 新增
+
+- **無意義出處與異常年份偵測工具**：於 [dbq-types.ts](src/lib/dbq-types.ts) 新增 `isGenericMediaProvenance()`、`isGenericOrMalformedYearLabel()` 及 `buildMediaSourceProvenance()`，精準辨識「校本教材」「校本考試卷」「校本教學圖像」「DOCX」「Screenshots」等校內標籤及 `date QS:`／ISO 上載日期戳，且不誤判具體歷史出處（如「1935年英國雜誌政治漫畫」「美國國會圖書館」）。
+- **教師端全庫「待修正出處」篩選與一鍵 AI 讀圖修正**：
+  - `GET /api/teacher/dbq/media`（[route.ts](src/app/api/teacher/dbq/media/route.ts)）新增 `genericProvenanceOnly=true`（以 500 筆分塊掃描全庫 1,200+ 筆資料）。
+  - `POST /api/teacher/dbq/media/ai-review`（[route.ts](src/app/api/teacher/dbq/media/ai-review/route.ts)）新增 `fixGenericMetadata` 參數（預設 `true`）。
+  - [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 新增 `待修正出處` 篩選晶片、批次 `🔍 AI 讀圖修正出處（N）` 按鈕及單筆 `🔍 AI 讀圖修正` 按鈕，並修正 0 筆結果時篩選列不會消失。
+- **迴歸測試**：於 [tests/dbq-media-ai-review.test.ts](tests/dbq-media-ai-review.test.ts) 新增 3 項測試，覆蓋無意義出處偵測、不重複年份組裝、自動修正時保留 `verifiedForStudents: true`、不覆蓋具體歷史出處及拒絕 AI 回傳無意義標籤。
+
+### 變更
+
+- **升級 Vision AI 讀圖提示詞與安全更新邏輯**：[dbq-media-ai-review.ts](src/server/services/dbq-media-ai-review.ts) 要求視覺模型讀取圖像內文字、年份、刊物名與歷史線索，嚴禁輸出校內無意義標籤，採三層優先次序填寫 `suggestedProvenance`，並擴充 `visualSummary` 上限至 260 字；`fixGenericMetadata: true` 時僅覆蓋無意義出處／異常年份並保留已核實項目的學生開放狀態。
+- **DBQ 生成器出處防呆**：[dbq-generator.ts](src/server/services/dbq-generator.ts) 改用 `buildMediaSourceProvenance()`，避免年份重複及校內無意義標籤外洩給學生；`formatConciseProvenance()` 亦清除尾端 `（Screenshots）`／`（DOCX）` 及副檔名。
+
+### 驗證
+
+- `npm run typecheck` 通過（exit 0）。
+- `npm run lint` 通過（0 錯誤，1 項既有警告：`scripts/verify-questionbank-sync.ts`）。
+- `npm test` 通過：**205 個測試檔，3,078 項通過、4 項略過**。
+
+---
+
 ## [未發布] — 2026-12-23（五十四）：DBQ／論述技能擴充、史料品質把關、批改護欄修正與線上圖像核實
 
 ### 新增

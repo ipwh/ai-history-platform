@@ -9,6 +9,11 @@ import {
   createDbqMediaItem,
   getDbqMediaItemById,
 } from "@/server/repositories/dbq";
+import {
+  buildMediaSourceProvenance,
+  isGenericMediaProvenance,
+  isGenericOrMalformedYearLabel,
+} from "@/lib/dbq-types";
 import { reviewAndApplyDbqMediaItem } from "@/server/services/dbq-media-ai-review";
 import { resolveStorageProvider } from "@/server/storage";
 
@@ -326,5 +331,209 @@ describe("DBQ 校本史料 AI 讀圖與文件脈絡自動核實", () => {
     expect(body.summary.approved).toBe(1);
     expect(body.results[0]?.item.verifiedForStudents).toBe(true);
     expect(body.results[0]?.item.title).toBe("1978–1990年深圳工業總產值統計表");
+  });
+
+  it("isGenericMediaProvenance／isGenericOrMalformedYearLabel／buildMediaSourceProvenance 精準辨識無意義標籤且不重複年份", () => {
+    expect(isGenericMediaProvenance("校本教材（1935年漫畫）")).toBe(true);
+    expect(isGenericMediaProvenance("校本考試卷")).toBe(true);
+    expect(isGenericMediaProvenance("校本教學圖像（Screenshots）")).toBe(true);
+    expect(isGenericMediaProvenance("中三歷史科上學期考試卷.docx")).toBe(true);
+    expect(isGenericMediaProvenance("")).toBe(true);
+
+    expect(isGenericMediaProvenance("教師提供的原始出處")).toBe(false);
+    expect(isGenericMediaProvenance("1935年英國雜誌政治漫畫")).toBe(false);
+    expect(isGenericMediaProvenance("美國國會圖書館")).toBe(false);
+    expect(isGenericMediaProvenance("Wikimedia Commons")).toBe(false);
+
+    expect(isGenericOrMalformedYearLabel("")).toBe(true);
+    expect(isGenericOrMalformedYearLabel("date QS:+1938-00-00T00:00:00Z/9")).toBe(true);
+    expect(isGenericOrMalformedYearLabel("年份不詳")).toBe(true);
+    expect(isGenericOrMalformedYearLabel("2026-12-21")).toBe(true);
+    expect(isGenericOrMalformedYearLabel("1936")).toBe(false);
+    expect(isGenericOrMalformedYearLabel("1939年4月")).toBe(false);
+
+    expect(
+      buildMediaSourceProvenance({
+        provenance: "校本考試卷",
+        yearLabel: "1936",
+        sourceType: "cartoon",
+      }),
+    ).toBe("1936 政治漫畫");
+    expect(
+      buildMediaSourceProvenance({
+        provenance: "1936年英國雜誌漫畫",
+        yearLabel: "1936",
+        sourceType: "cartoon",
+      }),
+    ).toBe("1936年英國雜誌漫畫");
+    expect(
+      buildMediaSourceProvenance({
+        provenance: "美國國會圖書館",
+        yearLabel: "date QS:+1919-00-00T00:00:00Z/9",
+        sourceType: "poster",
+      }),
+    ).toBe("美國國會圖書館");
+  });
+
+  it("fixGenericMetadata: true 時自動修正無意義出處與異常年份，並保留已核實開放狀態", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.LLM_PROVIDER = "gemini";
+
+    const genericVerified = createDbqMediaItem({
+      stage: "senior",
+      topicId: "hs-topic-4",
+      sourceType: "cartoon",
+      title: "1935漫畫",
+      provenance: "校本考試卷",
+      yearLabel: "date QS:+1935-00-00T00:00:00Z/9",
+      visualSummary: "舊摘要",
+      assetId: (await seedImageMediaItem()).assetId,
+      originType: "school-upload",
+      verifiedForStudents: true,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      decision: "approve",
+                      confidence: "high",
+                      reason: "圖旁清楚標示取材自 1935 年英國雜誌漫畫。",
+                      stage: "senior",
+                      topicId: "hs-topic-4",
+                      sourceType: "cartoon",
+                      suggestedTitle: "1935年墨索里尼拒絕安神藥漫畫",
+                      suggestedProvenance: "1935年英國雜誌政治漫畫",
+                      suggestedYearLabel: "1935",
+                      visualSummary: "護士代表國際聯盟嘗試餵墨索里尼服安神藥，遭對方推開。",
+                      flags: {
+                        isExcludedScope: false,
+                        isAnswerKeyOrTeacherOnly: false,
+                        isDecorativeOrIrrelevant: false,
+                        hasStudentPii: false,
+                      },
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+
+    const outcome = await reviewAndApplyDbqMediaItem(genericVerified, {
+      autoApprove: false,
+      fixGenericMetadata: true,
+    });
+
+    expect(outcome.decision).toBe("approve");
+    expect(outcome.item?.provenance).toBe("1935年英國雜誌政治漫畫");
+    expect(outcome.item?.yearLabel).toBe("1935");
+    expect(outcome.item?.verifiedForStudents).toBe(true);
+    expect(getDbqMediaItemById(genericVerified.id)?.verifiedForStudents).toBe(true);
+  });
+
+  it("fixGenericMetadata: true 時不覆蓋原本已具具體歷史出處，且拒絕寫入 AI 回傳的無意義標籤", async () => {
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.LLM_PROVIDER = "gemini";
+
+    const specificItem = await seedImageMediaItem({
+      provenance: "1939年4月英國報章政治漫畫",
+    });
+    const badAiItem = await seedImageMediaItem({
+      provenance: "校本教材（Screenshots）",
+    });
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        decision: "approve",
+                        confidence: "high",
+                        reason: "有效漫畫。",
+                        stage: "senior",
+                        topicId: "hs-topic-4",
+                        sourceType: "cartoon",
+                        suggestedTitle: "希特拉擁抱地球",
+                        suggestedProvenance: "AI 改寫出處",
+                        suggestedYearLabel: "1939",
+                        visualSummary: "希特拉雙臂環抱地球儀。",
+                        flags: {
+                          isExcludedScope: false,
+                          isAnswerKeyOrTeacherOnly: false,
+                          isDecorativeOrIrrelevant: false,
+                          hasStudentPii: false,
+                        },
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        decision: "approve",
+                        confidence: "medium",
+                        reason: "可見歷史元素。",
+                        stage: "senior",
+                        topicId: "hs-topic-4",
+                        sourceType: "cartoon",
+                        suggestedTitle: "歐洲政治漫畫",
+                        suggestedProvenance: "校本教材",
+                        suggestedYearLabel: "年份不詳",
+                        visualSummary: "歐洲政治人物漫畫。",
+                        flags: {
+                          isExcludedScope: false,
+                          isAnswerKeyOrTeacherOnly: false,
+                          isDecorativeOrIrrelevant: false,
+                          hasStudentPii: false,
+                        },
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    await reviewAndApplyDbqMediaItem(specificItem, {
+      autoApprove: false,
+      fixGenericMetadata: true,
+    });
+    expect(getDbqMediaItemById(specificItem.id)?.provenance).toBe("1939年4月英國報章政治漫畫");
+
+    await reviewAndApplyDbqMediaItem(badAiItem, {
+      autoApprove: false,
+      fixGenericMetadata: true,
+    });
+    expect(getDbqMediaItemById(badAiItem.id)?.provenance).toBe("校本教材（Screenshots）");
+    expect(getDbqMediaItemById(badAiItem.id)?.yearLabel).toBe("");
   });
 });

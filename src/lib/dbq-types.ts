@@ -616,6 +616,48 @@ export interface DbqPromptListItem extends DbqPromptPublic {
 }
 
 /**
+ * 判斷史料出處是否為無意義的校內檔名、通用標籤或佔位字串（例如「校本教材」「校本考試卷」「DOCX」「Screenshots」）。
+ * 不會誤判具體來源（如「教師提供的原始出處」「1935年英國雜誌政治漫畫」「美國國會圖書館」「Wikimedia Commons」）。
+ */
+export function isGenericMediaProvenance(provenance: string): boolean {
+  const text = provenance.replace(/\s+/g, " ").trim();
+  if (!text) return true;
+  return /校本教材|校本考試卷|校本試卷|校本教學圖|校本史料|校本筆記|校本工作紙|校本練習|校本整理|校本資源|教師上載|增潤課堂練習|評估指引|中[一二三四五六]歷史科|S[1-6]\s*History|測驗卷|考試卷|工作紙|Screenshots?|DOCX|未知出處|出處不詳|待補充|\.(?:docx|pdf|png|jpe?g|webp|pptx)\b/i.test(
+    text,
+  );
+}
+
+/**
+ * 判斷史料年份標示是否空白、佔位或含異常格式（如 `date QS:`、現代 ISO 上載日期戳）。
+ */
+export function isGenericOrMalformedYearLabel(yearLabel: string): boolean {
+  const text = yearLabel.replace(/\s+/g, " ").trim();
+  if (!text) return true;
+  return /date\s*QS:|年份不詳|未知|待查|\bunknown\b|\b202\d-\d{2}-\d{2}\b/i.test(text);
+}
+
+/**
+ * 安全組合非文字史料的顯示出處：清理異常年份、避免年份重複，並阻擋「校本教材／校本考試卷」等無意義標籤直接暴露給學生。
+ */
+export function buildMediaSourceProvenance(item: {
+  provenance: string;
+  yearLabel?: string;
+  sourceType: DbqSourceType;
+}): string {
+  const rawProv = item.provenance.replace(/\s+/g, " ").trim();
+  const rawYear = (item.yearLabel ?? "").replace(/\s+/g, " ").trim();
+  const cleanYear = isGenericOrMalformedYearLabel(rawYear) ? "" : rawYear;
+  const label = DBQ_SOURCE_TYPE_LABELS[item.sourceType] ?? "歷史資料";
+
+  if (isGenericMediaProvenance(rawProv)) {
+    return cleanYear ? `${cleanYear} ${label}` : label;
+  }
+  if (!cleanYear) return rawProv;
+  if (rawProv.includes(cleanYear)) return rawProv;
+  return `${rawProv}（${cleanYear}）`;
+}
+
+/**
  * 將 DBQ 史料出處／背景簡介濃縮為精簡標示（例如「取材自……」「改寫自……」），
  * 去除冗長版權括號與重複前綴，保持版面清晰。
  */
@@ -627,7 +669,8 @@ export function formatConciseProvenance(raw: string, maxChars = 26): string {
     .replace(/^校本整理自\s*/i, "取材自")
     .replace(/^校本改編自\s*/i, "改寫自")
     .replace(/^整理自\s*/i, "取材自")
-    .replace(/（(?:Library of Congress|No known restrictions|請教師核對)[^）]*）/gi, "")
+    .replace(/（(?:Library of Congress|No known restrictions|請教師核對|Screenshots?|DOCX)[^）]*）/gi, "")
+    .replace(/\.(?:docx|pdf|png|jpe?g|webp|pptx)\b/gi, "")
     .trim();
 
   if (/^Library of Congress$/i.test(text)) {

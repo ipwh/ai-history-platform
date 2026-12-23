@@ -98,10 +98,10 @@
 
 - `GET / POST /api/teacher/dbq/references` & `DELETE /api/teacher/dbq/references/[sampleId]`：教師專用 DBQ 參考樣本庫管理（`GET` 支援 `limit`/`offset` 分頁，預設 50、上限 200，並回傳 `total`／`hasMore`；`POST` 支援上載 `.docx`／`.pdf`（須含可擷取文字層）／`.txt`／`.md` 自動抽離結構摘要，並支援傳入 `relativePath` 推斷年級與課題及自動去重回報）。
 - `POST /api/teacher/dbq/assets`：教師圖片資產上載端點（魔術位元驗證 PNG／JPG／WebP／GIF，≤ 5 MB；前端單張及批次上載均會自動壓縮 > 4 MB 非 GIF 圖片；支援 SHA-256 跨檔去重並回傳 `deduplicated`）。
-- `GET / POST /api/teacher/dbq/media` & `PATCH / DELETE /api/teacher/dbq/media/[mediaId]`：教師專用校本非文字史料庫管理（`GET` 支援 `limit`/`offset` 分頁，預設 100、上限 400，並回傳 `total`／`hasMore`；`POST` 支援 `deduplicate` 去重並自動回收撞鍵之新上載孤兒資產；`DELETE` 一併清除未被引用的 `dbq_assets` 與本機／GCS 圖檔）及核實狀態切換。
+- `GET / POST /api/teacher/dbq/media` & `PATCH / DELETE /api/teacher/dbq/media/[mediaId]`：教師專用校本非文字史料庫管理（`GET` 支援 `limit`/`offset` 分頁，預設 100、上限 400，並回傳 `total`／`hasMore`，亦支援 `genericProvenanceOnly=true` 以 500 筆分塊掃描全庫待修正無意義出處或異常年份的史料；`POST` 支援 `deduplicate` 去重並自動回收撞鍵之新上載孤兒資產；`DELETE` 一併清除未被引用的 `dbq_assets` 與本機／GCS 圖檔）及核實狀態切換。
 - `POST /api/teacher/dbq/media/import-docx`：由校本 `.docx` 自動擷取內嵌圖像（附帶文件脈絡、過濾小圖示並去重）與 HTML 表格（自動產生折線／棒形圖）寫入 `dbq_assets` 與 `dbq_media_library`；按路徑、檔名及文件文字攔截出版社題庫、模擬卷和歷屆試題。
 - `POST /api/teacher/dbq/media/batch-verify`：教師一鍵批量切換待核實史料的 `verifiedForStudents` 開放狀態。
-- `POST /api/teacher/dbq/media/ai-review`：透過已設定視覺模型審閱史料（每次最多 10 筆）；教師頁明確傳入 `autoApprove: false` 及 `autoDeleteRejected: false`。舊版 API 的 `autoApprove` 預設仍為 `true`，其他呼叫端應明確設定並保留教師覆核。
+- `POST /api/teacher/dbq/media/ai-review`：透過已設定視覺模型審閱史料（每次最多 10 筆）；支援 `fixGenericMetadata`（端點預設 `true`、內部服務預設 `false`），僅在原有出處屬無意義校內標籤（如「校本教材」「校本考試卷」「DOCX」「Screenshots」）或年份異常（如 `date QS:`）時，以 AI 讀圖所得的歷史出處與年份覆蓋，絕不覆蓋具體歷史出處，並保留已核實項目的學生開放狀態；教師頁明確傳入 `autoApprove: false`、`autoDeleteRejected: false` 及 `fixGenericMetadata: true`。
 - `GET / POST /api/teacher/dbq/web-images`：教師專用美國國會圖書館（`loc.gov`）公有領域歷史圖像檢索與防 SSRF 下載匯入（預設待核實）。
 - `GET /api/dbq/prompts` & `GET /api/dbq/prompts/[promptId]`：列出或讀取已發布／本人 AI 生成之 DBQ 題組；`prompts` 端點同時回傳 `aiCapabilities`（各課題已核實非文字史料數 `verifiedMediaCountsByTopic`，改以 SQL `GROUP BY` 搭配 `isMaterialEligibleForCrossStageTopic` 精準統計，不再受 200 筆上限截斷，以及 `webSourcesEnabled`），單題端點並自動修復誤標漫畫類型與回填 `tableData`／`chartData`。
 - `GET /api/dbq/assets/[assetId]`：圖片資產權限守門與串流端點（`Cache-Control: private, max-age=300`）。

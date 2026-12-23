@@ -14,6 +14,7 @@ const aiReviewSchema = z.object({
   ids: z.array(z.string().trim().min(1)).min(1, "請至少選取一項史料").max(10),
   autoApprove: z.boolean().default(true),
   autoDeleteRejected: z.boolean().default(false),
+  fixGenericMetadata: z.boolean().default(true),
 });
 
 export async function POST(request: Request) {
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
       const outcome = await reviewAndApplyDbqMediaItem(item, {
         autoApprove: body.autoApprove,
         autoDeleteRejected: body.autoDeleteRejected,
+        fixGenericMetadata: body.fixGenericMetadata,
       });
       results.push(outcome);
       if (outcome.decision === "approve") approved += 1;

@@ -6,6 +6,8 @@ import {
   dbqSourceChartSchema,
   dbqSourceTableSchema,
   dbqStageSchema,
+  isGenericMediaProvenance,
+  isGenericOrMalformedYearLabel,
 } from "@/lib/dbq-types";
 import { requireTeacher } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody } from "@/server/http";
@@ -44,6 +46,7 @@ export async function GET(request: Request) {
     const stageRaw = searchParams.get("stage");
     const topicId = searchParams.get("topicId") ?? undefined;
     const verifiedOnly = searchParams.get("verifiedOnly") === "true";
+    const genericProvenanceOnly = searchParams.get("genericProvenanceOnly") === "true";
     const stage: "junior" | "senior" | undefined =
       stageRaw === "junior" || stageRaw === "senior" ? stageRaw : undefined;
     const rawLimit = Number.parseInt(searchParams.get("limit") ?? "100", 10);
@@ -52,6 +55,34 @@ export async function GET(request: Request) {
     const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
 
     const filter = { stage, topicId, verifiedOnly };
+    if (genericProvenanceOnly) {
+      const matched: ReturnType<typeof listDbqMediaItems> = [];
+      let scanOffset = 0;
+      const chunkSize = 500;
+      while (scanOffset < 5000) {
+        const chunk = listDbqMediaItems({ ...filter, limit: chunkSize, offset: scanOffset });
+        for (const item of chunk) {
+          if (
+            isGenericMediaProvenance(item.provenance) ||
+            isGenericOrMalformedYearLabel(item.yearLabel)
+          ) {
+            matched.push(item);
+          }
+        }
+        if (chunk.length < chunkSize) break;
+        scanOffset += chunkSize;
+      }
+      const total = matched.length;
+      const items = matched.slice(offset, offset + limit);
+      return jsonOk({
+        items,
+        total,
+        limit,
+        offset,
+        hasMore: offset + items.length < total,
+      });
+    }
+
     const total = countDbqMediaItems(filter);
     const items = listDbqMediaItems({ ...filter, limit, offset });
     return jsonOk({

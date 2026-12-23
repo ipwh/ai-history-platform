@@ -18,6 +18,8 @@ import { z } from "zod";
 
 import {
   dbqStageSchema,
+  isGenericMediaProvenance,
+  isGenericOrMalformedYearLabel,
   type DbqMediaItem,
   type DbqSourceType,
   type DbqStage,
@@ -121,7 +123,10 @@ function buildReviewMessages(
     "",
     "【應設為 approve（confidence = high）的情況】",
     "- 畫面清晰、屬歷史地圖、政治漫畫、歷史海報、歷史相片或統計表格／圖表，且與上述校本課題相符、不含答案與學生私隱。",
-    "- 請依畫面內容以繁體中文建議標題及客觀摘要；出處及年份只可引用資料中明確可見的資訊，不得猜測或虛構。",
+    "- 請仔細閱讀圖像中所有可見文字、標題、年份、報刊雜誌名（如《Punch》、英國報章、蘇聯雜誌等）、漫畫家簽名、地圖圖例與歷史線索，並以香港繁體中文建議標題、出處、年份及客觀摘要。",
+    "- `suggestedProvenance` **嚴禁**輸出「校本教材」「校本考試卷」「校本教學圖像」「校本工作紙」「DOCX」「Screenshots」等校內檔名或無意義標籤；請依三層優先次序填寫：(1) 圖像本身或圖旁說明明確可見的年份／刊物／作者（例如「1935年英國雜誌政治漫畫」「1939年4月英國報章政治漫畫」）；(2) 可明確辨識的經典歷史漫畫／海報／相片／地圖出處；(3) 若畫面無具體刊物名，以客觀歷史時期與媒介描述（例如「1930年代歐洲政治漫畫」「20世紀初香港歷史照片」），絕不虛構不確定細節。",
+    "- `suggestedYearLabel` 請使用簡潔標準格式（例如 `1936`、`1939年4月`、`1914–1918`、`1930年代`，無可辨識年份則留空），嚴禁輸出 `date QS:` 或現代上載／截圖年份。",
+    "- `visualSummary`（<=260字）須客觀交代畫面主要人物、符號／標籤、對話或標題文字及歷史背景，供 DBQ 生成器準確描述圖片與命題。",
     "",
     "【應設為 needs-review 的情況】",
     "- 圖像模糊、課題不明、來源或年代有矛盾，或有可見的異常編輯痕跡時，設為 `needs-review` 並在 reason 說明可見疑點。",
@@ -136,9 +141,9 @@ function buildReviewMessages(
     '  "topicId": "必須吻合上方清單之 id",',
     '  "sourceType": "cartoon | poster | photo | map | table | chart",',
     '  "suggestedTitle": "清晰香港繁體中文史料標題",',
-    '  "suggestedProvenance": "精簡出處說明",',
-    '  "suggestedYearLabel": "年份或時期（如 1938 或 1945–1991，無則留空）",',
-    '  "visualSummary": "客觀簡述圖像／數據重點線索（<=220字）",',
+    '  "suggestedProvenance": "精簡歷史出處說明（禁用校本教材／校本考試卷／DOCX／Screenshots）",',
+    '  "suggestedYearLabel": "年份或時期（如 1936、1939年4月、1945–1991，無則留空）",',
+    '  "visualSummary": "客觀簡述圖像主要人物、符號標籤、標題／對話文字及歷史背景（<=260字）",',
     '  "flags": { "isExcludedScope": false, "isAnswerKeyOrTeacherOnly": false, "isDecorativeOrIrrelevant": false, "hasStudentPii": false }',
     "}",
   ].join("\n");
@@ -185,10 +190,15 @@ function defaultFlags() {
 
 export async function reviewAndApplyDbqMediaItem(
   item: DbqMediaItem,
-  options: { autoApprove?: boolean; autoDeleteRejected?: boolean } = {},
+  options: {
+    autoApprove?: boolean;
+    autoDeleteRejected?: boolean;
+    fixGenericMetadata?: boolean;
+  } = {},
 ): Promise<DbqMediaAiReviewOutcome> {
   const autoApprove = options.autoApprove ?? true;
   const autoDeleteRejected = options.autoDeleteRejected ?? false;
+  const fixGenericMetadata = options.fixGenericMetadata ?? false;
   const config = getServerConfig();
 
   let attachment: ChatImageAttachment | null = null;
@@ -395,15 +405,33 @@ export async function reviewAndApplyDbqMediaItem(
     const nextVerified =
       finalDecision === "reject"
         ? false
-        : finalDecision === "approve" && autoApprove
+        : item.verifiedForStudents
           ? true
-          : item.verifiedForStudents;
+          : finalDecision === "approve" && autoApprove
+            ? true
+            : item.verifiedForStudents;
+
+    const shouldUpdateProvenance =
+      fixGenericMetadata &&
+      finalDecision !== "reject" &&
+      isGenericMediaProvenance(item.provenance) &&
+      Boolean(data.suggestedProvenance.trim()) &&
+      !isGenericMediaProvenance(data.suggestedProvenance);
+
+    const shouldUpdateYearLabel =
+      fixGenericMetadata &&
+      finalDecision !== "reject" &&
+      isGenericOrMalformedYearLabel(item.yearLabel) &&
+      Boolean(data.suggestedYearLabel.trim()) &&
+      !isGenericOrMalformedYearLabel(data.suggestedYearLabel);
 
     const updatedItem = updateDbqMediaItem(item.id, {
       stage: resolvedStage,
       topicId: resolvedTopicId,
       sourceType: nextSourceType,
       title: data.suggestedTitle,
+      ...(shouldUpdateProvenance ? { provenance: data.suggestedProvenance.trim() } : {}),
+      ...(shouldUpdateYearLabel ? { yearLabel: data.suggestedYearLabel.trim() } : {}),
       visualSummary: data.visualSummary || item.visualSummary,
       verifiedForStudents: nextVerified,
     });

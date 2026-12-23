@@ -15,6 +15,8 @@ import {
   DBQ_STAGE_LABELS,
   DBQ_SUB_SKILLS,
   DBQ_SUB_SKILL_LABELS,
+  isGenericMediaProvenance,
+  isGenericOrMalformedYearLabel,
   type DbqChartType,
   type DbqExamFormat,
   type DbqMediaItem,
@@ -217,7 +219,8 @@ export function TeacherDbqManager() {
     errors: string[];
     warnings: string[];
   } | null>(null);
-  const [mediaVerifyFilter, setMediaVerifyFilter] = useState<"all" | "pending" | "verified">("pending");
+  const [mediaVerifyFilter, setMediaVerifyFilter] = useState<"all" | "pending" | "verified" | "generic">("pending");
+  const [loadingMediaFilter, setLoadingMediaFilter] = useState(false);
   const [mediaStageFilter, setMediaStageFilter] = useState<DbqStage | "all">("all");
   const [selectedMediaIds, setSelectedMediaIds] = useState<Set<string>>(() => new Set());
   const [batchVerifying, setBatchVerifying] = useState(false);
@@ -1073,8 +1076,12 @@ export function TeacherDbqManager() {
     }
   }
 
-  async function handleRunAiMediaReview(targetIds: string[]) {
+  async function handleRunAiMediaReview(
+    targetIds: string[],
+    options: { fixGenericMetadata?: boolean } = {},
+  ) {
     if (targetIds.length === 0) return;
+    const fixGenericMetadata = options.fixGenericMetadata ?? true;
     aiReviewCancelRef.current = false;
     setAiReviewing(true);
 
@@ -1133,6 +1140,7 @@ export function TeacherDbqManager() {
           ids: chunk,
           autoApprove: false,
           autoDeleteRejected: false,
+          fixGenericMetadata,
         });
 
         approved += res.summary.approved;
@@ -1186,7 +1194,7 @@ export function TeacherDbqManager() {
     });
     setAiReviewing(false);
     setAiNotice(
-      `AI 審閱${aiReviewCancelRef.current ? "已停止" : "完成"}：建議通過 ${approved} 項、需要覆核 ${needsReview} 項、建議排除 ${rejected} 項${failed > 0 ? `、失敗 ${failed} 項` : ""}。尚未開放給學生。`,
+      `AI 審閱${aiReviewCancelRef.current ? "已停止" : "完成"}：建議通過 ${approved} 項、需要覆核 ${needsReview} 項、建議排除 ${rejected} 項${failed > 0 ? `、失敗 ${failed} 項` : ""}。已保留原有學生開放狀態（未自動開放新項目）。`,
     );
   }
 
@@ -1248,12 +1256,41 @@ export function TeacherDbqManager() {
     }
   }
 
+  async function handleChangeMediaVerifyFilter(
+    nextFilter: "all" | "pending" | "verified" | "generic",
+  ) {
+    const prevFilter = mediaVerifyFilter;
+    setMediaVerifyFilter(nextFilter);
+    if (nextFilter === "generic" || prevFilter === "generic") {
+      setLoadingMediaFilter(true);
+      setError(null);
+      try {
+        const query =
+          nextFilter === "generic"
+            ? "/api/teacher/dbq/media?genericProvenanceOnly=true&limit=100&offset=0"
+            : "/api/teacher/dbq/media?limit=100&offset=0";
+        const refreshed = await api.get<{ items: DbqMediaItem[]; total?: number; hasMore?: boolean }>(
+          query,
+        );
+        setMediaItems(refreshed.items);
+        setMediaTotal(refreshed.total ?? refreshed.items.length);
+        setMediaHasMore(Boolean(refreshed.hasMore));
+        setSelectedMediaIds(new Set());
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "切換史料篩選失敗");
+      } finally {
+        setLoadingMediaFilter(false);
+      }
+    }
+  }
+
   async function handleLoadMoreMedia() {
     if (loadingMoreMedia || !mediaHasMore) return;
     setLoadingMoreMedia(true);
     try {
+      const extra = mediaVerifyFilter === "generic" ? "&genericProvenanceOnly=true" : "";
       const res = await api.get<{ items: DbqMediaItem[]; total?: number; hasMore?: boolean }>(
-        `/api/teacher/dbq/media?limit=100&offset=${mediaItems.length}`,
+        `/api/teacher/dbq/media?limit=100&offset=${mediaItems.length}${extra}`,
       );
       setMediaItems((prev) => {
         const seen = new Set(prev.map((m) => m.id));
@@ -1926,15 +1963,29 @@ export function TeacherDbqManager() {
           </div>
           </details>
 
-          {mediaItems.length > 0 && (() => {
+          {(mediaItems.length > 0 || mediaVerifyFilter === "generic") && (() => {
             const filteredMedia = mediaItems.filter((item) => {
               if (mediaStageFilter !== "all" && item.stage !== mediaStageFilter) return false;
               if (mediaVerifyFilter === "pending" && item.verifiedForStudents) return false;
               if (mediaVerifyFilter === "verified" && !item.verifiedForStudents) return false;
+              if (
+                mediaVerifyFilter === "generic" &&
+                !isGenericMediaProvenance(item.provenance) &&
+                !isGenericOrMalformedYearLabel(item.yearLabel)
+              ) {
+                return false;
+              }
               return true;
             });
             const pendingIds = filteredMedia
               .filter((item) => !item.verifiedForStudents)
+              .map((item) => item.id);
+            const genericIds = filteredMedia
+              .filter(
+                (item) =>
+                  isGenericMediaProvenance(item.provenance) ||
+                  isGenericOrMalformedYearLabel(item.yearLabel),
+              )
               .map((item) => item.id);
             const rejectedIds = filteredMedia
               .filter((item) => aiReviewVerdicts[item.id]?.decision === "reject")
@@ -1945,7 +1996,7 @@ export function TeacherDbqManager() {
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-xs font-bold text-slate-800">
-                    審閱史料（{filteredMedia.length} / {mediaItems.length}）
+                    審閱史料（{filteredMedia.length} / {mediaTotal}）{loadingMediaFilter ? " 載入中…" : ""}
                   </h3>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     {(
@@ -1953,13 +2004,15 @@ export function TeacherDbqManager() {
                         ["all", "全部狀態"],
                         ["pending", "待核實"],
                         ["verified", "已核實"],
+                        ["generic", "待修正出處"],
                       ] as const
                     ).map(([key, label]) => (
                       <button
                         key={key}
                         type="button"
                         className={`chip ${mediaVerifyFilter === key ? "chip--selected" : ""}`}
-                        onClick={() => setMediaVerifyFilter(key)}
+                        disabled={loadingMediaFilter}
+                        onClick={() => void handleChangeMediaVerifyFilter(key)}
                       >
                         {label}
                       </button>
@@ -1980,6 +2033,21 @@ export function TeacherDbqManager() {
                         {label}
                       </button>
                     ))}
+                    {genericIds.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={aiReviewing || batchVerifying}
+                        onClick={() => {
+                          setError(null);
+                          void handleRunAiMediaReview(genericIds, { fixGenericMetadata: true });
+                        }}
+                      >
+                        {aiReviewing
+                          ? "AI 讀圖修正中…"
+                          : `🔍 AI 讀圖修正出處（${genericIds.length}）`}
+                      </button>
+                    )}
                     {pendingIds.length > 0 && (
                       <>
                         <button
@@ -1988,7 +2056,7 @@ export function TeacherDbqManager() {
                           disabled={aiReviewing || batchVerifying}
                           onClick={() => {
                             setError(null);
-                            void handleRunAiMediaReview(pendingIds);
+                            void handleRunAiMediaReview(pendingIds, { fixGenericMetadata: true });
                           }}
                         >
                           {aiReviewing
@@ -2058,6 +2126,15 @@ export function TeacherDbqManager() {
                   </div>
                 )}
                 <div className="grid max-h-72 gap-2.5 overflow-y-auto pr-1 md:grid-cols-2">
+                  {filteredMedia.length === 0 && (
+                    <p className="col-span-full rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-4 text-center text-xs text-slate-500">
+                      {loadingMediaFilter
+                        ? "載入史料清單中…"
+                        : mediaVerifyFilter === "generic"
+                          ? "目前全庫已無待修正的無意義出處或異常年份史料。"
+                          : "此篩選條件下暫無史料。"}
+                    </p>
+                  )}
                   {filteredMedia.map((item) => {
                     const aiVerdict = aiReviewVerdicts[item.id];
                     return (
@@ -2152,6 +2229,17 @@ export function TeacherDbqManager() {
                             }
                           >
                             {editingMediaId === item.id ? "取消編輯" : "✏️ 編輯資料"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={aiReviewing || batchVerifying}
+                            onClick={() => {
+                              setError(null);
+                              void handleRunAiMediaReview([item.id], { fixGenericMetadata: true });
+                            }}
+                          >
+                            🔍 AI 讀圖修正
                           </button>
                           <button
                             type="button"

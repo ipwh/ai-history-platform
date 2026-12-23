@@ -18,6 +18,7 @@ import {
   DBQ_SOURCE_TYPE_LABELS,
   DBQ_SUB_SKILLS,
   DBQ_SUB_SKILL_LABELS,
+  buildMediaSourceProvenance,
   dbqExamFormatSpec,
   dbqLevelRubricItemSchema,
   dbqProvenanceMetaSchema,
@@ -851,7 +852,7 @@ function collectNonTextDirectives(
       pushDirective({
         sourceType: item.sourceType,
         title: item.title,
-        provenance: [item.provenance, item.yearLabel].filter(Boolean).join("（") + (item.yearLabel ? "）" : ""),
+        provenance: buildMediaSourceProvenance(item),
         visualSummary: item.visualSummary,
         ...(item.assetId ? { assetId: item.assetId, imageUrl: `/api/dbq/assets/${item.assetId}` } : {}),
         ...(item.sourceUrl ? { sourceUrl: item.sourceUrl } : {}),
@@ -904,7 +905,7 @@ function collectNonTextDirectives(
         pushDirective({
           sourceType: picked.sourceType,
           title: picked.title,
-          provenance: [picked.provenance, picked.yearLabel].filter(Boolean).join("（") + (picked.yearLabel ? "）" : ""),
+          provenance: buildMediaSourceProvenance(picked),
           visualSummary: picked.visualSummary,
           ...(picked.assetId ? { assetId: picked.assetId, imageUrl: `/api/dbq/assets/${picked.assetId}` } : {}),
           ...(picked.sourceUrl ? { sourceUrl: picked.sourceUrl } : {}),
