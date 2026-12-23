@@ -15,8 +15,7 @@ import {
   DBQ_STAGE_LABELS,
   DBQ_SUB_SKILLS,
   DBQ_SUB_SKILL_LABELS,
-  isGenericMediaProvenance,
-  isGenericOrMalformedYearLabel,
+  needsMediaMetadataRepair,
   type DbqChartType,
   type DbqExamFormat,
   type DbqMediaItem,
@@ -1968,11 +1967,7 @@ export function TeacherDbqManager() {
               if (mediaStageFilter !== "all" && item.stage !== mediaStageFilter) return false;
               if (mediaVerifyFilter === "pending" && item.verifiedForStudents) return false;
               if (mediaVerifyFilter === "verified" && !item.verifiedForStudents) return false;
-              if (
-                mediaVerifyFilter === "generic" &&
-                !isGenericMediaProvenance(item.provenance) &&
-                !isGenericOrMalformedYearLabel(item.yearLabel)
-              ) {
+              if (mediaVerifyFilter === "generic" && !needsMediaMetadataRepair(item)) {
                 return false;
               }
               return true;
@@ -1981,11 +1976,7 @@ export function TeacherDbqManager() {
               .filter((item) => !item.verifiedForStudents)
               .map((item) => item.id);
             const genericIds = filteredMedia
-              .filter(
-                (item) =>
-                  isGenericMediaProvenance(item.provenance) ||
-                  isGenericOrMalformedYearLabel(item.yearLabel),
-              )
+              .filter((item) => needsMediaMetadataRepair(item))
               .map((item) => item.id);
             const rejectedIds = filteredMedia
               .filter((item) => aiReviewVerdicts[item.id]?.decision === "reject")

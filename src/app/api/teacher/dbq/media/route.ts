@@ -6,8 +6,7 @@ import {
   dbqSourceChartSchema,
   dbqSourceTableSchema,
   dbqStageSchema,
-  isGenericMediaProvenance,
-  isGenericOrMalformedYearLabel,
+  needsMediaMetadataRepair,
 } from "@/lib/dbq-types";
 import { requireTeacher } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, jsonOk, parseJsonBody } from "@/server/http";
@@ -62,10 +61,7 @@ export async function GET(request: Request) {
       while (scanOffset < 5000) {
         const chunk = listDbqMediaItems({ ...filter, limit: chunkSize, offset: scanOffset });
         for (const item of chunk) {
-          if (
-            isGenericMediaProvenance(item.provenance) ||
-            isGenericOrMalformedYearLabel(item.yearLabel)
-          ) {
+          if (needsMediaMetadataRepair(item)) {
             matched.push(item);
           }
         }

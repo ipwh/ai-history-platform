@@ -637,7 +637,30 @@ export function isGenericOrMalformedYearLabel(yearLabel: string): boolean {
 }
 
 /**
- * 安全組合非文字史料的顯示出處：清理異常年份、避免年份重複，並阻擋「校本教材／校本考試卷」等無意義標籤直接暴露給學生。
+ * 判斷史料年份標示是否疑似從學校測考卷檔名或截圖時間誤帶入的現代年份（2014–2029 或學年格式如 2022-2023）。
+ */
+export function isSuspiciousModernUploadYearLabel(yearLabel: string): boolean {
+  const text = yearLabel.replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  return /^(?:201[4-9]|202[0-9])(?:\s*[-–/]\s*(?:20)?(?:1[5-9]|2[0-9]))?$/.test(text);
+}
+
+/**
+ * 判斷史料是否需要執行 AI 讀圖修正出處或年份（無意義校內出處、空白／異常年份或疑似測考／截圖年份）。
+ */
+export function needsMediaMetadataRepair(item: {
+  provenance: string;
+  yearLabel: string;
+}): boolean {
+  return (
+    isGenericMediaProvenance(item.provenance) ||
+    isGenericOrMalformedYearLabel(item.yearLabel) ||
+    isSuspiciousModernUploadYearLabel(item.yearLabel)
+  );
+}
+
+/**
+ * 安全組合非文字史料的顯示出處：清理異常與疑似上載年份、避免年份重複，並阻擋「校本教材／校本考試卷」等無意義標籤直接暴露給學生。
  */
 export function buildMediaSourceProvenance(item: {
   provenance: string;
@@ -646,7 +669,10 @@ export function buildMediaSourceProvenance(item: {
 }): string {
   const rawProv = item.provenance.replace(/\s+/g, " ").trim();
   const rawYear = (item.yearLabel ?? "").replace(/\s+/g, " ").trim();
-  const cleanYear = isGenericOrMalformedYearLabel(rawYear) ? "" : rawYear;
+  const cleanYear =
+    isGenericOrMalformedYearLabel(rawYear) || isSuspiciousModernUploadYearLabel(rawYear)
+      ? ""
+      : rawYear;
   const label = DBQ_SOURCE_TYPE_LABELS[item.sourceType] ?? "歷史資料";
 
   if (isGenericMediaProvenance(rawProv)) {

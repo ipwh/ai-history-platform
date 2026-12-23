@@ -13,6 +13,8 @@ import {
   buildMediaSourceProvenance,
   isGenericMediaProvenance,
   isGenericOrMalformedYearLabel,
+  isSuspiciousModernUploadYearLabel,
+  needsMediaMetadataRepair,
 } from "@/lib/dbq-types";
 import { reviewAndApplyDbqMediaItem } from "@/server/services/dbq-media-ai-review";
 import { resolveStorageProvider } from "@/server/storage";
@@ -535,5 +537,101 @@ describe("DBQ 校本史料 AI 讀圖與文件脈絡自動核實", () => {
     });
     expect(getDbqMediaItemById(badAiItem.id)?.provenance).toBe("校本教材（Screenshots）");
     expect(getDbqMediaItemById(badAiItem.id)?.yearLabel).toBe("");
+  });
+
+  it("清除試卷學年與截圖年份污染（2026 → 1939年4月、2022-2023 → 空字串），且 buildMediaSourceProvenance 略過上載年", async () => {
+    expect(isSuspiciousModernUploadYearLabel("2026")).toBe(true);
+    expect(isSuspiciousModernUploadYearLabel("2022-2023")).toBe(true);
+    expect(isSuspiciousModernUploadYearLabel("2022/23")).toBe(true);
+    expect(isSuspiciousModernUploadYearLabel("1939")).toBe(false);
+    expect(isSuspiciousModernUploadYearLabel("1939年4月")).toBe(false);
+    expect(isSuspiciousModernUploadYearLabel("1945–1991")).toBe(false);
+    expect(needsMediaMetadataRepair({ provenance: "1939年4月英國出版政治漫畫", yearLabel: "2026" })).toBe(true);
+    expect(needsMediaMetadataRepair({ provenance: "1939年4月英國出版政治漫畫", yearLabel: "1939年4月" })).toBe(false);
+    expect(
+      buildMediaSourceProvenance({
+        provenance: "1939年4月英國出版政治漫畫",
+        yearLabel: "2026",
+        sourceType: "cartoon",
+      }),
+    ).toBe("1939年4月英國出版政治漫畫");
+
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.LLM_PROVIDER = "gemini";
+
+    const screenshotItem = createDbqMediaItem({
+      stage: "junior",
+      topicId: "topic-9",
+      sourceType: "cartoon",
+      title: "1939年英國漫畫",
+      provenance: "1939年4月英國出版政治漫畫",
+      yearLabel: "2026",
+      visualSummary: "舊摘要",
+      assetId: (await seedImageMediaItem()).assetId,
+      originType: "school-upload",
+      verifiedForStudents: true,
+    });
+    const mapItem = createDbqMediaItem({
+      stage: "junior",
+      topicId: "topic-2",
+      sourceType: "map",
+      title: "古希臘地圖",
+      provenance: "現代歷史教學地圖",
+      yearLabel: "2022-2023",
+      visualSummary: "古希臘地理環境",
+      assetId: (await seedImageMediaItem()).assetId,
+      originType: "school-upload",
+      verifiedForStudents: true,
+    });
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({
+              decision: "approve",
+              confidence: "high",
+              reason: "經典 1939 年漫畫。",
+              stage: "junior",
+              topicId: "topic-9",
+              sourceType: "cartoon",
+              suggestedTitle: "1939年4月英國諷刺希特拉漫畫",
+              suggestedProvenance: "1939年4月英國出版政治漫畫",
+              suggestedYearLabel: "1939年4月",
+              visualSummary: "希特拉擁抱地球。",
+              flags: { isExcludedScope: false, isAnswerKeyOrTeacherOnly: false, isDecorativeOrIrrelevant: false, hasStudentPii: false },
+            }) }] } }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({
+              decision: "approve",
+              confidence: "high",
+              reason: "清晰古希臘地圖。",
+              stage: "junior",
+              topicId: "topic-2",
+              sourceType: "map",
+              suggestedTitle: "古代希臘地理環境與城邦分佈地圖",
+              suggestedProvenance: "現代歷史教學地圖",
+              suggestedYearLabel: "",
+              visualSummary: "古希臘地形與主要城邦。",
+              flags: { isExcludedScope: false, isAnswerKeyOrTeacherOnly: false, isDecorativeOrIrrelevant: false, hasStudentPii: false },
+            }) }] } }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    await reviewAndApplyDbqMediaItem(screenshotItem, { autoApprove: false, fixGenericMetadata: true });
+    expect(getDbqMediaItemById(screenshotItem.id)?.yearLabel).toBe("1939年4月");
+    expect(getDbqMediaItemById(screenshotItem.id)?.verifiedForStudents).toBe(true);
+
+    await reviewAndApplyDbqMediaItem(mapItem, { autoApprove: false, fixGenericMetadata: true });
+    expect(getDbqMediaItemById(mapItem.id)?.yearLabel).toBe("");
+    expect(getDbqMediaItemById(mapItem.id)?.verifiedForStudents).toBe(true);
   });
 });

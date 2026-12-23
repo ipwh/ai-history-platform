@@ -40,12 +40,16 @@
   - [essay-feedback.ts](src/server/services/essay-feedback.ts) 於初中 `< 350 字` 作答不再顯示「未能構成完整 DSE 論述」，英文比例警示亦改為初中適用用語。
 - **DBQ 生成器自撰出處防呆**：[dbq-generator.ts](src/server/services/dbq-generator.ts) 明確禁止自撰／改寫史料 `provenance` 出現「校本教材」「校本考試卷」「校本試卷」「校本歷史科組」「校本筆記」等校內標籤。
 - **論述題雙問題年代一致**：[essay-generator.ts](src/server/services/essay-generator.ts) 要求 `title`、`timeSpan`、`blueprint.timeBounds` 與雙問題 `(a)(b)` 年代範圍嚴格一致，避免標題時期較寬而子題只問局部時期。
+- **清除試卷／截圖年份污染與區分教學插畫類型**：
+  - [dbq-types.ts](src/lib/dbq-types.ts) 新增 `isSuspiciousModernUploadYearLabel()`（匹配 `2014–2029` 或學年格式如 `2022-2023`）與 `needsMediaMetadataRepair()`，`buildMediaSourceProvenance()` 自動略去此類疑似上載年。
+  - [dbq-media-ai-review.ts](src/server/services/dbq-media-ai-review.ts) 於 `fixGenericMetadata: true` 時可將 `2026`／`2022-2023` 覆蓋為 AI 讀圖歷史年份（或清除為空字串），並補充提示 `cartoon` 僅限諷刺政治漫畫（古物／裝備示意圖及教學插畫改標 `photo`）。
+  - [route.ts](src/app/api/teacher/dbq/media/route.ts) 與 [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 改用 `needsMediaMetadataRepair()` 統一篩選 `待修正出處`。
 
 ### 驗證
 
 - `npm run typecheck` 通過（exit 0）。
 - `npm run lint` 通過（0 錯誤，1 項既有警告：`scripts/verify-questionbank-sync.ts`）。
-- `npm test` 通過：**205 個測試檔，3,078 項通過、4 項略過**。
+- `npm test` 通過：**205 個測試檔，3,079 項通過、4 項略過**。
 
 ---
 
