@@ -32,6 +32,15 @@
 - **升級 Vision AI 讀圖提示詞與安全更新邏輯**：[dbq-media-ai-review.ts](src/server/services/dbq-media-ai-review.ts) 要求視覺模型讀取圖像內文字、年份、刊物名與歷史線索，嚴禁輸出校內無意義標籤，採三層優先次序填寫 `suggestedProvenance`，並擴充 `visualSummary` 上限至 260 字；`fixGenericMetadata: true` 時僅覆蓋無意義出處／異常年份並保留已核實項目的學生開放狀態。
 - **DBQ 生成器出處防呆**：[dbq-generator.ts](src/server/services/dbq-generator.ts) 改用 `buildMediaSourceProvenance()`，避免年份重複及校內無意義標籤外洩給學生；`formatConciseProvenance()` 亦清除尾端 `（Screenshots）`／`（DOCX）` 及副檔名。
 
+### 修正
+
+- **清除初中論述介面與批改的 DSE 25 分殘留文案**：
+  - [EssayRubricPanel.tsx](src/components/EssayRubricPanel.tsx) 僅於高中模式顯示含「2 段 PEEL」「最高封頂為 E 級（≤13 分）」的題型指南卡片。
+  - [EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 依 `prompt.stage === "junior"` 區分副標題、計時開關、字數徽章、輸入框提示語及版本對照橫幅。
+  - [essay-feedback.ts](src/server/services/essay-feedback.ts) 於初中 `< 350 字` 作答不再顯示「未能構成完整 DSE 論述」，英文比例警示亦改為初中適用用語。
+- **DBQ 生成器自撰出處防呆**：[dbq-generator.ts](src/server/services/dbq-generator.ts) 明確禁止自撰／改寫史料 `provenance` 出現「校本教材」「校本考試卷」「校本試卷」「校本歷史科組」「校本筆記」等校內標籤。
+- **論述題雙問題年代一致**：[essay-generator.ts](src/server/services/essay-generator.ts) 要求 `title`、`timeSpan`、`blueprint.timeBounds` 與雙問題 `(a)(b)` 年代範圍嚴格一致，避免標題時期較寬而子題只問局部時期。
+
 ### 驗證
 
 - `npm run typecheck` 通過（exit 0）。

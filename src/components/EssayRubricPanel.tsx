@@ -28,7 +28,7 @@ export function EssayRubricPanel({
         {isJunior ? "📋 初中論述批改準則與寫作重點" : "📋 批改準則與題型重點（25 分制）"}
       </summary>
       <div className="mt-3 space-y-3.5">
-        {activeEssayType && activeGuide ? (
+        {!isJunior && activeEssayType && activeGuide ? (
           <div className="rounded-lg border border-blue-200 bg-blue-50/90 p-3 text-slate-800 space-y-1.5">
             <p className="font-bold text-blue-950">
               🎯 本題型高分關鍵：{ESSAY_TYPE_LABELS[activeEssayType]}

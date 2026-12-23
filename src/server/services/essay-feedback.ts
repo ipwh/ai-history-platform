@@ -677,11 +677,18 @@ export function applyCalibratedBandGuardrails(input: {
   if (input.predominantlyEnglish) {
     return {
       estimatedBand: null,
-      bandCapReasons: ["本自學模組供中四至中六中文組使用，請以香港繁體中文作答後再進行等級區間推算。"],
+      bandCapReasons: [
+        input.prompt.stage === "junior"
+          ? "請以香港繁體中文作答後再進行批改。"
+          : "本自學模組供中四至中六中文組使用，請以香港繁體中文作答後再進行等級區間推算。",
+      ],
     };
   }
 
   if (input.wordCount < ESSAY_FULL_ESTIMATE_MIN_CHARS) {
+    if (input.prompt.stage === "junior") {
+      return { estimatedBand: null, bandCapReasons: [] };
+    }
     return {
       estimatedBand: null,
       bandCapReasons: [

@@ -936,7 +936,9 @@ export function EssayWorkbenchView({
             <h2 className="text-lg font-bold">{ESSAY_STAGE_LABELS[activeStage]}</h2>
             <p className="text-xs text-gray-500 mt-0.5">
               {activeStage === "full"
-                ? `達 ${ESSAY_FULL_ESTIMATE_MIN_CHARS} 字以上會提供參考估算等級區間（目前約 ${liveCharCount} 字）。`
+                ? prompt.stage === "junior"
+                  ? `目前約 ${liveCharCount} 字（建議寫出清晰立場、具體史實與分段說明）`
+                  : `達 ${ESSAY_FULL_ESTIMATE_MIN_CHARS} 字以上會提供參考估算等級區間（目前約 ${liveCharCount} 字）。`
                 : `目前約 ${liveCharCount} 字`}
             </p>
           </div>
@@ -1384,7 +1386,7 @@ export function EssayWorkbenchView({
                       if (!next) setTimerRunning(false);
                     }}
                   />
-                  啟用 DSE 45 分鐘模擬計時
+                  {prompt.stage === "junior" ? "啟用模擬計時" : "啟用 DSE 45 分鐘模擬計時"}
                 </label>
                 {timedMode ? (
                   <>
@@ -1413,13 +1415,17 @@ export function EssayWorkbenchView({
               </div>
               <span
                 className={`badge ${
-                  liveCharCount >= ESSAY_FULL_ESTIMATE_MIN_CHARS ? "badge-success" : "badge-warning"
+                  prompt.stage === "junior" || liveCharCount >= ESSAY_FULL_ESTIMATE_MIN_CHARS
+                    ? "badge-success"
+                    : "badge-warning"
                 }`}
               >
                 目前字數：{liveCharCount} 字
-                {liveCharCount < ESSAY_FULL_ESTIMATE_MIN_CHARS
-                  ? `（達 ${ESSAY_FULL_ESTIMATE_MIN_CHARS} 字可啟動參考估算等級區間）`
-                  : "（已達估算門檻）"}
+                {prompt.stage === "junior"
+                  ? ""
+                  : liveCharCount < ESSAY_FULL_ESTIMATE_MIN_CHARS
+                    ? `（達 ${ESSAY_FULL_ESTIMATE_MIN_CHARS} 字可啟動參考估算等級區間）`
+                    : "（已達估算門檻）"}
               </span>
             </div>
 
@@ -1522,7 +1528,11 @@ export function EssayWorkbenchView({
               className="input leading-relaxed text-sm"
               style={{ minHeight: "clamp(24rem, 60vh, 38rem)", resize: "vertical" }}
               aria-label="完整論述作答"
-              placeholder="請以香港繁體中文撰寫完整 DSE 論述（建議分段包含：引言立論、正方論點、反方／其他因素＋相對重要性比較、簡明結語）…"
+              placeholder={
+                prompt.stage === "junior"
+                  ? "請以香港繁體中文撰寫初中論述或歷史代入寫作（建議包含清晰立場、具體史實舉例與段落組織）…"
+                  : "請以香港繁體中文撰寫完整 DSE 論述（建議分段包含：引言立論、正方論點、反方／其他因素＋相對重要性比較、簡明結語）…"
+              }
               value={draft.fullEssayText ?? ""}
               onChange={(e) => updateDraft({ fullEssayText: e.target.value })}
               onPaste={handlePasteCheck}
@@ -1702,7 +1712,8 @@ export function EssayWorkbenchView({
                       估算等級：{ESSAY_GRADE_BAND_META[previousVersionSubmission.feedback.estimatedBand].dseRange}{" "}
                       → {ESSAY_GRADE_BAND_META[activeSubmission.feedback.estimatedBand].dseRange}
                     </span>
-                  ) : !previousVersionSubmission.feedback.estimatedBand &&
+                  ) : prompt.stage !== "junior" &&
+                    !previousVersionSubmission.feedback.estimatedBand &&
                     activeSubmission.feedback.estimatedBand ? (
                     <span className="badge badge-warning">
                       本版字數已達完整論述門檻（≥350 字），改按 DSE 完整論述尺度評核，維度標準較前版更嚴謹。
