@@ -58,7 +58,7 @@
    - **其他網站的權利狀態**：Chinese Posters 表明須自行處理圖像版權；Flickr Commons 的「無已知版權限制」亦不等於確定公有領域。香港圖片檔案及一般免費圖片網站可作線索，但免費瀏覽不代表圖像可自由再用；必須逐項核對原作者、來源及香港適用權利，不會自動匯入。
    - 第二至第五階段新增的 697 個檔案索引按公有領域／CC0 及可匯入格式（JPEG／PNG／GIF／WebP）篩選，未按長邊 1,600、短邊 900 像素門檻篩選，部分原檔解析度較低；第一階段新增的 24 個檔案索引則符合上述解析度門檻，既有索引尚未全部按此門檻核對，不能視為全數符合高解像度要求。
    - **英文圖片譯註**：部分具體檔案附有圖中文字的中文譯註；啟用視覺模型時，其他實圖亦可產生譯註。系統要求只翻譯可見原文、不作畫面分析或洩露答案，但 AI 可能出錯，須由教師對照原文核實。未成功附圖的文字模式不會採用 AI 猜測的譯註；二戰海報中的「聯合國家」指戰時盟國，並不一定指戰後成立的聯合國組織。
-   - **校本非文字史料庫（`dbq_media_library`）**：教師可在 `/teacher/dbq` 選擇本機圖片、DOCX、CSV／TSV 或資料夾；普通檔案可指定階段及課題。所有單張與批次圖片上載於前端會自動壓縮超過 4 MB 之非 GIF 圖片（轉 JPEG、最長邊 2000px、品質 0.85），後端驗證上限為 5 MB。DOCX 上限 15 MB，按文件順序擷取最多 15 張合資格內嵌圖片（每張 4 KB–5 MB）及 8 個表格，不支援 PDF。出版社題庫及歷屆試題會按路徑、檔名及 DOCX 文字特徵攔截，不會透過一般圖像／表格匯入端點繞過隔離；請勿上載學生個人資料。圖片及相關脈絡會送往已設定的 AI 服務，初篩可指出適切性和可見疑點，但不能證明圖片真偽、來源、年份或授權。新流程不會自動開放或刪除，教師須核對後逐項或確認批次開放。AI 可建議標題及課題，但不覆蓋原始出處與年份。視覺服務不可用、圖片無法讀取或大於 5 MB 時需人手覆核。只有開放後，學生端 AI 出題才能配對素材。
+   - **校本非文字史料庫（`dbq_media_library`）**：教師可在 `/teacher/dbq` 選擇本機圖片、DOCX、CSV／TSV 或資料夾；普通檔案可指定階段及課題。所有單張與批次圖片上載於前端會自動壓縮超過 4 MB 之非 GIF 圖片（轉 JPEG、最長邊 2000px、品質 0.85），後端驗證上限為 5 MB。DOCX 上限 15 MB，按文件順序擷取最多 15 張合資格內嵌圖片（每張 4 KB–5 MB）及 8 個表格，不支援 PDF。出版社題庫及歷屆試題會按路徑、檔名及 DOCX 文字特徵攔截，不會透過一般圖像／表格匯入端點繞過隔離；請勿上載學生個人資料。圖片及相關脈絡會送往已設定的 AI 服務，初篩可指出適切性和可見疑點，但不能證明圖片真偽、來源、年份或授權。新流程不會自動開放或刪除，教師須核對後逐項或確認批次開放。當啟用 `fixGenericMetadata: true`（教師端預設）時，AI 讀圖會自動修復無意義校內出處標籤（如「校本教材」「校本考試卷」「DOCX」「Screenshots」）、異常或疑似試卷／上載年份（如 `date QS:`、`original upload date`、`2014–2029`）、未翻譯之純英文標題（`isUntranslatedEnglishTitle`），以及於高信心（`confidence === "high"`）下覆蓋與建議歷史年份明顯矛盾的繼承年份標籤（`hasTitleYearConflict`），同時保留真實具體歷史出處與已核實項目的學生開放狀態。視覺服務不可用、圖片無法讀取或大於 5 MB 時需人手覆核。只有開放後，學生端 AI 出題才能配對素材。
    - **白名單官網文字參考**（[dbq-web-sources.ts](../src/server/services/dbq-web-sources.ts)）：在啟用 `TUTOR_WEB_SUPPLEMENT_ENABLED` 及搜尋供應商（主要／後備 `Brave → DeepSeek`）就緒時，教師與學生端 AI 生成 DBQ 可參考白名單權威官網的**文字摘錄**並標註 `sourceUrl` 出處（**僅限文字補充，不會直接抓取外部網站圖片**）。透過 [tutor-web-supplement.ts](../src/server/services/tutor-web-supplement.ts) 新增之可選 `maxBudgetMs` 參數，DBQ 出題採用獨立的 **5,000 ms** 搜尋與抓取預算（學伴即時對話維持 2,000 ms 上限），並於 `GET /api/dbq/prompts` 回報 `aiCapabilities.webSourcesEnabled`。
 3. **初中 BD 答題鷹架（`scaffold`）**：
    - 初中分題可配摺疊「🪜 開啟答題鷹架」，提供思考步驟（`stepQuestions`）、二選一立場引導（`binaryChoicePrompt`）及一鍵插入作答框的句式骨架（`sentenceStarters`），絕不洩露標準答案。
@@ -75,8 +75,8 @@
 `applyDbqSubCalibratedGuardrail` 及 `detectVerbatimSourceCopy` 於 AI 模型批改與離線後備批改時一律套用，並結合 `inferCartoonOrPosterSourceType` 涵蓋被誤標類型的漫畫／海報史料（批改提示詞亦明確標明學生端僅見圖像／圖表／表格，不重複呈現隱藏的文字描述），對齊香港考評局及校本評卷標準：
 
 1. **高分綜合題（≥ 6 分）雙軌檢查**：未見結合「個人所知史實」或欠缺資料引證時，該分題得分上限封頂於 **50%**，並配發對應微攻略卡。
-2. **雙資料／多資料比較檢查**：題幹要求並用「資料 A 及資料 B」但作答漏引其一，得分上限調整為 **75%**（`missing-second-source`）。
-3. **漫畫／立場題無視覺或資料線索**：≥ 3 分之立場／漫畫推論題只寫態度結論而欠具體線索，僅獲立場基礎分（上限 **1 分**）。
+2. **雙資料／多資料比較檢查**：題幹要求並用「資料 A 及資料 B」但作答漏引其一，得分上限調整為 **75%**（`missing-second-source`）。針對 `sub.marks >= 6` 且具多源線索的綜合題（`requiredSources.length >= 2 && hasSourceCue`），不會因僅欠視覺線索而誤觸下方 1 分「只交代立場」上限，改由此 75% 多資料護欄統一校準。
+3. **漫畫／立場題無視覺或資料線索與微攻略卡分流**：≥ 3 分之立場／漫畫推論題只寫態度結論而欠具體線索，僅獲立場基礎分（上限 **1 分**）。微攻略卡配發方面，數據趨勢題（涵蓋趨勢／變化／數據／比重／百分比／圖表／統計）會優先派發 `data-no-figure` 而非 `cartoon-missing-analogy`；史料評價題（涵蓋有用性／局限／可信／價值）則不回退至 `cartoon-missing-analogy`。
 4. **整句照抄原文防呆**：5-gram 重疊率高於門檻時標記 `verbatimCopyWarning = true`，得分封頂於 **50%**（`verbatim-copy`）。
 5. **同義譯名歸一與知識點溯源**：內建課本與歷屆試卷常見譯名同義詞組（如杜魯門主義／杜魯門宣言、薩拉熱窩／塞拉耶佛等）及 `collectDbqGroundingSources` 教材檢索。
 
@@ -101,7 +101,7 @@
 - `GET / POST /api/teacher/dbq/media` & `PATCH / DELETE /api/teacher/dbq/media/[mediaId]`：教師專用校本非文字史料庫管理（`GET` 支援 `limit`/`offset` 分頁，預設 100、上限 400，並回傳 `total`／`hasMore`，亦支援 `genericProvenanceOnly=true` 以 500 筆分塊掃描全庫待修正無意義出處或異常年份的史料；`POST` 支援 `deduplicate` 去重並自動回收撞鍵之新上載孤兒資產；`DELETE` 一併清除未被引用的 `dbq_assets` 與本機／GCS 圖檔）及核實狀態切換。
 - `POST /api/teacher/dbq/media/import-docx`：由校本 `.docx` 自動擷取內嵌圖像（附帶文件脈絡、過濾小圖示並去重）與 HTML 表格（自動產生折線／棒形圖）寫入 `dbq_assets` 與 `dbq_media_library`；按路徑、檔名及文件文字攔截出版社題庫、模擬卷和歷屆試題。
 - `POST /api/teacher/dbq/media/batch-verify`：教師一鍵批量切換待核實史料的 `verifiedForStudents` 開放狀態。
-- `POST /api/teacher/dbq/media/ai-review`：透過已設定視覺模型審閱史料（每次最多 10 筆）；支援 `fixGenericMetadata`（端點預設 `true`、內部服務預設 `false`），僅在原有出處屬無意義校內標籤（如「校本教材」「校本考試卷」「DOCX」「Screenshots」）或年份異常（如 `date QS:`）時，以 AI 讀圖所得的歷史出處與年份覆蓋，絕不覆蓋具體歷史出處，並保留已核實項目的學生開放狀態；教師頁明確傳入 `autoApprove: false`、`autoDeleteRejected: false` 及 `fixGenericMetadata: true`。
+- `POST /api/teacher/dbq/media/ai-review`：透過已設定視覺模型審閱史料（每次最多 10 筆）；支援 `fixGenericMetadata`（端點預設 `true`、內部服務預設 `false`），搭配 [dbq-types.ts](../src/lib/dbq-types.ts) 之 `isUntranslatedEnglishTitle()`、`hasTitleYearConflict()` 與含 `original upload date` 檢查的 `isGenericOrMalformedYearLabel()`（統一納入 `needsMediaMetadataRepair()`），僅在原有出處屬無意義校內標籤、標題屬未翻譯英文、年份異常／屬疑似上載年份，或高信心（`confidence === "high"`）判定與建議年份矛盾時自動修復覆蓋；絕不覆蓋具體歷史出處，並保留已核實項目的學生開放狀態。教師頁明確傳入 `autoApprove: false`、`autoDeleteRejected: false` 及 `fixGenericMetadata: true`。
 - `GET / POST /api/teacher/dbq/web-images`：教師專用美國國會圖書館（`loc.gov`）公有領域歷史圖像檢索與防 SSRF 下載匯入（預設待核實）。
 - `GET /api/dbq/prompts` & `GET /api/dbq/prompts/[promptId]`：列出或讀取已發布／本人 AI 生成之 DBQ 題組；`prompts` 端點同時回傳 `aiCapabilities`（各課題已核實非文字史料數 `verifiedMediaCountsByTopic`，改以 SQL `GROUP BY` 搭配 `isMaterialEligibleForCrossStageTopic` 精準統計，不再受 200 筆上限截斷，以及 `webSourcesEnabled`），單題端點並自動修復誤標漫畫類型與回填 `tableData`／`chartData`。
 - `GET /api/dbq/assets/[assetId]`：圖片資產權限守門與串流端點（`Cache-Control: private, max-age=300`）。

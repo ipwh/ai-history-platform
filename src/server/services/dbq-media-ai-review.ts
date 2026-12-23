@@ -18,6 +18,7 @@ import { z } from "zod";
 
 import {
   dbqStageSchema,
+  hasTitleYearConflict,
   isGenericMediaProvenance,
   isGenericOrMalformedYearLabel,
   isSuspiciousModernUploadYearLabel,
@@ -432,10 +433,15 @@ export async function reviewAndApplyDbqMediaItem(
         ? rawSuggestedYear
         : "";
 
+    const hasHighConfidenceYearConflict =
+      data.confidence === "high" &&
+      Boolean(cleanSuggestedYear) &&
+      hasTitleYearConflict(cleanSuggestedYear, item.yearLabel);
+
     const shouldUpdateYearLabel =
       fixGenericMetadata &&
       finalDecision !== "reject" &&
-      isBadExistingYear &&
+      (isBadExistingYear || hasHighConfidenceYearConflict) &&
       cleanSuggestedYear !== item.yearLabel;
 
     const updatedItem = updateDbqMediaItem(item.id, {

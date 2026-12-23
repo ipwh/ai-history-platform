@@ -11,9 +11,11 @@ import {
 } from "@/server/repositories/dbq";
 import {
   buildMediaSourceProvenance,
+  hasTitleYearConflict,
   isGenericMediaProvenance,
   isGenericOrMalformedYearLabel,
   isSuspiciousModernUploadYearLabel,
+  isUntranslatedEnglishTitle,
   needsMediaMetadataRepair,
 } from "@/lib/dbq-types";
 import { reviewAndApplyDbqMediaItem } from "@/server/services/dbq-media-ai-review";
@@ -349,6 +351,7 @@ describe("DBQ 校本史料 AI 讀圖與文件脈絡自動核實", () => {
 
     expect(isGenericOrMalformedYearLabel("")).toBe(true);
     expect(isGenericOrMalformedYearLabel("date QS:+1938-00-00T00:00:00Z/9")).toBe(true);
+    expect(isGenericOrMalformedYearLabel("24 February 2007 (original upload date)")).toBe(true);
     expect(isGenericOrMalformedYearLabel("年份不詳")).toBe(true);
     expect(isGenericOrMalformedYearLabel("2026-12-21")).toBe(true);
     expect(isGenericOrMalformedYearLabel("1936")).toBe(false);
@@ -633,5 +636,95 @@ describe("DBQ 校本史料 AI 讀圖與文件脈絡自動核實", () => {
     await reviewAndApplyDbqMediaItem(mapItem, { autoApprove: false, fixGenericMetadata: true });
     expect(getDbqMediaItemById(mapItem.id)?.yearLabel).toBe("");
     expect(getDbqMediaItemById(mapItem.id)?.verifiedForStudents).toBe(true);
+  });
+
+  it("偵測未翻譯純英文標題與標題／年份矛盾，且僅於高信心時覆蓋明顯矛盾的舊繼承年份", async () => {
+    expect(isUntranslatedEnglishTitle("Dead men tell no tales - Jay N. Darling")).toBe(true);
+    expect(isUntranslatedEnglishTitle("1918TankPoster")).toBe(true);
+    expect(isUntranslatedEnglishTitle("1918年美國政治漫畫（Jay N. Darling）")).toBe(false);
+    expect(hasTitleYearConflict("1937年由檳城寄往廣州航空實寄信封", "1921")).toBe(true);
+    expect(hasTitleYearConflict("1930年代民國女子美術教育相片", "1901-1910")).toBe(true);
+    expect(hasTitleYearConflict("1954年至1972年香港各類房屋統計表", "1921")).toBe(true);
+    expect(hasTitleYearConflict("1936年英國政治漫畫《鵝步》", "1936")).toBe(false);
+    expect(hasTitleYearConflict("1948年歐洲經濟合作公約", "1945-1950")).toBe(false);
+    expect(needsMediaMetadataRepair({ title: "1918TankPoster", provenance: "Wikimedia Commons 館藏", yearLabel: "1918" })).toBe(true);
+    expect(needsMediaMetadataRepair({ title: "1937年實寄信封", provenance: "歷史檔案", yearLabel: "1921" })).toBe(true);
+
+    process.env.GEMINI_API_KEY = "test-gemini-key";
+    process.env.LLM_PROVIDER = "gemini";
+
+    const highConfItem = createDbqMediaItem({
+      stage: "senior",
+      topicId: "hs-topic-1",
+      sourceType: "cartoon",
+      title: "反映香港市民投資心態與公共交通競爭的諷刺漫畫",
+      provenance: "20世紀後期香港報刊生活諷刺漫畫",
+      yearLabel: "1921",
+      visualSummary: "舊摘要",
+      assetId: (await seedImageMediaItem()).assetId,
+      originType: "docx-import",
+      verifiedForStudents: true,
+    });
+    const medConfItem = createDbqMediaItem({
+      stage: "senior",
+      topicId: "hs-topic-1",
+      sourceType: "photo",
+      title: "香港歷史街景",
+      provenance: "20世紀初香港照片",
+      yearLabel: "1921",
+      visualSummary: "舊摘要",
+      assetId: (await seedImageMediaItem()).assetId,
+      originType: "docx-import",
+      verifiedForStudents: true,
+    });
+
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({
+              decision: "approve",
+              confidence: "high",
+              reason: "原年份標籤 1921 有誤，實為 1980 年代漫畫。",
+              stage: "senior",
+              topicId: "hs-topic-1",
+              sourceType: "cartoon",
+              suggestedTitle: "反映1980年代香港市民投資心態與交通競爭的諷刺漫畫",
+              suggestedProvenance: "1980年代香港報刊諷刺漫畫",
+              suggestedYearLabel: "1980年代",
+              visualSummary: "描繪地鐵與九巴競爭及市民股市投資。",
+              flags: { isExcludedScope: false, isAnswerKeyOrTeacherOnly: false, isDecorativeOrIrrelevant: false, hasStudentPii: false },
+            }) }] } }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: JSON.stringify({
+              decision: "approve",
+              confidence: "medium",
+              reason: "年份難以確定。",
+              stage: "senior",
+              topicId: "hs-topic-1",
+              sourceType: "photo",
+              suggestedTitle: "香港歷史街景",
+              suggestedProvenance: "20世紀香港照片",
+              suggestedYearLabel: "1960年代",
+              visualSummary: "街道建築照片。",
+              flags: { isExcludedScope: false, isAnswerKeyOrTeacherOnly: false, isDecorativeOrIrrelevant: false, hasStudentPii: false },
+            }) }] } }],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+    await reviewAndApplyDbqMediaItem(highConfItem, { autoApprove: false, fixGenericMetadata: true });
+    expect(getDbqMediaItemById(highConfItem.id)?.yearLabel).toBe("1980年代");
+    expect(getDbqMediaItemById(highConfItem.id)?.verifiedForStudents).toBe(true);
+
+    await reviewAndApplyDbqMediaItem(medConfItem, { autoApprove: false, fixGenericMetadata: true });
+    expect(getDbqMediaItemById(medConfItem.id)?.yearLabel).toBe("1921");
   });
 });

@@ -633,7 +633,9 @@ export function isGenericMediaProvenance(provenance: string): boolean {
 export function isGenericOrMalformedYearLabel(yearLabel: string): boolean {
   const text = yearLabel.replace(/\s+/g, " ").trim();
   if (!text) return true;
-  return /date\s*QS:|年份不詳|未知|待查|\bunknown\b|\b202\d-\d{2}-\d{2}\b/i.test(text);
+  return /date\s*QS:|original\s*upload\s*date|年份不詳|未知|待查|\bunknown\b|\b202\d-\d{2}-\d{2}\b/i.test(
+    text,
+  );
 }
 
 /**
@@ -646,16 +648,70 @@ export function isSuspiciousModernUploadYearLabel(yearLabel: string): boolean {
 }
 
 /**
- * 判斷史料是否需要執行 AI 讀圖修正出處或年份（無意義校內出處、空白／異常年份或疑似測考／截圖年份）。
+ * 判斷史料標題是否仍為未翻譯的純英文檔名（無任何中文字元且含 ≥ 4 個英文字母）。
+ */
+export function isUntranslatedEnglishTitle(title: string): boolean {
+  const text = title.replace(/\s+/g, " ").trim();
+  if (!text) return false;
+  if (/[\u4e00-\u9fff]/.test(text)) return false;
+  const latinMatches = text.match(/[A-Za-z]/g);
+  return Boolean(latinMatches && latinMatches.length >= 4);
+}
+
+function extractYearIntervals(text: string): [number, number][] {
+  const intervals: [number, number][] = [];
+  const decadeRe = /(1[0-9]{2}0|20[0-2]0)\s*年代/g;
+  for (const m of text.matchAll(decadeRe)) {
+    const start = Number(m[1]);
+    if (Number.isFinite(start)) intervals.push([start, start + 9]);
+  }
+  const rangeRe = /(1[0-9]{3}|20[0-2][0-9])\s*(?:年)?\s*(?:[-–—~]|至)\s*(1[0-9]{3}|20[0-2][0-9])/g;
+  for (const m of text.matchAll(rangeRe)) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (Number.isFinite(a) && Number.isFinite(b) && b >= a) intervals.push([a, b]);
+  }
+  const singleRe = /(1[0-9]{3}|20[0-2][0-9])/g;
+  for (const m of text.matchAll(singleRe)) {
+    const y = Number(m[1]);
+    if (Number.isFinite(y)) intervals.push([y, y]);
+  }
+  return intervals;
+}
+
+/**
+ * 判斷兩段文字（例如標題與年份標籤，或 AI 建議年份與既有年份）的歷史年份是否明顯矛盾（無交集且最小差距 ≥ 10 年）。
+ */
+export function hasTitleYearConflict(title: string, yearLabel: string): boolean {
+  const a = extractYearIntervals(title);
+  const b = extractYearIntervals(yearLabel);
+  if (a.length === 0 || b.length === 0) return false;
+  let minGap = Number.POSITIVE_INFINITY;
+  for (const [aStart, aEnd] of a) {
+    for (const [bStart, bEnd] of b) {
+      if (aEnd >= bStart && bEnd >= aStart) return false;
+      const gap = aEnd < bStart ? bStart - aEnd : aStart - bEnd;
+      if (gap < minGap) minGap = gap;
+    }
+  }
+  return minGap >= 10;
+}
+
+/**
+ * 判斷史料是否需要執行 AI 讀圖修正出處、標題或年份
+ * （無意義校內出處、空白／異常年份、疑似測考／截圖年份、純英文未翻譯標題、標題與年份明顯矛盾）。
  */
 export function needsMediaMetadataRepair(item: {
   provenance: string;
   yearLabel: string;
+  title?: string;
 }): boolean {
   return (
     isGenericMediaProvenance(item.provenance) ||
     isGenericOrMalformedYearLabel(item.yearLabel) ||
-    isSuspiciousModernUploadYearLabel(item.yearLabel)
+    isSuspiciousModernUploadYearLabel(item.yearLabel) ||
+    Boolean(item.title && isUntranslatedEnglishTitle(item.title)) ||
+    Boolean(item.title && hasTitleYearConflict(item.title, item.yearLabel))
   );
 }
 

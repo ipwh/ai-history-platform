@@ -1214,7 +1214,7 @@ function buildFeedbackMessages(input: {
 
   const systemPrompt = [
     isJunior
-      ? "你是香港中學歷史科資深教師，專責為初中論述自學工作坊（中一至中三・審題拆解與 PEEL 單段精練）提供初中課題論述題的形成性自學回饋。"
+      ? "你是香港中學歷史科資深教師，專責為初中論述自學工作坊（中一至中三・審題拆解與 PEEL 單段精練）提供初中課題論述題的形成性自學回饋。請一律使用淺白親切的初中教學語氣，**嚴禁**在任何評語或風險提示輸出「DSE」「封頂於 A–U／D／E 級」「E/F」「25 分制」等高中公開試等級代號。"
       : "你是香港中學文憑試（HKDSE）歷史科資深閱卷員與教學顧問，專責為中四至中六中文組學生提供卷二論述題（25 分制）的形成性自學回饋。",
     "必須嚴格遵守以下校準規則：",
     "1. 一律使用香港繁體中文書面語，不得出現簡體字或粵語口語；嚴禁代寫完整論述段或完整範文（最多只可提供 1–2 句扣題句式提示）。",
@@ -1256,7 +1256,9 @@ function buildFeedbackMessages(input: {
     `題型：${ESSAY_TYPE_LABELS[input.prompt.essayType]}｜指定時期：${input.prompt.timeSpan}`,
     formatHint,
     paragraphModeHint,
-    `本題型高階批改準則與封頂線：\n- 高分準則：${typeRubric.highBandCriteria}\n- 建議結構：${typeRubric.recommendedStructure}\n- 封頂條件：${typeRubric.capTrigger}`,
+    isJunior
+      ? ""
+      : `本題型高階批改準則與封頂線：\n- 高分準則：${typeRubric.highBandCriteria}\n- 建議結構：${typeRubric.recommendedStructure}\n- 封頂條件：${typeRubric.capTrigger}`,
     `伺服器端評量藍圖（內部參照，勿直接照抄給學生）：\n${JSON.stringify(bp, null, 2)}`,
     input.calibrationNotes.length > 0
       ? `校本批改校準參照（僅供對齊寬嚴尺度，勿照抄評語）：\n- ${input.calibrationNotes.join("\n- ")}`
@@ -1437,15 +1439,26 @@ export async function evaluateEssaySubmission(input: {
         ? `較上一版（V${input.previousSubmission.versionNo}，${input.previousSubmission.wordCount} 字），本版（V${input.previousSubmission.versionNo + 1}）字數為 ${wordCount} 字。`
         : null;
 
+    const stripJuniorDseCapTerms = (text: string): string =>
+      input.prompt.stage === "junior"
+        ? text
+            .replace(/按(?:評分準則|封頂條件)(?:封頂於|最高僅達|最高為)\s*[A-U](?:\/[A-U])?\s*級/g, "有明顯改善空間")
+            .replace(/(?:封頂於|最高僅達|最高為)\s*[A-U](?:\/[A-U])?\s*級/g, "有明顯改善空間")
+        : text;
+
     const sanitizeBandEnumTerms = (text: string): string =>
-      text
-        .replace(/\bbelow[-_ ]basic\b/gi, "待建立")
-        .replace(/\bneeds[-_ ]improvement\b/gi, "有待改善")
-        .replace(/\bsolid[-_ ]basic\b/gi, "基礎穩健")
-        .replace(/\bdeveloping\b/gi, "待建立")
-        .replace(/\bemerging\b/gi, "初具雛形")
-        .replace(/\bsolid\b/gi, "穩健")
-        .replace(/\bpersuasive\b/gi, "具說服力");
+      stripJuniorDseCapTerms(
+        text
+          .replace(/\bbelow[-_ ]basic\b/gi, "待建立")
+          .replace(/\bneeds[-_ ]improvement\b/gi, "有待改善")
+          .replace(/\bsolid[-_ ]basic\b/gi, "基礎穩健")
+          .replace(/\bdeveloping\b/gi, "待建立")
+          .replace(/\bemerging\b/gi, "初具雛形")
+          .replace(/\bsolid\b/gi, "穩健")
+          .replace(/\bpersuasive\b/gi, "具說服力")
+          .replace(/[（(]\s*good\s*[)）]/gi, "（良好）")
+          .replace(/[（(]\s*excellent\s*[)）]/gi, "（優良）"),
+      );
 
     const normalizedDimensions =
       guarded.estimatedBand === "below-basic" && effectiveFlags.offTopic

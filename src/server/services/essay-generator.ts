@@ -237,7 +237,10 @@ function buildGeneratorMessages(input: {
         "1. 一律使用香港繁體中文書面語，絕對不可出現任何簡體字（例如「實施」不可寫「实施」、「對」不可寫「对」）或粵語口語。",
         "2. 若提供公開試參考樣本，只能借鑑其「提問結構、時間跨度設計、比較維度與考核深度」，絕對不可照抄原題或只替換少數詞語。",
         "3. 嚴守本校課程範圍：不可涉及「3.2 東南亞的現代化與蛻變」或「4.3.2 其他主要衝突（如以阿衝突、南非種族隔離）」。",
-        "4. `studentHints` 只可提供審題方向與思考面向，絕不可包含標準答案或得分結論；`promptText` 末尾切勿加上「（25分）」或分數括號。",
+        "4. `studentHints` 只可提供審題方向與思考面向，絕不可包含標準答案或得分結論；`promptText` 末尾及內文切勿加上「（25分）」「（12分）」或任何分數括號。" +
+          (effectiveFormat === "standard"
+            ? "本題為單題式「標準 25 分論述」，`promptText` 請寫成單一完整論述設問，切勿拆分為 `(a)`、`(b)` 兩道子題。"
+            : ""),
         ...(input.essayType === "event-significance"
           ? [
               "5. 本題型為「重大歷史事件對地區重要性題」，題幹必須採用開放式多面向影響設問（例如「討論……對……地區的重要性」），切勿改寫成比較主要原因或程度評估題；`blueprint.requiresOtherFactorsComparison` 必須設為 `false`，`blueprint.requiresMultiCountryRegionalScope` 必須設為 `true`。",
@@ -255,6 +258,9 @@ function buildGeneratorMessages(input: {
     !isJunior ? `高中課程學習目標：\n${seniorLearningGoalsText()}` : "",
     hotspotBlock ? `DSE 趨勢與可探討之新角度：\n${hotspotBlock}` : "",
     `目標課題學習重點：\n${focusSummary || input.topicIds.join("、")}`,
+    input.topicIds.length >= 2
+      ? `【跨課題必答要求】本題已同時選取 ${input.topicIds.length} 個課題（${input.topicIds.join("、")}），\`title\` 與 \`promptText\` 必須明確要求學生兼顧並連結**所有**所選課題（切勿只圍繞其中一個課題命題）。`
+      : "",
     input.customFocus?.trim()
       ? `${isJunior ? "指定" : "教師指定"}切入焦點：${input.customFocus.trim()}`
       : "",

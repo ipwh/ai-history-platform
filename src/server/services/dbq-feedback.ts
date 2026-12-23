@@ -618,7 +618,12 @@ export function applyDbqSubCalibratedGuardrail(input: {
     hasCartoonOrPosterInSub;
   if (isAttitudeOrCartoon && sub.marks >= 3) {
     const shortOpinionOnly = trimmed.length < 18 && !hasSourceCue;
-    if (shortOpinionOnly || Boolean(llmFlags?.missingVisualClue)) {
+    const onlyVisualMissingWhileOtherSourcesCited =
+      Boolean(llmFlags?.missingVisualClue) &&
+      requiredSources.length >= 2 &&
+      hasSourceCue &&
+      sub.marks >= 6;
+    if (shortOpinionOnly || (Boolean(llmFlags?.missingVisualClue) && !onlyVisualMissingWhileOtherSourcesCited)) {
       const cap = Math.min(sub.marks, 1);
       if (score > cap) {
         score = cap;
@@ -656,7 +661,12 @@ export function applyDbqSubCalibratedGuardrail(input: {
       strategyTipKey = "language-vs-argument-confusion";
     } else if (/本質|性質/.test(sub.question)) {
       strategyTipKey = "nature-vs-feature-confusion";
-    } else if (hasCartoonOrPosterInSub && hasSourceCue) {
+    } else if (
+      hasNumericDataInSub &&
+      /趨勢|變化|數據|比重|百分比|圖表|統計/.test(sub.question)
+    ) {
+      strategyTipKey = "data-no-figure";
+    } else if (hasCartoonOrPosterInSub && hasSourceCue && !/有用性|局限|可信|價值/.test(sub.question)) {
       strategyTipKey = "cartoon-missing-analogy";
     } else if (!hasSourceCue) {
       strategyTipKey = "missing-source-clue";

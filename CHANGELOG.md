@@ -16,6 +16,36 @@
 
 ---
 
+## [未發布] — 2026-12-23（五十六）：DBQ 史料純英文／年份矛盾自動修復、多源／初中批改護欄強化與跨課題論述對齊
+
+### 新增
+
+- **純英文標題、標題／年份矛盾與上載日期偵測**：於 [dbq-types.ts](src/lib/dbq-types.ts) 新增 `isUntranslatedEnglishTitle()` 與 `hasTitleYearConflict()`，於 `isGenericOrMalformedYearLabel()` 擴充辨識 `original upload date`，並將上述條件全面接入 `needsMediaMetadataRepair()`。
+- **迴歸單元測試**：於 [tests/dbq-media-ai-review.test.ts](tests/dbq-media-ai-review.test.ts) 新增測試案例，覆蓋純英文標題判定、標題與年份標籤矛盾偵測、`original upload date` 識別、`needsMediaMetadataRepair()` 整合判斷，以及高信心 vs 中信心年份矛盾覆蓋邊界。
+
+### 變更
+
+- **DBQ 視覺讀圖高信心年份矛盾自動修正**：[dbq-media-ai-review.ts](src/server/services/dbq-media-ai-review.ts) 於 `fixGenericMetadata: true && finalDecision !== "reject" && data.confidence === "high"` 時，如 `hasTitleYearConflict(cleanSuggestedYear, item.yearLabel)` 成立，允許以 AI 讀圖識別之歷史年份覆蓋早期繼承錯誤的年份標籤（保留已核實項目的學生開放狀態，中信心不覆蓋）。
+- **跨課題論述生成與單一論述題型對齊**：[essay-generator.ts](src/server/services/essay-generator.ts) 規則 4 禁止在題幹內嵌入 `（12分）` 等子題配分括號，並要求 `questionFormat === "standard"` 保持單一完整論述題（不得拆分為 `(a)/(b)` 子題）；同時於 `input.topicIds.length >= 2` 時注入 `【跨課題必答要求】`，確保 `title` 與 `promptText` 完整涵蓋全部所選課題。
+
+### 修正
+
+- **DBQ 批改多源綜合與微攻略卡派發精準度**：[dbq-feedback.ts](src/server/services/dbq-feedback.ts) 針對多源綜合題（`sub.marks >= 6 && requiredSources.length >= 2 && hasSourceCue`），不再因僅欠缺視覺線索而誤觸 1 分「只交代立場」上限，改由 75% 多資料護欄處理；數據趨勢題（趨勢／變化／數據／比重／百分比／圖表／統計）優先配發 `data-no-figure` 微攻略卡而非 `cartoon-missing-analogy`；史料評價題（有用性／局限／可信／價值）不誤配 `cartoon-missing-analogy`。
+- **初中論述批改徹底清除 DSE 等級術語與英文 enum 殘留**：[essay-feedback.ts](src/server/services/essay-feedback.ts) 於初中系統提示詞明確禁用 DSE 等級代碼（`DSE`、`封頂於 A–U／D／E 級`、`E/F`、`25 分制`），初中用戶提示詞省略高中 `typeRubric.capTrigger` 區塊；新增 `stripJuniorDseCapTerms()` 確定性清除殘留的「封頂於／最高僅達／最高為 [A-U] 級」用語，並擴充 `sanitizeBandEnumTerms()` 將 `（good）` → `（良好）`、`（excellent）` → `（優良）`。
+
+### 線上資料庫里程碑（Cloud Run `dbq_media_library`）
+
+- 透過 GitHub → Cloud Build 部署與線上教師管理介面完成全庫非文字史料核實及擴充：全庫累積 **1,225 筆**已核實史料（包含 3 波共新增 **45 幅**零重複公有領域經典政治漫畫），並達成 `待核實 = 0`、`待修正出處 = 0`、100% 繁體中文標題與歷史年份一致。
+- 完成涵蓋全部 17 個 S1–S6 課題、4 種 DBQ `examFormat`、5 款 SVG 圖表與表格、8 項 DBQ 微技能、6 種論述題型／題式、跨課題配對、4 階段 `分階段引導`、V1→V2 修訂對照及 DBQ 提示注入防禦之 28 輪學生進階功能端對端模擬驗證。
+
+### 驗證
+
+- `npm run typecheck`：0 錯誤。
+- `npm run lint`：0 錯誤（維持 1 項既有 `scripts/verify-questionbank-sync.ts` 警告）。
+- `npm test`：205 個測試檔全數通過（3,058 項通過、26 項略過，共 3,084 項）。
+
+---
+
 ## [未發布] — 2026-12-23（五十五）：AI 讀圖自動修正無意義出處／年份與描述
 
 ### 新增
