@@ -131,6 +131,8 @@ export function DbqHubView({
   const [error, setError] = useState<string | null>(null);
 
   const [aiFocus, setAiFocus] = useState("");
+  const [aiTopicId, setAiTopicId] = useState<string>("");
+  const [aiSkillType, setAiSkillType] = useState<DbqSkill>("source-and-knowledge");
   const [aiSectionIds, setAiSectionIds] = useState<string[]>([]);
   const [aiSubSkills, setAiSubSkills] = useState<DbqSubSkill[]>([]);
   const [aiExamFormat, setAiExamFormat] = useState<DbqExamFormat>("junior-exam");
@@ -206,10 +208,13 @@ export function DbqHubView({
   const effectiveExamFormat = stageExamFormats.includes(aiExamFormat)
     ? aiExamFormat
     : stageExamFormats[0];
+  const effectiveAiTopicId = selectedTopicId !== "all" ? selectedTopicId : aiTopicId;
+  const effectiveAiSkillType: DbqSkill =
+    skillFilter !== "all" ? skillFilter : aiSkillType;
   const gradeTopicOptions = useMemo(() => topicsForGrade(gradeBand), [gradeBand]);
   const selectedTopic = useMemo(
-    () => gradeTopicOptions.find((topic) => topic.id === selectedTopicId) ?? null,
-    [gradeTopicOptions, selectedTopicId],
+    () => gradeTopicOptions.find((topic) => topic.id === effectiveAiTopicId) ?? null,
+    [gradeTopicOptions, effectiveAiTopicId],
   );
   const practiceRangeSections = useMemo(
     () =>
@@ -257,11 +262,12 @@ export function DbqHubView({
     [prompts, stage],
   );
 
-  const canGenerateAi = selectedTopicId !== "all";
+  const canGenerateAi = effectiveAiTopicId !== "";
 
   function handleGradeChange(nextBand: DbqGradeBand) {
     setGradeBand(nextBand);
     setSelectedTopicId("all");
+    setAiTopicId("");
     setAiSectionIds([]);
     setOriginFilter("all");
     setGeneratedPrompt(null);
@@ -270,6 +276,7 @@ export function DbqHubView({
 
   function handleTopicChange(nextTopicId: string) {
     setSelectedTopicId(nextTopicId);
+    setAiTopicId(nextTopicId === "all" ? "" : nextTopicId);
     setAiSectionIds([]);
     setGeneratedPrompt(null);
     setGenError(null);
@@ -295,24 +302,16 @@ export function DbqHubView({
       setGenError("請先選擇課題。");
       return;
     }
-    if (aiSectionIds.length === 0) {
-      setGenError("請先選擇至少一個練習範圍。");
-      return;
-    }
     setGenerating(true);
     setGenError(null);
     setGeneratedPrompt(null);
-    const chosenSkill: DbqSkill =
-      skillFilter !== "all"
-        ? skillFilter
-        : DBQ_SKILLS[prompts.length % DBQ_SKILLS.length];
     try {
       const learnerId = getLearnerId();
       const res = await api.post<GenerateStudentDbqResponse>("/api/dbq/generate", {
         stage,
-        topicId: selectedTopicId,
-        sectionIds: aiSectionIds,
-        skillType: chosenSkill,
+        topicId: effectiveAiTopicId,
+        ...(aiSectionIds.length > 0 ? { sectionIds: aiSectionIds } : {}),
+        skillType: effectiveAiSkillType,
         examFormat: effectiveExamFormat,
         ...(aiSubSkills.length > 0 ? { subSkills: aiSubSkills } : {}),
         ...(aiDataFormat !== "auto" ? { preferredDataFormat: aiDataFormat } : {}),
@@ -444,7 +443,50 @@ export function DbqHubView({
         <form onSubmit={handleStudentGenerate} className="card card--accent space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-slate-900">✨ AI 自訂出題</h3>
-            {!canGenerateAi && <span className="text-meta">請先選擇課題</span>}
+            {!canGenerateAi && <span className="text-meta">選擇課題後即可立即生成</span>}
+          </div>
+
+          <div className="grid gap-3 text-xs sm:grid-cols-2">
+            {selectedTopicId === "all" && (
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">選擇課題</span>
+                <select
+                  className="input text-xs"
+                  value={aiTopicId}
+                  onChange={(e) => {
+                    setAiTopicId(e.target.value);
+                    setAiSectionIds([]);
+                    setGeneratedPrompt(null);
+                    setGenError(null);
+                  }}
+                >
+                  <option value="">請選擇課題…</option>
+                  {gradeTopicOptions.map((topic) => (
+                    <option key={topic.id} value={topic.id}>
+                      {topic.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="block space-y-1">
+              <span className="font-semibold text-slate-700">主訓技能</span>
+              <select
+                className="input text-xs"
+                value={effectiveAiSkillType}
+                onChange={(e) => {
+                  const nextSkill = e.target.value as DbqSkill;
+                  setAiSkillType(nextSkill);
+                  if (skillFilter !== "all") setSkillFilter(nextSkill);
+                }}
+              >
+                {DBQ_SKILLS.map((sk) => (
+                  <option key={sk} value={sk}>
+                    {DBQ_SKILL_META[sk].label}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           {canGenerateAi && (
@@ -452,7 +494,21 @@ export function DbqHubView({
               {practiceRangeSections.length > 0 && (
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-semibold text-slate-700">練習範圍</span>
+                    <span className="font-semibold text-slate-700">練習範圍（選填）</span>
+                    <button
+                      type="button"
+                      className="chip"
+                      data-selected={aiSectionIds.length === 0}
+                      aria-pressed={aiSectionIds.length === 0}
+                      disabled={generating}
+                      onClick={() => {
+                        setAiSectionIds([]);
+                        setGeneratedPrompt(null);
+                        setGenError(null);
+                      }}
+                    >
+                      全部範圍（預設）
+                    </button>
                     {practiceRangeSections.map((section) => {
                       const selected = aiSectionIds.includes(section.id);
                       return (
@@ -470,9 +526,6 @@ export function DbqHubView({
                       );
                     })}
                   </div>
-                  {aiSectionIds.length === 0 && (
-                    <p className="text-meta">請自行選擇至少一個主題。</p>
-                  )}
                 </div>
               )}
 
@@ -578,12 +631,12 @@ export function DbqHubView({
             <button
               type="submit"
               className="btn btn-primary btn-sm"
-              disabled={!canGenerateAi || aiSectionIds.length === 0 || generating}
+              disabled={!canGenerateAi || generating}
             >
               {generating
                 ? "生成中…"
-                : aiSectionIds.length === 0
-                  ? "請先選擇範圍"
+                : !canGenerateAi
+                  ? "請先選擇課題"
                   : "✨ 生成新題"}
             </button>
           </div>

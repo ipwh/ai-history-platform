@@ -164,10 +164,12 @@ export function resolveDbqSourceDisplay(
 
   const effectiveChartData =
     source.chartData ??
-    inferChartDataFromSource({
-      ...source,
-      tableData: effectiveTableData ?? undefined,
-    });
+    (showImage
+      ? null
+      : inferChartDataFromSource({
+          ...source,
+          tableData: effectiveTableData ?? undefined,
+        }));
 
   const showChart = Boolean(effectiveChartData);
   const showTable = Boolean(

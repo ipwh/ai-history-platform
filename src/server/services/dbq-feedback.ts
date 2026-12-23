@@ -16,6 +16,7 @@ import {
   type ChatMessage,
 } from "../llm/chat-client";
 import { ALL_CURRICULUM_TOPICS } from "../seed/curriculum";
+import { relatedTopicIds } from "../seed/stage-overlap";
 import { looksLikeGradingInstruction } from "./ai-grading";
 import {
   extractAssetIdFromSource,
@@ -476,18 +477,39 @@ function requiredSourceLabelsForSub(sub: DbqSubQuestionTeacher, prompt: DbqPromp
   const fromStructured = (sub.structuredMarkingPoints ?? [])
     .flatMap((mp) => mp.requiredSourceLabels ?? [])
     .map((s) => s.replace(/\s+/g, "").toUpperCase());
-  const matches = sub.question.match(/資料\s*[A-C I II III 1-3]/gi) ?? [];
+  const codeToIndex = (token: string): number => {
+    const t = token.toUpperCase();
+    if (t === "A" || t === "甲" || t === "1" || t === "I") return 0;
+    if (t === "B" || t === "乙" || t === "2" || t === "II") return 1;
+    if (t === "C" || t === "丙" || t === "3" || t === "III") return 2;
+    if (t === "D" || t === "丁" || t === "4" || t === "IV") return 3;
+    return -1;
+  };
+  const labelsByIndex = ["資料A", "資料B", "資料C", "資料D"] as const;
+  const expandedRanges: string[] = [];
+  const rangeRe = /資料\s*([A-D甲乙丙丁1-4])\s*(?:至|到|[-–—~])\s*(?:資料\s*)?([A-D甲乙丙丁1-4])/gi;
+  for (const match of sub.question.matchAll(rangeRe)) {
+    const start = codeToIndex(match[1]);
+    const end = codeToIndex(match[2]);
+    if (start >= 0 && end >= start) {
+      for (let i = start; i <= end; i += 1) {
+        expandedRanges.push(labelsByIndex[i]);
+      }
+    }
+  }
+  const matches = sub.question.match(/資料\s*(?:[A-D甲乙丙丁]|[1-4]|IV|III|II|I)(?![A-Za-z0-9])/gi) ?? [];
   const fromQuestion = matches
     .map((m) => {
       const normalized = m.replace(/\s+/g, "").toUpperCase();
-      if (/資料(?:A|1|I)$/.test(normalized)) return "資料A";
-      if (/資料(?:B|2|II)$/.test(normalized)) return "資料B";
-      if (/資料(?:C|3|III)$/.test(normalized)) return "資料C";
+      if (/資料(?:A|甲|1|I)$/.test(normalized)) return "資料A";
+      if (/資料(?:B|乙|2|II)$/.test(normalized)) return "資料B";
+      if (/資料(?:C|丙|3|III)$/.test(normalized)) return "資料C";
+      if (/資料(?:D|丁|4|IV)$/.test(normalized)) return "資料D";
       return normalized;
     })
     .filter(Boolean);
   const available = new Set(prompt.sources.map((s) => s.label.replace(/\s+/g, "").toUpperCase()));
-  const merged = Array.from(new Set([...fromStructured, ...fromQuestion])).filter(
+  const merged = Array.from(new Set([...fromStructured, ...expandedRanges, ...fromQuestion])).filter(
     (lbl) => available.size === 0 || available.has(lbl),
   );
   return merged;
@@ -495,9 +517,10 @@ function requiredSourceLabelsForSub(sub: DbqSubQuestionTeacher, prompt: DbqPromp
 
 function answerMentionsSourceLabel(answer: string, canonicalLabel: string): boolean {
   const compact = answer.replace(/\s+/g, "").toUpperCase();
-  if (canonicalLabel === "資料A") return /資料A|資料一|資料I(?![I])|資料1/.test(compact);
-  if (canonicalLabel === "資料B") return /資料B|資料二|資料II(?![I])|資料2/.test(compact);
-  if (canonicalLabel === "資料C") return /資料C|資料三|資料III|資料3/.test(compact);
+  if (canonicalLabel === "資料A") return /資料(?:A|甲|一|1|I(?![IV]))/.test(compact);
+  if (canonicalLabel === "資料B") return /資料(?:B|乙|二|2|II(?![I]))/.test(compact);
+  if (canonicalLabel === "資料C") return /資料(?:C|丙|三|3|III)/.test(compact);
+  if (canonicalLabel === "資料D") return /資料(?:D|丁|四|4|IV)/.test(compact);
   return compact.includes(canonicalLabel);
 }
 
@@ -573,17 +596,26 @@ export function applyDbqSubCalibratedGuardrail(input: {
   }
 
   // 3. 漫畫／海報／態度推論題（>= 3 分）：只有態度結論、沒有線索推論
-  const hasVisualSource = prompt.sources.some((s) => {
+  const referencedSources =
+    requiredSources.length > 0
+      ? prompt.sources.filter((s) =>
+          requiredSources.includes(s.label.replace(/\s+/g, "").toUpperCase()),
+        )
+      : prompt.sources;
+  const hasCartoonOrPosterInSub = referencedSources.some((s) => {
     const effectiveType = inferCartoonOrPosterSourceType(s) ?? s.sourceType;
-    return effectiveType === "cartoon" || effectiveType === "poster" || effectiveType === "photo" || effectiveType === "map";
+    return effectiveType === "cartoon" || effectiveType === "poster";
   });
+  const hasNumericDataInSub = referencedSources.some(
+    (s) =>
+      Boolean(s.chartData) ||
+      (s.sourceType === "table" &&
+        Boolean(s.tableData) &&
+        s.tableData!.rows.some((row) => row.some((cell) => /\d/.test(cell)))),
+  );
   const isAttitudeOrCartoon =
     /態度|立場|看法|訊息|漫畫|海報|宣傳畫/.test(sub.question) ||
-    (prompt.subSkills ?? []).includes("cartoon-reading") ||
-    prompt.sources.some((s) => {
-      const effectiveType = inferCartoonOrPosterSourceType(s) ?? s.sourceType;
-      return effectiveType === "cartoon" || effectiveType === "poster";
-    });
+    hasCartoonOrPosterInSub;
   if (isAttitudeOrCartoon && sub.marks >= 3) {
     const shortOpinionOnly = trimmed.length < 18 && !hasSourceCue;
     if (shortOpinionOnly || Boolean(llmFlags?.missingVisualClue)) {
@@ -592,7 +624,7 @@ export function applyDbqSubCalibratedGuardrail(input: {
         score = cap;
         capReasons.push("只交代立場而欠缺資料／圖像具體線索支持，僅可獲立場基礎分（上限 1 分）。");
       }
-      strategyTipKey = strategyTipKey ?? (hasVisualSource ? "cartoon-no-visual-clue" : "missing-source-clue");
+      strategyTipKey = strategyTipKey ?? (hasCartoonOrPosterInSub ? "cartoon-no-visual-clue" : "missing-source-clue");
     }
   }
 
@@ -624,7 +656,7 @@ export function applyDbqSubCalibratedGuardrail(input: {
       strategyTipKey = "language-vs-argument-confusion";
     } else if (/本質|性質/.test(sub.question)) {
       strategyTipKey = "nature-vs-feature-confusion";
-    } else if (isAttitudeOrCartoon && hasVisualSource && hasSourceCue) {
+    } else if (hasCartoonOrPosterInSub && hasSourceCue) {
       strategyTipKey = "cartoon-missing-analogy";
     } else if (!hasSourceCue) {
       strategyTipKey = "missing-source-clue";
@@ -632,11 +664,7 @@ export function applyDbqSubCalibratedGuardrail(input: {
       strategyTipKey = "missing-personal-knowledge";
     } else if (prompt.skillType === "compare-sources") {
       strategyTipKey = "comparison-no-criterion";
-    } else if (
-      prompt.sources.some(
-        (s) => s.sourceType === "table" || s.sourceType === "chart" || Boolean(s.chartData),
-      )
-    ) {
+    } else if (hasNumericDataInSub) {
       strategyTipKey = "data-no-figure";
     }
   }
@@ -689,10 +717,12 @@ export function collectDbqGroundingSources(
       maxSources: 3,
     });
 
+    const allowedTopics = new Set(relatedTopicIds(prompt.topicId));
     const groundingSources: DbqGroundingSource[] = [];
     const modelPassages: string[] = [];
     for (let i = 0; i < grounding.passages.length; i += 1) {
       const passage = grounding.passages[i];
+      if (passage.topicId && !allowedTopics.has(passage.topicId)) continue;
       const meta = grounding.sources[i];
       const excerpt = (meta?.excerpt || passage.excerpt || passage.promptText).trim().slice(0, 60);
       const sectionTitle = meta?.location || passage.location || grounding.topicTitle || "";

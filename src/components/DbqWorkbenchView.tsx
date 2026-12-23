@@ -7,7 +7,7 @@ import {
   DBQ_SKILL_META,
   DBQ_SOURCE_TYPE_LABELS,
   DBQ_STAGE_LABELS,
-  formatConciseProvenance,
+  formatSourceProvenanceLine,
   type DbqAttemptRecord,
   type DbqPromptPublic,
   type DbqSubmissionRecord,
@@ -190,7 +190,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
       <div className="dbq-split">
         {/* 左欄／手機上方可收合史料卡 */}
         <aside className="dbq-sources-pane space-y-3">
-          <details className="card dbq-sources-details" open>
+          <details key={prompt.id} className="card dbq-sources-details" open>
             <summary className="cursor-pointer font-bold">
               📄 歷史資料（{prompt.sources.length} 則）
             </summary>
@@ -218,14 +218,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                         .filter(Boolean)
                         .join(" · ")}
                     >
-                      {[
-                        [src.provenanceMeta?.author, src.provenanceMeta?.year]
-                          .filter(Boolean)
-                          .join("，"),
-                        formatConciseProvenance(src.provenance),
-                      ]
-                        .filter(Boolean)
-                        .join("｜")}
+                      {formatSourceProvenanceLine(src.provenance, src.provenanceMeta)}
                     </span>
                   </div>
                   <h2 className="text-sm font-bold">{src.title}</h2>

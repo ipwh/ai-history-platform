@@ -4,6 +4,7 @@ import {
   ESSAY_COMPARISON_TOOLKIT,
   ESSAY_FEEDBACK_DISCLAIMER,
   ESSAY_GRADE_BAND_META,
+  ESSAY_JUNIOR_FEEDBACK_DISCLAIMER,
   ESSAY_TYPES,
   ESSAY_TYPE_LABELS,
   HKDSE_BAND_CAP_RULES,
@@ -12,13 +13,19 @@ import {
   type EssayType,
 } from "@/lib/essay-types";
 
-export function EssayRubricPanel({ activeEssayType }: { activeEssayType?: EssayType }) {
+export function EssayRubricPanel({
+  activeEssayType,
+  isJunior = false,
+}: {
+  activeEssayType?: EssayType;
+  isJunior?: boolean;
+}) {
   const activeGuide = activeEssayType ? HKDSE_QUESTION_TYPE_RUBRIC_GUIDES[activeEssayType] : null;
 
   return (
     <details className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
       <summary className="cursor-pointer font-bold text-slate-800">
-        📋 批改準則與題型重點（25 分制）
+        {isJunior ? "📋 初中論述批改準則與寫作重點" : "📋 批改準則與題型重點（25 分制）"}
       </summary>
       <div className="mt-3 space-y-3.5">
         {activeEssayType && activeGuide ? (
@@ -45,6 +52,29 @@ export function EssayRubricPanel({ activeEssayType }: { activeEssayType?: EssayT
           </div>
         ) : null}
 
+        {isJunior ? (
+          <div className="grid gap-2 sm:grid-cols-3">
+            <div className="rounded-lg border border-slate-200 bg-white/90 p-2.5 space-y-1">
+              <p className="font-semibold text-slate-900">一、切題與立場</p>
+              <p className="text-slate-700 leading-relaxed">
+                開首清楚回應題目提問及指定時期，判斷立場清晰，並兼顧不同角度或正反兩面。
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-white/90 p-2.5 space-y-1">
+              <p className="font-semibold text-slate-900">二、史實舉例</p>
+              <p className="text-slate-700 leading-relaxed">
+                引用準確的歷史人物、事件、條約或年份支持論點，切忌空泛描述或出現年代錯置。
+              </p>
+            </div>
+            <div className="rounded-lg border border-slate-200 bg-white/90 p-2.5 space-y-1">
+              <p className="font-semibold text-slate-900">三、PEEL 結構與表達</p>
+              <p className="text-slate-700 leading-relaxed">
+                每段按「觀點（P）→ 史實（E）→ 解釋（E）→ 扣題（L）」鋪排，語句通順清晰。
+              </p>
+            </div>
+          </div>
+        ) : (
+          <>
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead>
@@ -120,8 +150,12 @@ export function EssayRubricPanel({ activeEssayType }: { activeEssayType?: EssayT
             ))}
           </ul>
         </div>
+          </>
+        )}
 
-        <p className="text-[11px] text-slate-500 leading-relaxed">{ESSAY_FEEDBACK_DISCLAIMER}</p>
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          {isJunior ? ESSAY_JUNIOR_FEEDBACK_DISCLAIMER : ESSAY_FEEDBACK_DISCLAIMER}
+        </p>
       </div>
     </details>
   );

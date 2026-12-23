@@ -567,16 +567,45 @@ export function normalizeGeneratedDbqPayload(
     .filter((step) => step.sourceLabel.length > 0 && step.question.length > 0)
     .slice(0, DBQ_MAX_SOURCES);
   if (effectiveFormat === "inquiry-multi") {
-    const covered = new Set(
-      inquirySteps.map((step) => step.sourceLabel.replace(/\s+/g, "").toUpperCase()),
-    );
+    const covered = new Set<string>();
+    const labelMap: Record<string, string> = {
+      A: "資料A",
+      B: "資料B",
+      C: "資料C",
+      D: "資料D",
+      甲: "資料A",
+      乙: "資料B",
+      丙: "資料C",
+      丁: "資料D",
+      "1": "資料A",
+      "2": "資料B",
+      "3": "資料C",
+      "4": "資料D",
+    };
+    const indexOrder = ["資料A", "資料B", "資料C", "資料D"] as const;
+    for (const step of inquirySteps) {
+      const compact = step.sourceLabel.replace(/\s+/g, "").toUpperCase();
+      for (const rangeMatch of compact.matchAll(/([A-D甲乙丙丁1-4])(?:至|到|[-–—~])(?:資料)?([A-D甲乙丙丁1-4])/g)) {
+        const sIdx = indexOrder.indexOf(labelMap[rangeMatch[1]] as (typeof indexOrder)[number]);
+        const eIdx = indexOrder.indexOf(labelMap[rangeMatch[2]] as (typeof indexOrder)[number]);
+        if (sIdx >= 0 && eIdx >= sIdx) {
+          for (let i = sIdx; i <= eIdx; i += 1) covered.add(indexOrder[i]);
+        }
+      }
+      for (const tokenMatch of compact.matchAll(/[A-D甲乙丙丁1-4]/g)) {
+        const mapped = labelMap[tokenMatch[0]];
+        if (mapped) covered.add(mapped);
+      }
+    }
     for (const src of sources.slice(0, DBQ_MAX_SOURCES)) {
+      if (inquirySteps.length >= DBQ_MAX_SOURCES) break;
       if (covered.has(src.label.replace(/\s+/g, "").toUpperCase())) continue;
       inquirySteps.push({
         sourceLabel: src.label,
         question: `細讀${src.label}（${src.provenance}），摘錄一項最有利於回答分題的關鍵線索：`,
       });
     }
+    inquirySteps.splice(DBQ_MAX_SOURCES);
   }
 
   return {
@@ -671,6 +700,56 @@ function matchesSelectedScope(title: string, keywords: string[], scopeFocus: str
   });
 }
 
+function normalizeMediaUrlKey(url?: string | null): string {
+  if (!url) return "";
+  try {
+    const decoded = decodeURIComponent(new URL(url).pathname).toLowerCase().replace(/_/g, " ");
+    const fileMatch = /file:(.+)$/i.exec(decoded);
+    return fileMatch ? fileMatch[1].trim() : url.trim().toLowerCase();
+  } catch {
+    return url.trim().toLowerCase();
+  }
+}
+
+function deduplicateMediaCandidates(items: DbqMediaItem[]): DbqMediaItem[] {
+  const seenKeys = new Set<string>();
+  const unique: DbqMediaItem[] = [];
+  for (const item of items) {
+    const urlKey = normalizeMediaUrlKey(item.sourceUrl);
+    const assetKey = item.assetId ? `asset:${item.assetId}` : "";
+    const titleKey = `title:${item.topicId}:${item.title.trim().toLowerCase()}`;
+    if (
+      (urlKey && seenKeys.has(`url:${urlKey}`)) ||
+      (assetKey && seenKeys.has(assetKey)) ||
+      seenKeys.has(titleKey)
+    ) {
+      continue;
+    }
+    if (urlKey) seenKeys.add(`url:${urlKey}`);
+    if (assetKey) seenKeys.add(assetKey);
+    seenKeys.add(titleKey);
+    unique.push(item);
+  }
+  return unique;
+}
+
+function mediaTypePriorityBonus(
+  sourceType: DbqSourceType,
+  preferData: boolean,
+): number {
+  if (preferData) {
+    if (sourceType === "chart" || sourceType === "table") return 6;
+    if (sourceType === "cartoon") return 3;
+    if (sourceType === "poster") return 2;
+    if (sourceType === "map") return 1;
+    return 0;
+  }
+  if (sourceType === "cartoon") return 6;
+  if (sourceType === "poster") return 5;
+  if (sourceType === "map") return 2;
+  return 0;
+}
+
 export function pickVerifiedMediaForSubSkills(
   items: DbqMediaItem[],
   subSkills?: DbqSubSkill[],
@@ -679,9 +758,16 @@ export function pickVerifiedMediaForSubSkills(
 ): DbqMediaItem | null {
   if (items.length === 0) return null;
 
-  let pool = items;
+  const deduped = deduplicateMediaCandidates(items);
+  if (deduped.length === 0) return null;
+
+  const wantsData = Boolean(subSkills?.includes("data-trend")) && !subSkills?.includes("cartoon-reading");
+  let pool = deduped;
   if (subSkills?.includes("cartoon-reading")) {
-    const visuals = items.filter(
+    const cartoonsAndPosters = deduped.filter(
+      (i) => Boolean(i.assetId) && (i.sourceType === "cartoon" || i.sourceType === "poster"),
+    );
+    const visuals = deduped.filter(
       (i) =>
         Boolean(i.assetId) &&
         (i.sourceType === "cartoon" ||
@@ -689,9 +775,10 @@ export function pickVerifiedMediaForSubSkills(
           i.sourceType === "photo" ||
           i.sourceType === "map"),
     );
-    if (visuals.length > 0) pool = visuals;
-  } else if (subSkills?.includes("data-trend")) {
-    const tabular = items.filter(
+    if (cartoonsAndPosters.length > 0) pool = cartoonsAndPosters;
+    else if (visuals.length > 0) pool = visuals;
+  } else if (wantsData) {
+    const tabular = deduped.filter(
       (i) =>
         i.sourceType === "table" ||
         i.sourceType === "chart" ||
@@ -699,19 +786,39 @@ export function pickVerifiedMediaForSubSkills(
         Boolean(i.chartData),
     );
     if (tabular.length > 0) pool = tabular;
+  } else {
+    // 非純數據題一律優先選用常見政治漫畫／歷史海報／宣傳畫
+    const cartoonsAndPosters = deduped.filter(
+      (i) =>
+        (i.sourceType === "cartoon" || i.sourceType === "poster") &&
+        (!requiredScope || scoreMediaAgainstFocus(i, requiredScope) > 0),
+    );
+    if (cartoonsAndPosters.length > 0) {
+      pool = cartoonsAndPosters;
+    }
   }
 
   const focus = customFocus?.trim() || requiredScope?.trim();
-  if (!focus) return pool[Math.floor(Math.random() * pool.length)];
+  if (!focus) {
+    const topBonus = Math.max(...pool.map((i) => mediaTypePriorityBonus(i.sourceType, wantsData)));
+    const topTier = pool.filter((i) => mediaTypePriorityBonus(i.sourceType, wantsData) === topBonus);
+    return topTier[Math.floor(Math.random() * topTier.length)];
+  }
 
   let best = pool[0];
-  let bestScore = scoreMediaAgainstFocus(best, focus);
+  let bestFocusScore = scoreMediaAgainstFocus(best, focus);
+  let bestTotal = bestFocusScore + mediaTypePriorityBonus(best.sourceType, wantsData);
   for (let i = 1; i < pool.length; i += 1) {
     const candidate = pool[i];
-    const s = scoreMediaAgainstFocus(candidate, focus);
-    if (s > bestScore) {
+    const focusScore = scoreMediaAgainstFocus(candidate, focus);
+    const total = focusScore + mediaTypePriorityBonus(candidate.sourceType, wantsData);
+    if (
+      total > bestTotal ||
+      (total === bestTotal && focusScore > bestFocusScore)
+    ) {
       best = candidate;
-      bestScore = s;
+      bestFocusScore = focusScore;
+      bestTotal = total;
     }
   }
   if (requiredScope && scoreMediaAgainstFocus(best, requiredScope) === 0) return null;
@@ -958,6 +1065,7 @@ function buildDbqGeneratorMessages(input: {
   subSkills?: DbqSubSkill[];
   preferredDataFormat?: DbqDataFormat;
   topicId?: string;
+  topicLevel?: number;
   topicTitle: string;
   topicDescription: string;
   sectionSummaries: string[];
@@ -1068,16 +1176,26 @@ function buildDbqGeneratorMessages(input: {
       : [
           "3b. 凡涉及政治漫畫或歷史海報，`sourceType` 必須設為 `\"cartoon\"` 或 `\"poster\"`。學生端不顯示 `content` 或 `imageAlt` 畫面分析；如已附上實圖且圖中有清楚可辨的英語，可在 `imageTextTranslation` 填寫圖中文字的簡短繁體中文譯註，僅翻譯可見原文，勿解釋象徵、態度或答案；看不清、沒有英語或未附實圖時省略該欄，絕不可猜測。若須由 AI 新繪漫畫，請優先採用純視覺敘事，避免密集或長句標語；確需極簡標籤時最多 2 個、每個 2–4 字。分題與評分要點引用的線索須是圖中直接可見的元素。",
         ]),
-    "3c. 若使用 `chart`／`table` 史料，**學生端只會看見系統繪製的圖表（`chartData`）或表格（`tableData`），絕對不會顯示 `content` 文字說明**！因此分題與 `markingPoints` 引用的每項數據、趨勢、地區、類別或比較項目，必須 100% 實際存在於 `chartData` 或 `tableData` 內；**嚴禁在 `content` 寫出圖表沒有的補充描述（例如「圖中另標示……」）**。若要同時呈現多維度指標、不同單位或文字補充，請改用 `sourceType: \"table\"` 並提供完整 `tableData: { headers, rows }`。",
+    "3c. 若使用 `chart`／`table` 史料，**學生端只會看見系統繪製的圖表（`chartData`）或表格（`tableData`），絕對不會顯示 `content` 文字說明**！因此分題與 `markingPoints` 引用的每項數據、趨勢、地區、類別或比較項目，必須 100% 實際存在於 `chartData` 或 `tableData` 內；**嚴禁在 `content` 寫出圖表沒有的補充描述（例如「圖中另標示……」）**。嚴禁把校本教學筆記的純文字歸納摘要表冒充為 `sourceType: \"table\"`（統計數據表）；`table` 必須包含真實歷史統計數據（年份、數值、單位）或具簡短明確欄名（`headers` 每格 ≤ 12 字）的結構化對照表，不可把第一列資料寫進 `headers`，亦不可把多項內容無分隔黏連。若要同時呈現多維度指標、不同單位或文字補充，請改用 `sourceType: \"table\"` 並提供完整 `tableData: { headers, rows }`。",
+    "3d. 若使用 `speech`（演說／文告）或 `dialogue`（人物對話／書信）史料，內文必須採用真實**第一人稱原聲改寫**（如「我／我們／本人／諸位／國民」），嚴禁寫成第三人稱課本敘述（例如「美國總統威爾遜認為……他在巴黎和會中提倡……」）；且出處年份必須與內文提及的一切事件時序完全一致（例如 1918 年的演說絕不可提及 1919 年才召開的巴黎和會）。",
     `4. 擬卷規格（${formatLabel}）：${spec.description}${
       isSenior
         ? "嚴守本校高中範圍：絕不可涉及「0 引言」、「3.2 東南亞的現代化與蛻變」或「4.3.2 其他主要衝突（以阿、南非種族隔離、南斯拉夫等）」。"
-        : "並可為初中分題附上 `scaffold: { stepQuestions, binaryChoicePrompt, sentenceStarters }` 鷹架提示（絕不可洩露答案）。"
+        : `${
+            input.topicLevel === 1
+              ? "初中（中一）：側重基礎線索提取、時序排列與淺白因果描述，用語簡明。"
+              : input.topicLevel === 2
+                ? "初中（中二）：逐步引入雙資料異同比較、歷史背景解釋與基本因果推論。"
+                : input.topicLevel === 3
+                  ? "初中（中三）：銜接史料有用性／局限性評估與正反平衡 6 分延伸討論。"
+                  : ""
+          }並可為初中分題附上 \`scaffold: { stepQuestions, binaryChoicePrompt, sentenceStarters }\` 鷹架提示（絕不可洩露答案）。`
     }${
       isInquiryMulti
         ? "必須使用資料 A、資料 B、資料 C、資料 D 四則資料，涵蓋至少兩種類型（文字、演說、對話、數據表、圖表或已核實圖像），並在 `inquirySteps` 提供 4 步逐步探究指引。"
         : ""
     }`,
+    "4b. 配分與設問要求對齊：2 分題＝2 項簡明線索或 1 項線索＋簡釋；3 分態度／推論題＝態度判斷＋1 項具體線索及解釋；4 分態度／推論題＝態度判斷＋2 項不同線索及解釋（或 2 項明確比較準則）；6–8 分題＝資料線索與個人所知史實均衡結合（高中若主訓技能為 `source-evaluation`，8 分壓軸題可設計為「參考資料並就你所知，評估資料的有用性與局限性」）。",
     `5. 題組主訓技能為：${skillMeta.label}（${skillMeta.dseFocus}）${subSkillLabelText ? `；兼顧微技能：${subSkillLabelText}` : ""}。`,
     `5b. 資料類型與長度：每題須以不同類型史料組合（例如文字＋數據／圖像，或文字＋演說／對話）；文字、演說及對話史料的 \`content\` 約 ${DBQ_SOURCE_LENGTH_RULES.text!.min}–${DBQ_SOURCE_LENGTH_RULES.text!.max} 字；圖像史料的 \`imageAlt\` 約 40–200 字；統計表 3–8 行、每列 2–5 欄；圖表 \`categories\` 4–8 項、每個數列 1–3 條且長度相等。` +
       (isInquiryMulti
@@ -1272,6 +1390,7 @@ function buildMockGeneratedDbqDraft(input: {
   }
 
   if (input.stage === "senior") {
+    const isSourceEval = input.skillType === "source-evaluation";
     return {
       title: `${focus || cleanTitle}（AI 模擬・${skillMeta.shortLabel}）`.slice(0, 80),
       sources: [
@@ -1290,43 +1409,85 @@ function buildMockGeneratedDbqDraft(input: {
           content: padMockSourceContent(`「${excerptB}」`),
         },
       ],
-      subQuestions: [
-        {
-          id: "q1",
-          label: "(a)",
-          question: `根據資料 A，指出當時${focus || cleanTitle}呈現哪兩項主要特徵或立場？試援引線索說明。`,
-          marks: 3,
-          skillHint: "先點出核心特徵或態度判斷，再直接引用資料 A 關鍵字句支持。",
-          markingPoints: [
-            "準確點出資料 A 反映的核心特徵或立場方向",
-            "援引資料 A 具體關鍵字句作線索支持並略作推論",
+      subQuestions: isSourceEval
+        ? [
+            {
+              id: "q1",
+              label: "(a)",
+              question: `根據資料 A，指出當時作者或資料反映的立場或關注焦點，並援引一項線索說明。`,
+              marks: 3,
+              skillHint: "先判斷立場或態度，再引用資料 A 關鍵字句解釋。",
+              subSkills: ["multi-perspective", "author-purpose"],
+              markingPoints: [
+                "準確點出資料 A 反映的立場或關注焦點",
+                "援引資料 A 具體關鍵字句作線索支持並略作推論",
+              ],
+            },
+            {
+              id: "q2",
+              label: "(b)",
+              question: `就作者身分、出處或內容而言，資料 B 在研究「${focus || cleanTitle}」時有何一項用處及一項局限？試加以解釋。`,
+              marks: 4,
+              skillHint: "分別寫出用處（如反映特定角度）及局限（如單一視角或資料未涵蓋的層面），並引用線索支持。",
+              subSkills: ["usefulness-limitation", "author-purpose"],
+              markingPoints: [
+                "指出資料 B 的一項具體用處並引用線索說明",
+                "指出資料 B 的一項具體局限（如單一立場、時代限制或遺漏面向）並加以解釋",
+              ],
+            },
+            {
+              id: "q3",
+              label: "(c)",
+              question: `參考資料 A 及資料 B，並就你所知，評估兩則資料在研究「${focus || cleanTitle}」的成因與影響方面有多大用處？`,
+              marks: 8,
+              skillHint: "DSE 8 分史料評估題須兼顧「資料 A、B 的具體用處與互補」、「資料的立場／內容局限」以及「個人所知史實指出資料未涵蓋之重要事實」，最後總結有多大用處。",
+              subSkills: ["usefulness-limitation", "multi-perspective"],
+              markingPoints: [
+                "分別引用資料 A 與資料 B 的線索說明其研究用處及互補性",
+                "從出處、立場、視角或內容範疇分析兩則資料的局限性",
+                "結合個人所知補充資料未涵蓋的重要校本史實，並就「多大用處」作出平衡結論",
+              ],
+            },
+          ]
+        : [
+            {
+              id: "q1",
+              label: "(a)",
+              question: `根據資料 A，指出當時${focus || cleanTitle}呈現哪兩項主要特徵或立場？試援引線索說明。`,
+              marks: 3,
+              skillHint: "先點出核心特徵或態度判斷，再直接引用資料 A 關鍵字句支持。",
+              markingPoints: [
+                "準確點出資料 A 反映的核心特徵或立場方向",
+                "援引資料 A 具體關鍵字句作線索支持並略作推論",
+              ],
+            },
+            {
+              id: "q2",
+              label: "(b)",
+              question: `資料 A 與資料 B 在看待「${focus || cleanTitle}」的焦點上有何異同或互補之處？試引用兩則資料解釋。`,
+              marks: 4,
+              skillHint: "從比較角度出發，分別對照資料 A 與資料 B 的立場、側重點或歷史背景差異。",
+              markingPoints: [
+                "明確指出兩則資料的共同焦點或互補關係並分別引述線索",
+                "清楚對照資料 A 與資料 B 在視角、強調因素或評價上的差異",
+              ],
+            },
+            {
+              id: "q3",
+              label: "(c)",
+              question: `參考資料 A 及資料 B，並就你所知，評析「${focus || cleanTitle}」在有關時期的成因或歷史影響。`,
+              marks: 8,
+              skillHint: "DSE 8 分題須兼顧「援引資料 A、B 線索」、「補充個人所知校本史實（人物、事件、年份）」以及「正反／多面向平衡結論」。",
+              markingPoints: [
+                "有效整合資料 A 與資料 B 的關鍵線索作為論證起點",
+                "結合個人所知補充具體校本史實（相關年份、政策、人物與事件）深化分析",
+                "從正反或短期與長遠影響作出平衡評價並得出清晰結論",
+              ],
+            },
           ],
-        },
-        {
-          id: "q2",
-          label: "(b)",
-          question: `資料 A 與資料 B 在看待「${focus || cleanTitle}」的焦點上有何異同或互補之處？試引用兩則資料解釋。`,
-          marks: 4,
-          skillHint: "從比較角度出發，分別對照資料 A 與資料 B 的立場、側重點或歷史背景差異。",
-          markingPoints: [
-            "明確指出兩則資料的共同焦點或互補關係並分別引述線索",
-            "清楚對照資料 A 與資料 B 在視角、強調因素或評價上的差異",
-          ],
-        },
-        {
-          id: "q3",
-          label: "(c)",
-          question: `參考資料 A 及資料 B，並就你所知，評析「${focus || cleanTitle}」在有關時期的成因或歷史影響。`,
-          marks: 8,
-          skillHint: "DSE 8 分題須兼顧「援引資料 A、B 線索」、「補充個人所知校本史實（人物、事件、年份）」以及「正反／多面向平衡結論」。",
-          markingPoints: [
-            "有效整合資料 A 與資料 B 的關鍵線索作為論證起點",
-            "結合個人所知補充具體校本史實（相關年份、政策、人物與事件）深化分析",
-            "從正反或短期與長遠影響作出平衡評價並得出清晰結論",
-          ],
-        },
-      ],
-      rubricNotes: "DSE 卷一 15 分規格：重點檢查 (c) 題是否同時援引雙資料與補充個人史實。",
+      rubricNotes: isSourceEval
+        ? "DSE 卷一 15 分史料評估規格：重點檢查 (b)(c) 題是否兼論用處與局限，並結合個人史實指出資料盲點。"
+        : "DSE 卷一 15 分規格：重點檢查 (c) 題是否同時援引雙資料與補充個人史實。",
     };
   }
 
@@ -1607,6 +1768,7 @@ export async function generateDbqPromptDraft(
       subSkills: input.subSkills,
       preferredDataFormat: input.preferredDataFormat,
       topicId: topic.id,
+      topicLevel: topic.level,
       topicTitle: topic.title,
       topicDescription: topic.description,
       sectionSummaries,
@@ -1708,6 +1870,35 @@ export async function generateDbqPromptDraft(
         ) {
           throw new Error(
             `${src.label} 的 sourceType 為 table，但未提供結構化 tableData: { headers, rows }；請補齊完整表格欄列資料`,
+          );
+        }
+        if (
+          src.sourceType === "table" &&
+          src.tableData &&
+          src.tableData.headers.length === 2 &&
+          src.tableData.headers[1].trim().length > 28
+        ) {
+          throw new Error(
+            `${src.label} 的 tableData 表頭（headers）疑似誤將資料內文放入標題列，請使用簡短欄名（每格 ≤ 12 字）並將內容放進 rows`,
+          );
+        }
+        if (
+          src.sourceType === "table" &&
+          src.tableData &&
+          /教學筆記|校本筆記/.test(src.provenance) &&
+          !/\d/.test(src.tableData.rows.flat().join(" "))
+        ) {
+          throw new Error(
+            `${src.label} 標記為統計數據表（table），但出處為校本教學筆記且完全沒有數字；請改用經驗證歷史統計數據，或將該則資料改寫為文字／演說史料`,
+          );
+        }
+        if (
+          src.sourceType === "speech" &&
+          !/(?:我們|我|本人|本國|吾輩|吾|諸位|各位|國民|同胞|「|『)/.test(src.content) &&
+          /^[^「『]{2,18}(?:認為|指出|主張|提倡|表示)/.test(src.content.trim())
+        ) {
+          throw new Error(
+            `${src.label} 標記為演說／文告（speech），但內文為第三人稱敘述而非第一人稱原聲改寫；請改寫為第一人稱演說節錄，或將 sourceType 改為 text`,
           );
         }
         if (

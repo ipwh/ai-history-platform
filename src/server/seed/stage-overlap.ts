@@ -46,7 +46,7 @@ const WORLD_WARS_PATTERN =
   /一戰|第一次世界大戰|二戰|第二次世界大戰|兩次世界大戰|兩次大戰|巴黎和會|凡爾賽|國際聯盟|國聯|集體安全|經濟大衰退|大蕭條|納粹|希特拉|法西斯|綏靖|慕尼黑|珍珠港|軸心國|大屠殺|租借法案|原子彈|塞拉耶佛|薩拉熱窩|巴爾幹|4\.1|4\.2|world\s*war|\bww1\b|\bww2\b|\bwwi\b|\bwwii\b|versailles|league\s*of\s*nations|appeasement|great\s*depression|holocaust|\baxis\b/i;
 
 const EU_INTEGRATION_PATTERN =
-  /歐洲經濟統合|歐洲統合|歐洲煤鋼|歐洲經濟共同體|歐洲共同體|歐洲聯盟|歐盟|歐洲議會|經濟互助委員會|經互會|馬歇爾計劃|經濟合作組織|\b5\.1\b|european\s*(union|community|coal|economic|integration|parliament)|marshall\s*plan|comecon|\boecd\b|\beec\b|\becsc\b/i;
+  /歐洲經濟統合|歐洲統合|歐洲煤鋼|歐洲經濟共同體|歐洲共同體|歐洲共同市場|共同市場|歐洲自由貿易聯盟|歐洲聯盟|歐盟|歐洲議會|經濟互助委員會|經互會|馬歇爾計劃|經濟合作組織|\b5\.1\b|european\s*(union|community|coal|economic|integration|parliament)|common\s*market|\befta\b|marshall\s*plan|comecon|\boecd\b|\beec\b|\becsc\b/i;
 
 const GLOBAL_UN_PATTERN =
   /聯合國|國際聯盟|世衛|世界衛生組織|\bwho\b|\bunicef\b|\bunesco\b|環境|氣候|臭氧|天花|疫苗|醫療|人口|糧食|貧窮|識字|預期壽命|嬰兒|兒童|里約|地球高峰會/i;

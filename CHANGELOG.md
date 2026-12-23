@@ -16,6 +16,43 @@
 
 ---
 
+## [未發布] — 2026-12-23（五十四）：DBQ／論述技能擴充、史料品質把關、批改護欄修正與線上圖像核實
+
+### 新增
+
+- **DBQ 微技能擴充（5 → 8 項）**：於 [dbq-types.ts](src/lib/dbq-types.ts) 新增 `change-continuity`（變遷與延續）、`language-argument`（用語與論據）、`author-purpose`（作者目的與意圖），同步更新 `inferDbqSubSkills` 自動推斷規則。
+- **史料出處去重顯示**：新增 `formatSourceProvenanceLine()` 並於 [DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx) 套用，消除作者／年份重複顯示。
+- **論述題型與題式相容防呆**：於 [essay-types.ts](src/lib/essay-types.ts) 新增 `compatibleEssayQuestionFormats()`（阻擋「主因／程度／分水嶺／角色權衡」配搭 `direct-discussion`）及 `ESSAY_JUNIOR_RECOMMENDED_TYPES` 初中優先分組。
+- **教師端史料庫內嵌「✏️ 編輯資料」介面**：於 [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 串接既有 `PATCH /api/teacher/dbq/media/[mediaId]`，支援直接修正學段、課題、類型、標題、出處、年份及摘要；另加入 `libUploading` 狀態，圖片非同步上載期間停用儲存按鈕，避免競態 HTTP 400。
+- **DBQ 圖像庫去重與錯配清理工具**：於 [dbq.ts](src/server/repositories/dbq.ts) 新增 `deduplicateDbqMediaLibrary()`。
+- **新增迴歸測試**：[tests/dbq-essay-audit-fixes.test.ts](tests/dbq-essay-audit-fixes.test.ts)（9 項測試，採獨立暫存資料庫隔離）。
+
+### 驗證
+
+- `npm run typecheck` 通過（exit 0）。
+- `npm run lint` 通過（0 錯誤，1 項既有警告：`scripts/verify-questionbank-sync.ts`）。
+- `npm test` 通過：**205 個測試檔，3,075 項通過、4 項略過**。
+
+### 變更
+
+- **DBQ 出題品質與海報／漫畫優先**：[dbq-generator.ts](src/server/services/dbq-generator.ts) 加入：
+  - `pickVerifiedMediaForSubSkills` 去重後，非純數據題一律優先選取 `cartoon`（+6）與 `poster`（+5）高於 `map`（+2）與 `photo`（0）；
+  - 初中 S1／S2／S3 難度梯度提示（依 `topicLevel` 分流）；
+  - 禁止筆記摘要表冒充 `table`（攔截資料列誤入表頭／教學筆記全無數字），要求 `speech`／`dialogue` 為第一人稱並與出處年份一致，明確規定配分與線索數對齊；
+  - `source-evaluation` 後備模板改為真正「用處與局限」分題設問。
+- **學生進階出題 UX 精簡**：[DbqHubView.tsx](src/components/DbqHubView.tsx) 與 [EssayHubView.tsx](src/components/EssayHubView.tsx) 內嵌課題選單與顯性技能／題型選單，練習範圍改為選填（「全部範圍（預設）」），選定課題即可出題；[DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx) 加 `key={prompt.id}` 確保切換題目時史料區預設展開；[EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 於 `<350 字` 升至 `≥350 字` 時顯示評核尺度切換提示。
+- **初中論述工作台標籤區分**：[EssayRubricPanel.tsx](src/components/EssayRubricPanel.tsx) 新增 `isJunior` 模式（顯示初中三維寫作檢核表與初中免責聲明，隱藏高中「25 分制」與 DSE 封頂術語）；[EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 同步切換「校本初中筆記溫習定位」標題。
+
+### 修正
+
+- **DBQ 微攻略卡誤觸與 `資料 D` 支援**：[dbq-feedback.ts](src/server/services/dbq-feedback.ts) 改依分題實際引用資料判定（不再因 `photo` 畫作觸發漫畫微卡，亦不再因純文字分題鄰近非數值表觸發數據微卡），並補齊 `資料 D`／`資料四`／`資料 IV` 識別。
+- **論述題等級封頂兜底與英文代碼清理**：[essay-feedback.ts](src/server/services/essay-feedback.ts) 於 `applyCalibratedBandGuardrails` 補齊維度一致性上限（≥2 項 `developing` 封頂 E 級、3 項封頂 U–F），攔截評語已指明「嚴重年代錯置／歸類錯誤 E 級封頂」但漏設旗標之情況，並新增 `sanitizeBandEnumTerms()` 將 `below-basic` 等內部代碼轉為繁體中文。
+- **論述階段三 `paragraphKind` 同步**：[EssayWorkbenchView.tsx](src/components/EssayWorkbenchView.tsx) 依學段預設 `"peel"`（初中）／`"rebuttal-comparison"`（高中），並於送出批改前強制同步選單顯示值與 payload。
+- **批改跨課題 `groundingSources` 雜訊過濾**：[dbq-feedback.ts](src/server/services/dbq-feedback.ts) 與 [essay-feedback.ts](src/server/services/essay-feedback.ts) 改用 `relatedTopicIds()` 過濾無關課題段落；[stage-overlap.ts](src/server/seed/stage-overlap.ts) 補齊 `歐洲共同市場`／`共同市場`／`歐洲自由貿易聯盟`／`common market`／`efta` 篩選關鍵詞。
+- **多史料探究（`inquiry-multi`）三項實測修正**：[dbq-feedback.ts](src/server/services/dbq-feedback.ts) 擴展 `資料 A 至 D` 範圍標籤展開（避免漏引資料 D 仍獲滿分）；[dbq-source-display.ts](src/lib/dbq-source-display.ts) 禁止在已有實圖時推斷並繪製多餘假 SVG 圖表；[dbq-generator.ts](src/server/services/dbq-generator.ts) 修正 `inquirySteps` 辨識合併標籤並嚴格上限為 4 步；[essay-feedback.ts](src/server/services/essay-feedback.ts) 同步轉譯評語中的英文維度代碼（`developing`／`emerging`／`solid`／`persuasive`）。
+
+---
+
 ## [未發布] — 2026-12-22（五十三）：DBQ 及論述題生成對齊公開試規格、介面精簡與移除論述 Beta 標示
 
 ### 新增

@@ -63,7 +63,7 @@ function formatTimer(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
-function defaultDraftForStage(stage: EssayStage): EssayDraft {
+function defaultDraftForStage(stage: EssayStage, isJunior = false): EssayDraft {
   if (stage === "outline") {
     return {
       thesis: "",
@@ -72,7 +72,7 @@ function defaultDraftForStage(stage: EssayStage): EssayDraft {
     };
   }
   if (stage === "paragraph") {
-    return { paragraphKind: "rebuttal-comparison", paragraphText: "" };
+    return { paragraphKind: isJunior ? "peel" : "rebuttal-comparison", paragraphText: "" };
   }
   if (stage === "full") {
     return { fullEssayText: "" };
@@ -196,11 +196,12 @@ export function EssayWorkbenchView({
       setAnswerMode(shouldStartDirect ? "direct" : "staged");
       setActiveStage(initialStage);
 
+      const isJuniorPayload = payload.prompt.stage === "junior" || essayMode === "s3-bridge";
       const initialAttempt = map[initialStage];
       let nextDraft: EssayDraft =
         initialAttempt && Object.keys(initialAttempt.draft).length > 0
           ? initialAttempt.draft
-          : defaultDraftForStage(initialStage);
+          : defaultDraftForStage(initialStage, isJuniorPayload);
 
       if (initialStage === "full" && !hasSavedFull) {
         const transfer = buildFullEssayDraftFromStages({
@@ -423,8 +424,11 @@ export function EssayWorkbenchView({
       }
     } else {
       const existing = latestDraftsByStage[stage] ?? existingAttempt?.draft;
+      const isJuniorCurrent = prompt?.stage === "junior" || essayMode === "s3-bridge";
       nextDraft =
-        existing && Object.keys(existing).length > 0 ? existing : defaultDraftForStage(stage);
+        existing && Object.keys(existing).length > 0
+          ? existing
+          : defaultDraftForStage(stage, isJuniorCurrent);
       setTransferBanner(null);
     }
 
@@ -453,10 +457,29 @@ export function EssayWorkbenchView({
     try {
       const attempt = await ensureAttempt(activeStage);
       const learnerId = getLearnerId();
+      let draftToSubmit = draftRef.current;
+      if (activeStage === "paragraph") {
+        const isJuniorParagraphMode = prompt?.stage === "junior" || essayMode === "s3-bridge";
+        const allowedParagraphKinds: readonly EssayParagraphKind[] = isJuniorParagraphMode
+          ? (["peel", "junior-short-4-7", "junior-structured-8-10", "empathy-writing"] as const)
+          : (["intro", "peel", "rebuttal-comparison"] as const);
+        const defaultParagraphKind: EssayParagraphKind = isJuniorParagraphMode
+          ? "peel"
+          : "rebuttal-comparison";
+        const effectiveParagraphKind: EssayParagraphKind =
+          draftToSubmit.paragraphKind && allowedParagraphKinds.includes(draftToSubmit.paragraphKind)
+            ? draftToSubmit.paragraphKind
+            : defaultParagraphKind;
+        if (draftToSubmit.paragraphKind !== effectiveParagraphKind) {
+          draftToSubmit = { ...draftToSubmit, paragraphKind: effectiveParagraphKind };
+          draftRef.current = draftToSubmit;
+          setDraft(draftToSubmit);
+        }
+      }
       const res = await api.post<{ submission: EssaySubmission; attempt: EssayAttempt }>(
         `/api/essay/attempts/${encodeURIComponent(attempt.id)}/feedback`,
         {
-          draft,
+          draft: draftToSubmit,
           timedMode: activeStage === "full" ? timedMode : false,
           elapsedSeconds: activeStage === "full" ? elapsedSeconds : 0,
           learnerId,
@@ -805,7 +828,10 @@ export function EssayWorkbenchView({
         </div>
 
         {essayMode !== "s3-bridge" ? (
-          <EssayRubricPanel activeEssayType={prompt.essayType} />
+          <EssayRubricPanel
+            activeEssayType={prompt.essayType}
+            isJunior={prompt.stage === "junior"}
+          />
         ) : null}
       </section>
 
@@ -1676,6 +1702,11 @@ export function EssayWorkbenchView({
                       估算等級：{ESSAY_GRADE_BAND_META[previousVersionSubmission.feedback.estimatedBand].dseRange}{" "}
                       → {ESSAY_GRADE_BAND_META[activeSubmission.feedback.estimatedBand].dseRange}
                     </span>
+                  ) : !previousVersionSubmission.feedback.estimatedBand &&
+                    activeSubmission.feedback.estimatedBand ? (
+                    <span className="badge badge-warning">
+                      本版字數已達完整論述門檻（≥350 字），改按 DSE 完整論述尺度評核，維度標準較前版更嚴謹。
+                    </span>
                   ) : null}
                 </div>
                 <div className="grid gap-2 sm:grid-cols-3">
@@ -1830,7 +1861,11 @@ export function EssayWorkbenchView({
 
           {activeSubmission.feedback.sources.length > 0 ? (
             <div className="p-3 rounded-lg border space-y-1.5 text-xs" style={{ borderColor: "var(--border)" }}>
-              <p className="font-semibold">📖 校本高中筆記溫習定位（僅節錄 60 字內供查對）</p>
+              <p className="font-semibold">
+                {prompt.stage === "junior" || essayMode === "s3-bridge"
+                  ? "📖 校本初中筆記溫習定位（僅節錄 60 字內供查對）"
+                  : "📖 校本高中筆記溫習定位（僅節錄 60 字內供查對）"}
+              </p>
               <ul className="space-y-1">
                 {activeSubmission.feedback.sources.map((source, idx) => (
                   <li key={`${source.topicId}-${idx}`} className="text-gray-700">

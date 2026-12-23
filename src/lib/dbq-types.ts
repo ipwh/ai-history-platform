@@ -67,6 +67,9 @@ export const DBQ_SUB_SKILLS = [
   "multi-perspective",
   "empathy-scenario",
   "usefulness-limitation",
+  "change-continuity",
+  "language-argument",
+  "author-purpose",
 ] as const;
 export type DbqSubSkill = (typeof DBQ_SUB_SKILLS)[number];
 export const dbqSubSkillSchema = z.enum(DBQ_SUB_SKILLS);
@@ -77,6 +80,9 @@ export const DBQ_SUB_SKILL_LABELS: Record<DbqSubSkill, string> = {
   "multi-perspective": "多元歷史詮釋",
   "empathy-scenario": "情境代入與抉擇",
   "usefulness-limitation": "史料用處與局限",
+  "change-continuity": "變遷與延續",
+  "language-argument": "用語與論據",
+  "author-purpose": "作者目的與意圖",
 };
 
 export const DBQ_EXAM_FORMATS = [
@@ -244,6 +250,15 @@ export function inferDbqSubSkills(input: {
     /用處|用途|局限|價值|可信|可靠|多大程度|是否同意|偏見|評析|評論|評估|史料/.test(q)
   ) {
     out.add("usefulness-limitation");
+  }
+  if (/轉變|變遷|延續|演變|變化/.test(q)) {
+    out.add("change-continuity");
+  }
+  if (/用語|措辭|字眼|論據|理據/.test(q)) {
+    out.add("language-argument");
+  }
+  if (/目的|意圖|用意|動機|宣傳/.test(q)) {
+    out.add("author-purpose");
   }
   if (out.size === 0) {
     if (input.skillType === "source-evaluation") {
@@ -621,4 +636,37 @@ export function formatConciseProvenance(raw: string, maxChars = 26): string {
 
   if (text.length <= maxChars) return text;
   return `${text.slice(0, maxChars - 1).trimEnd()}…`;
+}
+
+/**
+ * 組合史料出處標示行，避免 `provenanceMeta` 中的作者或年份與 `provenance` 重複顯示。
+ */
+export function formatSourceProvenanceLine(
+  provenance: string,
+  meta?: DbqProvenanceMeta | null,
+  maxChars = 26,
+): string {
+  const concise = formatConciseProvenance(provenance, maxChars);
+  const metaParts: string[] = [];
+  const author = meta?.author?.trim() ?? "";
+  const year = meta?.year?.trim() ?? "";
+  const conciseLower = concise.toLowerCase();
+  const rawLower = provenance.toLowerCase();
+
+  if (
+    author &&
+    !conciseLower.includes(author.toLowerCase()) &&
+    !rawLower.includes(author.toLowerCase())
+  ) {
+    metaParts.push(author);
+  }
+  if (
+    year &&
+    !concise.includes(year) &&
+    !provenance.includes(year)
+  ) {
+    metaParts.push(year);
+  }
+
+  return [metaParts.join("，"), concise].filter(Boolean).join("｜");
 }

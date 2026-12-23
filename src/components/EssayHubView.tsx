@@ -11,13 +11,14 @@ import {
 } from "@/lib/essay-access";
 import {
   ESSAY_GRADE_BAND_META,
-  ESSAY_QUESTION_FORMATS,
+  ESSAY_JUNIOR_RECOMMENDED_TYPES,
   ESSAY_QUESTION_FORMAT_LABELS,
   ESSAY_QUESTION_FORMAT_SPECS,
   ESSAY_STAGE_SHORT_LABELS,
   ESSAY_STAGES,
   ESSAY_TYPE_LABELS,
   ESSAY_TYPES,
+  compatibleEssayQuestionFormats,
   normalizeEssayQuestionFormat,
   type EssayGradeBand,
   type EssayPromptPublic,
@@ -130,6 +131,9 @@ export function EssayHubView({
   const [originFilter, setOriginFilter] = useState<"all" | "curated" | "ai">("all");
   const [showAiPanel, setShowAiPanel] = useState(false);
 
+  const [aiTopicId, setAiTopicId] = useState<string>("");
+  const [aiSectionIds, setAiSectionIds] = useState<string[]>([]);
+  const [aiEssayType, setAiEssayType] = useState<EssayType>("factor-weighing");
   const [aiSecondaryTopicId, setAiSecondaryTopicId] = useState<string>("");
   const [aiFocus, setAiFocus] = useState("");
   const [aiQuestionFormat, setAiQuestionFormat] = useState<EssayQuestionFormat | "auto">("auto");
@@ -218,13 +222,18 @@ export function EssayHubView({
       ? gradeChoice
       : "senior";
   const currentStage: EssayPromptStage = effectiveGrade === "senior" ? "senior" : "junior";
-  const stageQuestionFormats = ESSAY_QUESTION_FORMATS.filter(
-    (fmt) => ESSAY_QUESTION_FORMAT_SPECS[fmt].stage === currentStage,
+  const effectiveAiEssayType: EssayType =
+    typeFilter !== "all" ? typeFilter : aiEssayType;
+  const stageQuestionFormats = compatibleEssayQuestionFormats(
+    currentStage,
+    effectiveAiEssayType,
   );
   const effectiveAiQuestionFormat: EssayQuestionFormat =
     aiQuestionFormat !== "auto" && stageQuestionFormats.includes(aiQuestionFormat)
       ? aiQuestionFormat
-      : normalizeEssayQuestionFormat(currentStage, null);
+      : stageQuestionFormats.includes(normalizeEssayQuestionFormat(currentStage, null))
+        ? normalizeEssayQuestionFormat(currentStage, null)
+        : stageQuestionFormats[0];
 
   const visibleGradeChoices = isS3Bridge
     ? GRADE_CHOICES.filter((g) => g.stage === "junior")
@@ -233,6 +242,18 @@ export function EssayHubView({
       : GRADE_CHOICES.filter((g) => g.stage === "senior");
 
   const topicOptions = useMemo(() => topicsForGrade(effectiveGrade), [effectiveGrade]);
+  const effectiveAiTopicId = topicFilter !== "all" ? topicFilter : aiTopicId;
+  const selectedAiTopic = useMemo(
+    () => topicOptions.find((t) => t.id === effectiveAiTopicId) ?? null,
+    [topicOptions, effectiveAiTopicId],
+  );
+  const aiPracticeRangeSections = useMemo(
+    () =>
+      selectedAiTopic?.sections.flatMap((section) =>
+        section.children?.length ? section.children : [section],
+      ) ?? [],
+    [selectedAiTopic],
+  );
 
   const stagePrompts = useMemo(() => {
     const prompts = data?.prompts ?? [];
@@ -289,14 +310,26 @@ export function EssayHubView({
     p.progress.completedStages.some((st) => isStageAllowedInMode(st, effectiveMode)),
   ).length;
 
-  const canGenerateAi = topicFilter !== "all";
+  const canGenerateAi = effectiveAiTopicId !== "";
   const showGradeSelect = visibleGradeChoices.length > 1;
 
   function handleGradeSelect(nextGrade: EssayGradeChoice) {
     setGradeChoice(nextGrade);
     setTopicFilter("all");
+    setAiTopicId("");
+    setAiSectionIds([]);
     setAiSecondaryTopicId("");
     setOriginFilter("all");
+    setGeneratedEssay(null);
+    setAiError(null);
+  }
+
+  function toggleAiSection(sectionId: string) {
+    setAiSectionIds((current) =>
+      current.includes(sectionId)
+        ? current.filter((id) => id !== sectionId)
+        : [...current, sectionId],
+    );
     setGeneratedEssay(null);
     setAiError(null);
   }
@@ -307,16 +340,12 @@ export function EssayHubView({
     setAiGenerating(true);
     setAiError(null);
     setGeneratedEssay(null);
-    const chosenType: EssayType =
-      typeFilter !== "all"
-        ? typeFilter
-        : ESSAY_TYPES[stagePrompts.length % ESSAY_TYPES.length];
     try {
       const learnerId = getLearnerId();
       const topicIds =
-        aiSecondaryTopicId && aiSecondaryTopicId !== topicFilter
-          ? [topicFilter, aiSecondaryTopicId]
-          : [topicFilter];
+        aiSecondaryTopicId && aiSecondaryTopicId !== effectiveAiTopicId
+          ? [effectiveAiTopicId, aiSecondaryTopicId]
+          : [effectiveAiTopicId];
       const res = await api.post<{
         prompt: EssayPromptPublic;
         usedDemoFallback: boolean;
@@ -324,7 +353,8 @@ export function EssayHubView({
       }>("/api/essay/generate", {
         stage: currentStage,
         topicIds,
-        essayType: chosenType,
+        ...(aiSectionIds.length > 0 ? { sectionIds: aiSectionIds } : {}),
+        essayType: effectiveAiEssayType,
         questionFormat: effectiveAiQuestionFormat,
         customFocus: aiFocus.trim() || undefined,
         learnerId,
@@ -411,6 +441,8 @@ export function EssayHubView({
               value={topicFilter}
               onChange={(e) => {
                 setTopicFilter(e.target.value);
+                setAiTopicId(e.target.value === "all" ? "" : e.target.value);
+                setAiSectionIds([]);
                 if (aiSecondaryTopicId === e.target.value) setAiSecondaryTopicId("");
               }}
             >
@@ -504,12 +536,102 @@ export function EssayHubView({
               className="btn btn-primary btn-sm"
               disabled={!canGenerateAi || aiGenerating}
             >
-              {aiGenerating ? "生成中…" : "✨ 生成新題"}
+              {aiGenerating ? "生成中…" : !canGenerateAi ? "請先選擇課題" : "✨ 生成新題"}
             </button>
+          </div>
+
+          <div className="grid gap-3 text-xs sm:grid-cols-2">
+            {topicFilter === "all" ? (
+              <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-700">選擇課題</span>
+                <select
+                  className="input"
+                  value={aiTopicId}
+                  onChange={(e) => {
+                    setAiTopicId(e.target.value);
+                    setAiSectionIds([]);
+                    if (aiSecondaryTopicId === e.target.value) setAiSecondaryTopicId("");
+                  }}
+                >
+                  <option value="">請選擇課題…</option>
+                  {topicOptions.map((topic) => (
+                    <option key={topic.id} value={topic.id}>
+                      {topic.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+            <label className="flex flex-col gap-1">
+              <span className="font-semibold text-slate-700">
+                題型{currentStage === "junior" ? "（優先列出初中常用題型）" : ""}
+              </span>
+              <select
+                className="input"
+                value={effectiveAiEssayType}
+                onChange={(e) => {
+                  const nextType = e.target.value as EssayType;
+                  setAiEssayType(nextType);
+                  if (typeFilter !== "all") setTypeFilter(nextType);
+                }}
+              >
+                {currentStage === "junior" ? (
+                  <>
+                    <optgroup label="初中常用題型">
+                      {ESSAY_JUNIOR_RECOMMENDED_TYPES.map((type) => (
+                        <option key={type} value={type}>
+                          {ESSAY_TYPE_LABELS[type]}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="進階銜接題型">
+                      {ESSAY_TYPES.filter(
+                        (type) => !ESSAY_JUNIOR_RECOMMENDED_TYPES.includes(type),
+                      ).map((type) => (
+                        <option key={type} value={type}>
+                          {ESSAY_TYPE_LABELS[type]}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </>
+                ) : (
+                  ESSAY_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {ESSAY_TYPE_LABELS[type]}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
           </div>
 
           {canGenerateAi ? (
             <div className="space-y-3 text-xs">
+              {aiPracticeRangeSections.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-semibold text-slate-700">練習範圍（選填）</span>
+                  <button
+                    type="button"
+                    className={`chip ${aiSectionIds.length === 0 ? "chip--selected" : ""}`}
+                    onClick={() => setAiSectionIds([])}
+                  >
+                    全部範圍（預設）
+                  </button>
+                  {aiPracticeRangeSections.map((section) => {
+                    const selected = aiSectionIds.includes(section.id);
+                    return (
+                      <button
+                        key={section.id}
+                        type="button"
+                        className={`chip ${selected ? "chip--selected" : ""}`}
+                        onClick={() => toggleAiSection(section.id)}
+                      >
+                        {section.title}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
               <label className="flex flex-col gap-1">
                 <span className="font-semibold text-slate-700">自訂焦點（選填）</span>
                 <textarea
@@ -538,7 +660,7 @@ export function EssayHubView({
                     >
                       <option value="">單一課題</option>
                       {secondaryTopicPool
-                        .filter((t) => t.id !== topicFilter)
+                        .filter((t) => t.id !== effectiveAiTopicId)
                         .map((topic) => (
                           <option key={topic.id} value={topic.id}>
                             {topic.title}
@@ -565,7 +687,7 @@ export function EssayHubView({
             </div>
           ) : null}
 
-          {!canGenerateAi ? <p className="text-meta">請先選擇課題。</p> : null}
+          {!canGenerateAi ? <p className="text-meta">選擇課題後即可立即生成。</p> : null}
           {aiError ? <ErrorNotice error={aiError} /> : null}
 
           {generatedEssay ? (

@@ -1418,3 +1418,124 @@ export function isAssetInVerifiedMediaLibrary(assetId: string): boolean {
     .get(assetId);
   return Boolean(row);
 }
+
+function normalizeMediaSourceUrlForDedup(url: string | null): string {
+  if (!url) return "";
+  try {
+    const decoded = decodeURIComponent(new URL(url).pathname).toLowerCase().replace(/_/g, " ");
+    const fileMatch = /file:(.+)$/i.exec(decoded);
+    return fileMatch ? fileMatch[1].trim() : url.trim().toLowerCase();
+  } catch {
+    return url.trim().toLowerCase();
+  }
+}
+
+function mediaRowPriorityScore(row: {
+  verified_for_students: number;
+  source_type: string;
+  asset_id: string | null;
+  title: string;
+}): number {
+  let score = 0;
+  if (row.verified_for_students === 1) score += 100;
+  if (row.source_type === "cartoon") score += 30;
+  else if (row.source_type === "poster") score += 25;
+  else if (row.source_type === "map") score += 10;
+  if (row.asset_id) score += 15;
+  if (/[\u4e00-\u9fff]/.test(row.title)) score += 5;
+  return score;
+}
+
+/**
+ * 清理 `dbq_media_library` 中的重複圖像（依正規化 source_url、asset_id、content_sha256、
+ * 或同課題相同標題合併），並移除已知錯配檔案（例如「橋上的缺口」誤連至亞利桑那州大橋照片）。
+ */
+export function deduplicateDbqMediaLibrary(): {
+  removedCount: number;
+  keptCount: number;
+  removedMismatchedCount: number;
+} {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT m.id, m.topic_id, m.source_type, m.title, m.source_url, m.asset_id,
+              m.verified_for_students, m.created_at, a.content_sha256
+       FROM dbq_media_library m
+       LEFT JOIN dbq_assets a ON a.id = m.asset_id
+       ORDER BY m.created_at ASC`,
+    )
+    .all() as unknown as {
+    id: string;
+    topic_id: string;
+    source_type: string;
+    title: string;
+    source_url: string | null;
+    asset_id: string | null;
+    verified_for_students: number;
+    created_at: string;
+    content_sha256: string | null;
+  }[];
+
+  const toDelete = new Set<string>();
+  let removedMismatchedCount = 0;
+
+  // 1. 移除已知錯配圖片（標題為「橋上的缺口」但 URL 指向不相關的美國亞利桑那州公路橋）
+  const surviving: typeof rows = [];
+  for (const row of rows) {
+    const isGapTitle = /橋上的缺口|the gap in the bridge/i.test(row.title);
+    const isArizonaBridge = /black[_\s]+gap[_\s]+bridge|greenlee/i.test(row.source_url ?? "");
+    if (isGapTitle && isArizonaBridge) {
+      toDelete.add(row.id);
+      removedMismatchedCount += 1;
+      continue;
+    }
+    surviving.push(row);
+  }
+
+  // 2. 依優先級排序後去重（已核實 > 漫畫/海報 > 有實體 asset > 中文標題）
+  const ranked = [...surviving].sort((a, b) => {
+    const diff = mediaRowPriorityScore(b) - mediaRowPriorityScore(a);
+    if (diff !== 0) return diff;
+    return a.created_at.localeCompare(b.created_at);
+  });
+
+  const seenUrls = new Set<string>();
+  const seenAssets = new Set<string>();
+  const seenSha = new Set<string>();
+  const seenTopicTitle = new Set<string>();
+
+  for (const row of ranked) {
+    const urlKey = normalizeMediaSourceUrlForDedup(row.source_url);
+    const assetKey = row.asset_id?.trim() ?? "";
+    const shaKey = row.content_sha256?.trim() ?? "";
+    const titleKey = `${row.topic_id}|${row.title.trim().toLowerCase().replace(/\s+/g, " ")}`;
+
+    const isDup =
+      (urlKey && seenUrls.has(urlKey)) ||
+      (assetKey && seenAssets.has(assetKey)) ||
+      (shaKey && seenSha.has(shaKey)) ||
+      seenTopicTitle.has(titleKey);
+
+    if (isDup) {
+      toDelete.add(row.id);
+      continue;
+    }
+    if (urlKey) seenUrls.add(urlKey);
+    if (assetKey) seenAssets.add(assetKey);
+    if (shaKey) seenSha.add(shaKey);
+    seenTopicTitle.add(titleKey);
+  }
+
+  if (toDelete.size > 0) {
+    const deleteStmt = db.prepare("DELETE FROM dbq_media_library WHERE id = ?");
+    for (const id of toDelete) {
+      deleteStmt.run(id);
+    }
+  }
+
+  return {
+    removedCount: toDelete.size,
+    keptCount: rows.length - toDelete.size,
+    removedMismatchedCount,
+  };
+}

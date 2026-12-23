@@ -155,6 +155,25 @@ export function TeacherDbqManager() {
   const [mediaTotal, setMediaTotal] = useState(0);
   const [mediaHasMore, setMediaHasMore] = useState(false);
   const [loadingMoreMedia, setLoadingMoreMedia] = useState(false);
+  const [editingMediaId, setEditingMediaId] = useState<string | null>(null);
+  const [editMediaSaving, setEditMediaSaving] = useState(false);
+  const [editMediaForm, setEditMediaForm] = useState<{
+    stage: DbqStage;
+    topicId: string;
+    sourceType: DbqSourceType;
+    title: string;
+    provenance: string;
+    yearLabel: string;
+    visualSummary: string;
+  }>({
+    stage: "senior",
+    topicId: "hs-topic-4",
+    sourceType: "cartoon",
+    title: "",
+    provenance: "",
+    yearLabel: "",
+    visualSummary: "",
+  });
   const [libStage, setLibStage] = useState<DbqStage>("senior");
   const [libTopicId, setLibTopicId] = useState("hs-topic-4");
   const [libSourceType, setLibSourceType] = useState<DbqSourceType>("cartoon");
@@ -165,6 +184,7 @@ export function TeacherDbqManager() {
   const [libCsvText, setLibCsvText] = useState("");
   const [libChartType, setLibChartType] = useState<"none" | DbqChartType>("none");
   const [libAsset, setLibAsset] = useState<{ assetId: string; imageUrl: string } | null>(null);
+  const [libUploading, setLibUploading] = useState(false);
   const [libSaving, setLibSaving] = useState(false);
   const [locProvider, setLocProvider] = useState<"wikimedia" | "loc">("wikimedia");
   const [locQuery, setLocQuery] = useState("");
@@ -539,12 +559,56 @@ export function TeacherDbqManager() {
     }
   }
 
+  function handleStartEditMedia(item: DbqMediaItem) {
+    setEditingMediaId(item.id);
+    setEditMediaForm({
+      stage: item.stage,
+      topicId: item.topicId,
+      sourceType: item.sourceType,
+      title: item.title,
+      provenance: item.provenance,
+      yearLabel: item.yearLabel,
+      visualSummary: item.visualSummary,
+    });
+  }
+
+  async function handleSaveMediaEdit(id: string) {
+    if (!editMediaForm.title.trim() || !editMediaForm.provenance.trim()) {
+      setError("史料標題及出處不可留空。");
+      return;
+    }
+    setEditMediaSaving(true);
+    setError(null);
+    try {
+      const res = await api.patch<{ item: DbqMediaItem }>(
+        `/api/teacher/dbq/media/${encodeURIComponent(id)}`,
+        {
+          stage: editMediaForm.stage,
+          topicId: editMediaForm.topicId,
+          sourceType: editMediaForm.sourceType,
+          title: editMediaForm.title.trim(),
+          provenance: editMediaForm.provenance.trim(),
+          yearLabel: editMediaForm.yearLabel.trim(),
+          visualSummary: editMediaForm.visualSummary.trim(),
+        },
+      );
+      setMediaItems((prev) => prev.map((m) => (m.id === id ? res.item : m)));
+      setEditingMediaId(null);
+      setAiNotice(`已更新史料「${res.item.title}」。`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "更新非文字史料資料失敗");
+    } finally {
+      setEditMediaSaving(false);
+    }
+  }
+
   async function handleDeleteMediaItem(id: string) {
     try {
       await api.delete(`/api/teacher/dbq/media/${encodeURIComponent(id)}`);
       setMediaItems((prev) => prev.filter((m) => m.id !== id));
       setMediaTotal((prev) => Math.max(0, prev - 1));
       setAiAttachedMediaIds((prev) => prev.filter((mid) => mid !== id));
+      if (editingMediaId === id) setEditingMediaId(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "移除非文字史料失敗");
     }
@@ -1679,12 +1743,15 @@ export function TeacherDbqManager() {
                   onChange={async (e) => {
                     const file = e.target.files?.[0];
                     if (!file) return;
+                    setLibUploading(true);
+                    setError(null);
                     try {
                       const uploaded = await uploadDbqImageFile(file, libTitle || file.name);
                       setLibAsset(uploaded);
                     } catch (err) {
                       setError(err instanceof Error ? err.message : "圖片上載失敗");
                     } finally {
+                      setLibUploading(false);
                       e.target.value = "";
                     }
                   }}
@@ -1730,8 +1797,16 @@ export function TeacherDbqManager() {
                   onChange={(e) => setLibCsvText(e.target.value)}
                 />
               </div>
-              <button type="submit" className="btn btn-primary btn-sm" disabled={libSaving}>
-                {libSaving ? "儲存中…" : "儲存至校本史料庫"}
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={libSaving || libUploading}
+              >
+                {libUploading
+                  ? "圖片上載中…"
+                  : libSaving
+                    ? "儲存中…"
+                    : "儲存至校本史料庫"}
               </button>
             </form>
 
@@ -2070,11 +2145,169 @@ export function TeacherDbqManager() {
                           <button
                             type="button"
                             className="btn btn-sm"
+                            onClick={() =>
+                              editingMediaId === item.id
+                                ? setEditingMediaId(null)
+                                : handleStartEditMedia(item)
+                            }
+                          >
+                            {editingMediaId === item.id ? "取消編輯" : "✏️ 編輯資料"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
                             onClick={() => void handleDeleteMediaItem(item.id)}
                           >
                             移除
                           </button>
                         </div>
+                        {editingMediaId === item.id && (
+                          <div className="mt-2 space-y-2 rounded-lg border border-blue-200 bg-blue-50/50 p-2.5 text-xs">
+                            <div className="grid gap-2 sm:grid-cols-3">
+                              <label className="space-y-0.5">
+                                <span className="font-semibold text-slate-700">學段</span>
+                                <select
+                                  className="input text-xs"
+                                  value={editMediaForm.stage}
+                                  onChange={(e) => {
+                                    const nextStage = e.target.value as DbqStage;
+                                    const stageTopics = topics.filter((t) =>
+                                      nextStage === "senior"
+                                        ? t.id.startsWith("hs-topic-")
+                                        : !t.id.startsWith("hs-topic-"),
+                                    );
+                                    setEditMediaForm((prev) => ({
+                                      ...prev,
+                                      stage: nextStage,
+                                      topicId: stageTopics.some((t) => t.id === prev.topicId)
+                                        ? prev.topicId
+                                        : (stageTopics[0]?.id ?? prev.topicId),
+                                    }));
+                                  }}
+                                >
+                                  <option value="junior">初中（S1–S3）</option>
+                                  <option value="senior">高中（DSE）</option>
+                                </select>
+                              </label>
+                              <label className="space-y-0.5">
+                                <span className="font-semibold text-slate-700">課題</span>
+                                <select
+                                  className="input text-xs"
+                                  value={editMediaForm.topicId}
+                                  onChange={(e) =>
+                                    setEditMediaForm((prev) => ({
+                                      ...prev,
+                                      topicId: e.target.value,
+                                    }))
+                                  }
+                                >
+                                  {topics
+                                    .filter((t) =>
+                                      editMediaForm.stage === "senior"
+                                        ? t.id.startsWith("hs-topic-")
+                                        : !t.id.startsWith("hs-topic-"),
+                                    )
+                                    .map((t) => (
+                                      <option key={t.id} value={t.id}>
+                                        {t.title}
+                                      </option>
+                                    ))}
+                                </select>
+                              </label>
+                              <label className="space-y-0.5">
+                                <span className="font-semibold text-slate-700">史料類型</span>
+                                <select
+                                  className="input text-xs"
+                                  value={editMediaForm.sourceType}
+                                  onChange={(e) =>
+                                    setEditMediaForm((prev) => ({
+                                      ...prev,
+                                      sourceType: e.target.value as DbqSourceType,
+                                    }))
+                                  }
+                                >
+                                  {DBQ_SOURCE_TYPES.map((st) => (
+                                    <option key={st} value={st}>
+                                      {DBQ_SOURCE_TYPE_LABELS[st]}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
+                            <label className="block space-y-0.5">
+                              <span className="font-semibold text-slate-700">標題</span>
+                              <input
+                                type="text"
+                                className="input w-full text-xs"
+                                value={editMediaForm.title}
+                                onChange={(e) =>
+                                  setEditMediaForm((prev) => ({ ...prev, title: e.target.value }))
+                                }
+                              />
+                            </label>
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              <label className="space-y-0.5">
+                                <span className="font-semibold text-slate-700">出處</span>
+                                <input
+                                  type="text"
+                                  className="input w-full text-xs"
+                                  value={editMediaForm.provenance}
+                                  onChange={(e) =>
+                                    setEditMediaForm((prev) => ({
+                                      ...prev,
+                                      provenance: e.target.value,
+                                    }))
+                                  }
+                                />
+                              </label>
+                              <label className="space-y-0.5">
+                                <span className="font-semibold text-slate-700">年份標示</span>
+                                <input
+                                  type="text"
+                                  className="input w-full text-xs"
+                                  value={editMediaForm.yearLabel}
+                                  onChange={(e) =>
+                                    setEditMediaForm((prev) => ({
+                                      ...prev,
+                                      yearLabel: e.target.value,
+                                    }))
+                                  }
+                                />
+                              </label>
+                            </div>
+                            <label className="block space-y-0.5">
+                              <span className="font-semibold text-slate-700">圖像／數據摘要</span>
+                              <textarea
+                                rows={2}
+                                className="input w-full text-xs"
+                                value={editMediaForm.visualSummary}
+                                onChange={(e) =>
+                                  setEditMediaForm((prev) => ({
+                                    ...prev,
+                                    visualSummary: e.target.value,
+                                  }))
+                                }
+                              />
+                            </label>
+                            <div className="flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => setEditingMediaId(null)}
+                              >
+                                取消
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={editMediaSaving}
+                                onClick={() => void handleSaveMediaEdit(item.id)}
+                              >
+                                {editMediaSaving ? "儲存中…" : "儲存修改"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );

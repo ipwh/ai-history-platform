@@ -157,6 +157,35 @@ export function essayQuestionFormatDefaultMarks(format: EssayQuestionFormat): nu
   return ESSAY_QUESTION_FORMAT_SPECS[format]?.defaultMarks ?? 25;
 }
 
+/** 初中階段較貼近課堂與校本評核的論述題型（保留全部 enum 相容性，供介面優先分組顯示） */
+export const ESSAY_JUNIOR_RECOMMENDED_TYPES: readonly EssayType[] = [
+  "factor-weighing",
+  "extent-evaluation",
+  "event-significance",
+  "comparison",
+];
+
+/**
+ * 回傳與指定學段及題型相容的題式規格，避免如「主因比較＋直述解釋」等自相矛盾的組合。
+ */
+export function compatibleEssayQuestionFormats(
+  stage: EssayPromptStage,
+  essayType: EssayType,
+): EssayQuestionFormat[] {
+  if (stage === "junior") {
+    return ["junior-short", "junior-structured", "empathy-writing"];
+  }
+  if (
+    essayType === "factor-weighing" ||
+    essayType === "extent-evaluation" ||
+    essayType === "watershed" ||
+    essayType === "role-weighing"
+  ) {
+    return ["standard", "two-part"];
+  }
+  return ["standard", "direct-discussion", "two-part"];
+}
+
 export const ESSAY_PROMPT_STAGES = ["junior", "senior"] as const;
 export const essayPromptStageSchema = z.enum(ESSAY_PROMPT_STAGES);
 export type EssayPromptStage = z.infer<typeof essayPromptStageSchema>;

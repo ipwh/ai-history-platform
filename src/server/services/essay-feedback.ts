@@ -40,6 +40,7 @@ import { getDb } from "../db/connection";
 import { requestGeminiJsonCompletion, requestJsonCompletion, type ChatMessage } from "../llm/chat-client";
 import { listStudentDistributableDocumentIds } from "../repositories/materials";
 import { ALL_CURRICULUM_TOPICS } from "../seed/curriculum";
+import { relatedTopicIds } from "../seed/stage-overlap";
 import { looksLikeGradingInstruction } from "./ai-grading";
 import { categorizeLlmError, logLlmUsage } from "./llm-usage";
 import { findTutorGrounding } from "./tutor-grounding";
@@ -605,8 +606,10 @@ export function collectEssayGroundingSources(
         maxSources: 4,
       },
     );
+    const allowedTopics = new Set(prompt.topicIds.flatMap((id) => relatedTopicIds(id)));
     for (let idx = 0; idx < grounding.passages.length; idx += 1) {
       const passage = grounding.passages[idx];
+      if (passage.topicId && !allowedTopics.has(passage.topicId)) continue;
       const sourceMeta = grounding.sources[idx];
       if (sources.length >= 4) break;
       const excerpt = (sourceMeta?.excerpt || passage.excerpt || passage.promptText).trim().slice(0, 60);
@@ -749,6 +752,25 @@ export function applyCalibratedBandGuardrails(input: {
   if (input.flags.weakOrImmatureComparison) {
     band = capBand(band, "solid-basic");
     capReasons.push("已處理雙方史實，但相對重要性比較仍屬簡略或未成熟（對應 D 級上限）。");
+  }
+
+  // 維度與總評區間一致性校準（避免出現兩項「待建立」卻仍顯示 D 級）
+  const allDimLevels = [
+    input.dimensions.argument.level,
+    input.dimensions.evidence.level,
+    input.dimensions.structure.level,
+  ];
+  const developingCount = allDimLevels.filter((l) => l === "developing").length;
+  const hasPersuasive = allDimLevels.some((l) => l === "persuasive");
+  if (developingCount === 3) {
+    band = capBand(band, "below-basic");
+    capReasons.push("三個評核維度均屬「待建立」，整體參考區間上限為待建立（U–F 級）。");
+  } else if (developingCount >= 2) {
+    band = capBand(band, "needs-improvement");
+    capReasons.push("有兩項評核維度屬「待建立」，整體參考區間上限為有待改善（E 級）。");
+  } else if (developingCount === 1 && !hasPersuasive) {
+    band = capBand(band, "solid-basic");
+    capReasons.push("尚有一項評核維度屬「待建立」，整體參考區間上限為基礎穩健（D 級）。");
   }
 
   // 升至「表現優良（B–A）」必須三維均達穩健以上、至少兩項具說服力且無遺漏時段
@@ -1365,13 +1387,28 @@ export async function evaluateEssaySubmission(input: {
         ? []
         : parsed.data.missingDimensions;
 
+    const narrativeText = [
+      parsed.data.bandRationale ?? "",
+      ...parsed.data.criticalRisks,
+    ].join(" ");
+    const inferredSevereFlag =
+      !parsed.data.diagnosticFlags.severeAnachronismOrConceptMisclassification &&
+      /(?:嚴重年代錯置|歸類錯誤|概念歸類錯置)/.test(narrativeText) &&
+      /(?:E\/F[–-]E|E\s*級封頂|封頂風險|封頂於\s*E)/.test(narrativeText);
+    const effectiveFlags: EssayDiagnosticFlags = inferredSevereFlag
+      ? {
+          ...parsed.data.diagnosticFlags,
+          severeAnachronismOrConceptMisclassification: true,
+        }
+      : parsed.data.diagnosticFlags;
+
     const guarded = applyCalibratedBandGuardrails({
       stage: input.stage,
       wordCount,
       prompt: input.prompt,
       rawBand: parsed.data.estimatedBand,
       dimensions: parsed.data.dimensions,
-      flags: parsed.data.diagnosticFlags,
+      flags: effectiveFlags,
       missingPeriods: parsed.data.missingPeriods,
       missingDimensions: parsed.data.missingDimensions,
       suspectedInjection,
@@ -1393,21 +1430,41 @@ export async function evaluateEssaySubmission(input: {
         ? `較上一版（V${input.previousSubmission.versionNo}，${input.previousSubmission.wordCount} 字），本版（V${input.previousSubmission.versionNo + 1}）字數為 ${wordCount} 字。`
         : null;
 
+    const sanitizeBandEnumTerms = (text: string): string =>
+      text
+        .replace(/\bbelow[-_ ]basic\b/gi, "待建立")
+        .replace(/\bneeds[-_ ]improvement\b/gi, "有待改善")
+        .replace(/\bsolid[-_ ]basic\b/gi, "基礎穩健")
+        .replace(/\bdeveloping\b/gi, "待建立")
+        .replace(/\bemerging\b/gi, "初具雛形")
+        .replace(/\bsolid\b/gi, "穩健")
+        .replace(/\bpersuasive\b/gi, "具說服力");
+
+    const normalizedDimensions =
+      guarded.estimatedBand === "below-basic" && effectiveFlags.offTopic
+        ? {
+            argument: { ...parsed.data.dimensions.argument, level: "developing" as const },
+            evidence: { ...parsed.data.dimensions.evidence, level: "developing" as const },
+            structure: parsed.data.dimensions.structure,
+          }
+        : parsed.data.dimensions;
+
     const adjustedBandRationale =
       guarded.estimatedBand &&
       parsed.data.estimatedBand &&
       BAND_RANK[guarded.estimatedBand] < BAND_RANK[parsed.data.estimatedBand] &&
       guarded.bandCapReasons.length > 0
-        ? `${parsed.data.bandRationale ? `${parsed.data.bandRationale} ` : ""}（經評核規則覆核，最終區間調整為「${ESSAY_GRADE_BAND_META[guarded.estimatedBand].label}」：${guarded.bandCapReasons[0]}）`.slice(
-            0,
-            500,
-          )
-        : parsed.data.bandRationale;
+        ? sanitizeBandEnumTerms(
+            `${parsed.data.bandRationale ? `${parsed.data.bandRationale} ` : ""}（經評核規則覆核，最終區間調整為「${ESSAY_GRADE_BAND_META[guarded.estimatedBand].label}」：${guarded.bandCapReasons[0]}）`,
+          ).slice(0, 500)
+        : parsed.data.bandRationale
+          ? sanitizeBandEnumTerms(parsed.data.bandRationale)
+          : null;
 
     const feedback = essayFeedbackSchema.parse({
       stage: input.stage,
-      summary: parsed.data.summary,
-      dimensions: parsed.data.dimensions,
+      summary: sanitizeBandEnumTerms(parsed.data.summary),
+      dimensions: normalizedDimensions,
       strengths: parsed.data.strengths,
       criticalRisks: parsed.data.criticalRisks,
       revisionTasks: parsed.data.revisionTasks,
