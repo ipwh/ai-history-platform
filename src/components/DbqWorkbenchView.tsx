@@ -42,7 +42,11 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [lightboxImage, setLightboxImage] = useState<{ url: string; alt: string } | null>(null);
+  const [lightboxImage, setLightboxImage] = useState<{
+    url: string;
+    alt: string;
+    translation?: string;
+  } | null>(null);
   const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
   const [inquiryNotes, setInquiryNotes] = useState<Record<string, string>>({});
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -230,6 +234,9 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                           setLightboxImage({
                             url: src.imageUrl!,
                             alt: display.imageAltText,
+                            ...(display.showImageTextTranslation && src.imageTextTranslation
+                              ? { translation: src.imageTextTranslation }
+                              : {}),
                           })
                         }
                         className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left"
@@ -292,7 +299,12 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                     <p className="whitespace-pre-line text-sm leading-relaxed">{src.content}</p>
                   )}
                   {display.showImageTextTranslation && (
-                    <p className="whitespace-pre-line text-sm">圖中文字中譯：{src.imageTextTranslation}</p>
+                    <div className="rounded-lg border border-sky-200 bg-sky-50/75 px-3 py-2 text-xs leading-relaxed text-sky-950">
+                      <p className="font-semibold text-sky-900">
+                        🔤 圖中英文／外文標籤中譯對照：
+                      </p>
+                      <p className="mt-0.5 whitespace-pre-line">{src.imageTextTranslation}</p>
+                    </div>
                   )}
                   {src.sourceNote && (display.showChart || display.showTable) && (
                     <p className="text-meta">註：{src.sourceNote}</p>
@@ -688,8 +700,16 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
             <img
               src={lightboxImage.url}
               alt={lightboxImage.alt}
-              className="max-h-[78vh] w-auto object-contain"
+              className="max-h-[68vh] w-auto object-contain"
             />
+            {lightboxImage.translation && (
+              <div className="rounded-lg border border-sky-200 bg-sky-50/90 px-3 py-2 text-xs leading-relaxed text-sky-950">
+                <p className="font-semibold text-sky-900">
+                  🔤 圖中英文／外文標籤中譯對照：
+                </p>
+                <p className="mt-0.5 whitespace-pre-line">{lightboxImage.translation}</p>
+              </div>
+            )}
           </div>
         </div>
       )}

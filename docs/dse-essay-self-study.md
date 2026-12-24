@@ -1,6 +1,6 @@
 # 歷史科論述題自學功能（設計與運作文件）
 
-**版本**：2026-12-23（Migrations `0036`、`0038`、`0039` ＋ **154 題**雙軌示範題庫〔高中 **79 題** ＋ 初中 **75 題**〕／六大題型 × 6 種 `questionFormat` 題式覆蓋（`standard`、`direct-discussion`、`two-part`、`junior-short`、`junior-structured`、`empathy-writing`，其中 `two-part`／`direct-discussion`／`empathy-writing` 各 ≥ 3 題，各題式 `maxMarks` 依 25／6／8 分規格寫入 metadata）／`/advanced` 切換卡更名為「論述題」與「📚 平台精選題庫」主視覺重整／**直接作答模式**（`?mode=direct`）／**階段一審題拆解文字精簡**／**紙筆作答拍照 OCR 轉錄**（`POST /api/handwriting/ocr`）／**分階段審題與大綱 AI 選擇題（MCQ）引導**（`GET /api/essay/prompts/[promptId]/stage-mcq`）／**PEEL 思考教學移至階段二論綱，階段三保留 PEEL／駁論組段器**／**階段四自動轉移分段**／**AI 生成題錨點教材依據檢索 500 修復**／**初中批改徹底清除 DSE 等級術語、`standard` 單一論述與跨課題必答要求對齊**）
+**版本**：2026-12-24（Migrations `0036`、`0038`、`0039` ＋ **154 題**雙軌示範題庫〔高中 **79 題** ＋ 初中 **75 題**〕／六大題型 × 6 種 `questionFormat` 題式覆蓋（`standard`、`direct-discussion`、`two-part`、`junior-short`、`junior-structured`、`empathy-writing`）／`/advanced` 切換卡更名為「論述題」與「📚 平台精選題庫」主視覺重整／直接作答模式（`?mode=direct`）／紙筆作答拍照 OCR 轉錄／分階段審題與大綱 AI 選擇題引導／階段四自動轉移分段／**12 輪進階模擬修正：全欄位英文 enum 淨化、`strengths` 史實錯誤防護、初中建議篇幅與第二人稱「你」統一、初中教材檢索隔離 `hs-` 課題、`九十五條論綱` 詞條更正與選單雙重括號修復**）
 **適用對象**：名冊內中四至中六（4／5／6 年級）中文組學生及教師／管理員使用完整四階段（`full`，高中課題 `hs-topic-1`–`hs-topic-5`）；所有已完成名冊核對的中一至中三（1／2／3 年級）學生使用「初中論述自學」模式（內部模式代號 `s3-bridge`，開放階段一審題拆解與階段三單段 PEEL 精練，並嚴格限定使用初中課題 `topic-1`–`topic-12`）；未列入名冊或名單以外高中班別者不可進入且回傳 `403`／`401`。
 **功能狀態**：已全面開放（導覽列、頁面標題、工作台、學習記錄、學伴返回連結及教師管理介面）。
 

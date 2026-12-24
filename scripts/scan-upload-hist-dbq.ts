@@ -63,7 +63,6 @@ function parseCliArgs(argv: string[]): CliArgs {
     includeSchoolImages: true,
     includeSchoolDocx: true,
     includePublisherRefs: true,
-    includeExhibitionPhotos: false,
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -81,8 +80,6 @@ function parseCliArgs(argv: string[]): CliArgs {
       adminToken = argv[++i];
     } else if (arg === "--verify") {
       verify = true;
-    } else if (arg === "--include-exhibition") {
-      options.includeExhibitionPhotos = true;
     } else if (arg === "--no-publisher") {
       options.includePublisherRefs = false;
     } else if (arg === "--dry-run") {

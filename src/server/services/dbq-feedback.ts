@@ -653,20 +653,33 @@ export function applyDbqSubCalibratedGuardrail(input: {
       /態度|立場|語氣/.test(sub.question) &&
       /正面|負面/.test(trimmed) &&
       !hasPreciseAttitudeWord;
+    const isSourceEvalQuestion =
+      /有用性|局限|可信|價值|多大程度上.*理解|能否充分反映/.test(sub.question);
+    const isPurposeQuestion =
+      /(?:作者|漫畫家|海報|宣傳|寫作|出版|發表|製圖).{0,6}(?:目的|意圖)|(?:主要|真正|背後)目的|意圖為何|出於甚麼目的/.test(
+        sub.question,
+      );
+    const isRegimeNatureQuestion =
+      /(?:本質|性質)/.test(sub.question) &&
+      !/資料\s*[A-Z一二三甲乙丙]?\s*的?性質/.test(sub.question) &&
+      !isSourceEvalQuestion;
+
     if (hasVagueAttitudeOnly) {
       strategyTipKey = "vague-attitude-word";
-    } else if (/目的|意圖/.test(sub.question)) {
-      strategyTipKey = "purpose-missing-direction";
-    } else if (/用語/.test(sub.question) && /論據|理據/.test(sub.question)) {
-      strategyTipKey = "language-vs-argument-confusion";
-    } else if (/本質|性質/.test(sub.question)) {
-      strategyTipKey = "nature-vs-feature-confusion";
     } else if (
       hasNumericDataInSub &&
       /趨勢|變化|數據|比重|百分比|圖表|統計/.test(sub.question)
     ) {
       strategyTipKey = "data-no-figure";
-    } else if (hasCartoonOrPosterInSub && hasSourceCue && !/有用性|局限|可信|價值/.test(sub.question)) {
+    } else if (isPurposeQuestion) {
+      strategyTipKey = "purpose-missing-direction";
+    } else if (/用語/.test(sub.question) && /論據|理據/.test(sub.question)) {
+      strategyTipKey = "language-vs-argument-confusion";
+    } else if (isRegimeNatureQuestion) {
+      strategyTipKey = "nature-vs-feature-confusion";
+    } else if (isSourceEvalQuestion) {
+      strategyTipKey = "source-eval-balance";
+    } else if (hasCartoonOrPosterInSub && hasSourceCue) {
       strategyTipKey = "cartoon-missing-analogy";
     } else if (!hasSourceCue) {
       strategyTipKey = "missing-source-clue";
@@ -715,15 +728,26 @@ export function collectDbqGroundingSources(
     const studentLevel = topic?.level ?? (prompt.stage === "junior" ? 2 : 4);
     const queryText = [
       prompt.title,
+      ...prompt.sources.map((s) => s.title),
       ...prompt.subQuestions.map((q) => q.question),
       ...Object.values(answers),
     ]
       .join("\n")
       .slice(0, 900);
 
+    const extraTerms = Array.from(
+      new Set(
+        [prompt.title, ...prompt.sources.map((s) => s.title)]
+          .flatMap((t) => t.split(/[：:、，,與及和（）()\s—–\-]+/))
+          .map((t) => t.trim())
+          .filter((t) => t.length >= 2 && !/^(?:資料|漫畫|海報|圖表|對照|時期|發展)$/.test(t)),
+      ),
+    ).slice(0, 12);
+
     const grounding = findTutorGrounding(queryText, [], undefined, {
       preferredTopicId: prompt.topicId,
       studentLevel,
+      extraTerms,
       maxSources: 3,
     });
 

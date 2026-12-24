@@ -534,8 +534,8 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
     scope: "課題5",
   },
   {
-    canonical: "九十五條論證",
-    aliases: ["九十五條", "九十五條提綱", "ninety-five theses"],
+    canonical: "九十五條論綱",
+    aliases: ["九十五條", "九十五條提綱", "九十五條論證", "ninety-five theses"],
     category: "event",
     scope: "課題5",
   },

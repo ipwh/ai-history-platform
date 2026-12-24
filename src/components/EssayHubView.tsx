@@ -675,11 +675,15 @@ export function EssayHubView({
                       value={effectiveAiQuestionFormat}
                       onChange={(e) => setAiQuestionFormat(e.target.value as EssayQuestionFormat)}
                     >
-                      {stageQuestionFormats.map((fmt) => (
-                        <option key={fmt} value={fmt}>
-                          {ESSAY_QUESTION_FORMAT_LABELS[fmt]}（{ESSAY_QUESTION_FORMAT_SPECS[fmt].defaultMarks} 分）
-                        </option>
-                      ))}
+                      {stageQuestionFormats.map((fmt) => {
+                        const label = ESSAY_QUESTION_FORMAT_LABELS[fmt];
+                        const marks = ESSAY_QUESTION_FORMAT_SPECS[fmt].defaultMarks;
+                        return (
+                          <option key={fmt} value={fmt}>
+                            {label.includes("分）") ? label : `${label}（${marks} 分）`}
+                          </option>
+                        );
+                      })}
                     </select>
                   </label>
                 </div>

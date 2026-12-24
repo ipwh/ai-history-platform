@@ -314,16 +314,6 @@ describe("HIST 資料夾 DBQ 素材掃描、DOCX 擷取、出版社隔離及 GCS
       DEFAULT_HIST_SCAN_OPTIONS,
     );
     expect(exhibDefault.track).toBe("skip");
-
-    const exhibIncluded = classifyHistDbqFile(
-      {
-        relativePath: "HIST/初中/課題8 直至二十世紀初香港的成長與發展/old files/太古「信望香港 信望未來」展覽/PXL_20210829_030159368.jpg",
-        size: 560641,
-      },
-      { ...DEFAULT_HIST_SCAN_OPTIONS, includeExhibitionPhotos: true },
-    );
-    expect(exhibIncluded.track).toBe("media-image");
-    expect(exhibIncluded.topicId).toBe("topic-8");
   });
 
   it("import-docx API 擷取 DOCX 內嵌圖像與數據表、自動產生 SVG 圖表，並支援重複去重與批次核實", async () => {

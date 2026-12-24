@@ -57,7 +57,7 @@
    - **第五階段圖像擴充（60 項）**：新增中日甲午戰爭、日俄戰爭、抗日戰爭及國共內戰地圖，對應高中中國及日本相關課題；索引已按 Commons 檔案頁公有領域／CC0 標示及圖片格式篩選，教師仍須核實授權適用性、地圖內容與原始製圖年份。
    - **其他網站的權利狀態**：Chinese Posters 表明須自行處理圖像版權；Flickr Commons 的「無已知版權限制」亦不等於確定公有領域。香港圖片檔案及一般免費圖片網站可作線索，但免費瀏覽不代表圖像可自由再用；必須逐項核對原作者、來源及香港適用權利，不會自動匯入。
    - 第二至第五階段新增的 697 個檔案索引按公有領域／CC0 及可匯入格式（JPEG／PNG／GIF／WebP）篩選，未按長邊 1,600、短邊 900 像素門檻篩選，部分原檔解析度較低；第一階段新增的 24 個檔案索引則符合上述解析度門檻，既有索引尚未全部按此門檻核對，不能視為全數符合高解像度要求。
-   - **英文圖片譯註**：部分具體檔案附有圖中文字的中文譯註；啟用視覺模型時，其他實圖亦可產生譯註。系統要求只翻譯可見原文、不作畫面分析或洩露答案，但 AI 可能出錯，須由教師對照原文核實。未成功附圖的文字模式不會採用 AI 猜測的譯註；二戰海報中的「聯合國家」指戰時盟國，並不一定指戰後成立的聯合國組織。
+   - **英文圖片譯註**：部分具體檔案附有圖中文字的中文譯註；啟用視覺模型（`usedVision === true`）時，規則 `3b` 強制要求以「`原文：繁體中文譯文`」逐項對照翻譯任何清楚可辨之英文／外文標題、對話或小字標籤，並於主生成未填寫時由 `backfillMissingImageTextTranslations()` 單獨補漏（純中文／無字圖像回傳 `NONE` 不寫入；文字降級模式絕不猜測）。學生端 [DbqWorkbenchView.tsx](../src/components/DbqWorkbenchView.tsx) 以藍色對照框（`🔤 圖中英文／外文標籤中譯對照：`）同時呈現於圖片下方與放大燈箱內，方便學生直接比對小字。二戰海報中的「聯合國家」指戰時盟國，並不一定指戰後成立的聯合國組織。
    - **校本非文字史料庫（`dbq_media_library`）**：教師可在 `/teacher/dbq` 選擇本機圖片、DOCX、CSV／TSV 或資料夾；普通檔案可指定階段及課題。所有單張與批次圖片上載於前端會自動壓縮超過 4 MB 之非 GIF 圖片（轉 JPEG、最長邊 2000px、品質 0.85），後端驗證上限為 5 MB。DOCX 上限 15 MB，按文件順序擷取最多 15 張合資格內嵌圖片（每張 4 KB–5 MB）及 8 個表格，不支援 PDF。出版社題庫及歷屆試題會按路徑、檔名及 DOCX 文字特徵攔截，不會透過一般圖像／表格匯入端點繞過隔離；請勿上載學生個人資料。圖片及相關脈絡會送往已設定的 AI 服務，初篩可指出適切性和可見疑點，但不能證明圖片真偽、來源、年份或授權。新流程不會自動開放或刪除，教師須核對後逐項或確認批次開放。當啟用 `fixGenericMetadata: true`（教師端預設）時，AI 讀圖會自動修復無意義校內出處標籤（如「校本教材」「校本考試卷」「DOCX」「Screenshots」）、異常或疑似試卷／上載年份（如 `date QS:`、`original upload date`、`2014–2029`）、未翻譯之純英文標題（`isUntranslatedEnglishTitle`），以及於高信心（`confidence === "high"`）下覆蓋與建議歷史年份明顯矛盾的繼承年份標籤（`hasTitleYearConflict`），同時保留真實具體歷史出處與已核實項目的學生開放狀態。視覺服務不可用、圖片無法讀取或大於 5 MB 時需人手覆核。只有開放後，學生端 AI 出題才能配對素材。
    - **白名單官網文字參考**（[dbq-web-sources.ts](../src/server/services/dbq-web-sources.ts)）：在啟用 `TUTOR_WEB_SUPPLEMENT_ENABLED` 及搜尋供應商（主要／後備 `Brave → DeepSeek`）就緒時，教師與學生端 AI 生成 DBQ 可參考白名單權威官網的**文字摘錄**並標註 `sourceUrl` 出處（**僅限文字補充，不會直接抓取外部網站圖片**）。透過 [tutor-web-supplement.ts](../src/server/services/tutor-web-supplement.ts) 新增之可選 `maxBudgetMs` 參數，DBQ 出題採用獨立的 **5,000 ms** 搜尋與抓取預算（學伴即時對話維持 2,000 ms 上限），並於 `GET /api/dbq/prompts` 回報 `aiCapabilities.webSourcesEnabled`。
 3. **初中 BD 答題鷹架（`scaffold`）**：
@@ -65,7 +65,7 @@
 4. **高中逐步史料摘錄筆記（`inquirySteps`）**：
    - 多史料題組提供可摺疊「🧭 逐步史料摘錄筆記」，協助學生在動筆前先逐則歸納線索與立場。
 5. **錯誤觸發微攻略卡與教材溯源**（[history-scaffolds.ts](../src/lib/history-scaffolds.ts)）：
-   - 批改後按分題診斷自動配發 7 款微攻略卡（例如 `missing-source-clue`、`missing-personal-knowledge`、`missing-second-source`、`cartoon-no-visual-clue`、`comparison-no-criterion`、`verbatim-copy`、`data-no-figure`）。
+   - 批改後按分題診斷自動配發微攻略卡（含 `missing-source-clue`、`missing-personal-knowledge`、`missing-second-source`、`cartoon-no-visual-clue`、`comparison-no-criterion`、`verbatim-copy`、`data-no-figure`、`source-eval-balance` 等）；收緊正則避免「數目的／資料的性質」誤觸目的／本質微卡，並於 `collectDbqGroundingSources` 納入各則資料標題與 `extraTerms` 提升子主題教材檢索準確率。
    - 顯示 `capReasons`（校準限制標籤）、`verbatimCopyWarning`（過度照抄提示）及「📚 批改參照之校本教材」（`groundingSources`，每段節錄上限 60 字）。
 
 ---

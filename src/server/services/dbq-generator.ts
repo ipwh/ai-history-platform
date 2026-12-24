@@ -393,14 +393,26 @@ export function normalizeGeneratedDbqPayload(
         typeof src.sourceUrl === "string" && src.sourceUrl.trim().startsWith("https://")
           ? src.sourceUrl.trim()
           : undefined;
-      const parsedTable = src.tableData ? dbqSourceTableSchema.safeParse(src.tableData) : null;
+      const stripPua = (text: string) =>
+        text.replace(/[\uE000-\uF8FF]/g, "").replace(/\s{2,}/g, " ").trim();
+      const rawParsedTable = src.tableData ? dbqSourceTableSchema.safeParse(src.tableData) : null;
+      const parsedTable = rawParsedTable?.success
+        ? {
+            success: true as const,
+            data: {
+              ...rawParsedTable.data,
+              headers: rawParsedTable.data.headers.map(stripPua),
+              rows: rawParsedTable.data.rows.map((row) => row.map(stripPua)),
+            },
+          }
+        : rawParsedTable;
       const coercedChart = src.chartData ? coerceLooseChartData(src.chartData) : null;
       const baseSource: DbqSource = {
         label,
-        title,
-        provenance,
+        title: stripPua(title),
+        provenance: stripPua(provenance),
         ...(provenanceMeta ? { provenanceMeta } : {}),
-        content,
+        content: stripPua(content),
         sourceType,
         ...(imageCaption ? { imageCaption } : {}),
         ...(imageUrl ? { imageUrl } : {}),
@@ -756,15 +768,32 @@ export function pickVerifiedMediaForSubSkills(
   subSkills?: DbqSubSkill[],
   customFocus?: string,
   requiredScope?: string,
+  preferredDataFormat?: DbqDataFormat,
 ): DbqMediaItem | null {
   if (items.length === 0) return null;
 
   const deduped = deduplicateMediaCandidates(items);
   if (deduped.length === 0) return null;
 
-  const wantsData = Boolean(subSkills?.includes("data-trend")) && !subSkills?.includes("cartoon-reading");
+  const wantsChartFormat =
+    preferredDataFormat === "line" ||
+    preferredDataFormat === "bar" ||
+    preferredDataFormat === "horizontal-bar" ||
+    preferredDataFormat === "stacked-bar" ||
+    preferredDataFormat === "pie";
+  const wantsData =
+    wantsChartFormat ||
+    preferredDataFormat === "table" ||
+    (Boolean(subSkills?.includes("data-trend")) && !subSkills?.includes("cartoon-reading"));
   let pool = deduped;
-  if (subSkills?.includes("cartoon-reading")) {
+  if (wantsChartFormat) {
+    const exactChartType = deduped.filter(
+      (i) => Boolean(i.chartData) && i.chartData?.chartType === preferredDataFormat,
+    );
+    const anyChart = deduped.filter((i) => Boolean(i.chartData));
+    if (exactChartType.length > 0) pool = exactChartType;
+    else if (anyChart.length > 0) pool = anyChart;
+  } else if (subSkills?.includes("cartoon-reading")) {
     const cartoonsAndPosters = deduped.filter(
       (i) => Boolean(i.assetId) && (i.sourceType === "cartoon" || i.sourceType === "poster"),
     );
@@ -900,6 +929,7 @@ function collectNonTextDirectives(
         input.subSkills,
         [requiredScope, input.customFocus].filter(Boolean).join(" "),
         requiredScope,
+        input.preferredDataFormat,
       );
       if (picked) {
         pushDirective({
@@ -953,19 +983,21 @@ function collectNonTextDirectives(
     });
   }
 
-  const hasDataDirective = directives.some(
-    (d) =>
-      d.sourceType === "table" ||
-      d.sourceType === "chart" ||
-      Boolean(d.tableData || d.chartData),
-  );
-  const wantsSpecificDataFormat =
-    input.preferredDataFormat === "table" ||
+  const wantsChartDataFormat =
     input.preferredDataFormat === "line" ||
     input.preferredDataFormat === "bar" ||
     input.preferredDataFormat === "horizontal-bar" ||
     input.preferredDataFormat === "stacked-bar" ||
     input.preferredDataFormat === "pie";
+  const hasDataDirective = wantsChartDataFormat
+    ? directives.some((d) => d.sourceType === "chart" || Boolean(d.chartData))
+    : directives.some(
+        (d) =>
+          d.sourceType === "table" ||
+          d.sourceType === "chart" ||
+          Boolean(d.tableData || d.chartData),
+      );
+  const wantsSpecificDataFormat = input.preferredDataFormat === "table" || wantsChartDataFormat;
   if (!hasDataDirective && wantsSpecificDataFormat && directives.length < maxDirectives) {
     const scopedStats = selectVerifiedStatsForTopic(
       topicId,
@@ -1175,7 +1207,7 @@ function buildDbqGeneratorMessages(input: {
           "3b. 本題組未附真實圖像且目前無法自動生成漫畫圖片，嚴禁把 `sourceType` 設為 `cartoon`、`poster`、`photo`、`map` 或以純文字描寫虛構漫畫畫面；請一律使用 `text`、`speech`、`dialogue`、`table` 或 `chart` 史料。",
         ]
       : [
-          "3b. 凡涉及政治漫畫或歷史海報，`sourceType` 必須設為 `\"cartoon\"` 或 `\"poster\"`。學生端不顯示 `content` 或 `imageAlt` 畫面分析；如已附上實圖且圖中有清楚可辨的英語，可在 `imageTextTranslation` 填寫圖中文字的簡短繁體中文譯註，僅翻譯可見原文，勿解釋象徵、態度或答案；看不清、沒有英語或未附實圖時省略該欄，絕不可猜測。若須由 AI 新繪漫畫，請優先採用純視覺敘事，避免密集或長句標語；確需極簡標籤時最多 2 個、每個 2–4 字。分題與評分要點引用的線索須是圖中直接可見的元素。",
+          "3b. 凡涉及政治漫畫或歷史海報，`sourceType` 必須設為 `\"cartoon\"` 或 `\"poster\"`。學生端不顯示 `content` 或 `imageAlt` 畫面分析；**如已附上實圖且圖中有任何清楚可辨的英文或其他外文標題、對話、圖說或小字標籤（例如國家縮寫、人名、藥箱／紙牌／旗幟上的字樣），必須在 `imageTextTranslation` 以「原文：繁體中文譯文」逐項列出對照譯註**，讓學生可直接比對小字標籤；僅翻譯可見原文，嚴禁解釋象徵、態度或洩露答案；只有確認完全沒有英文／外文、看不清或未附實圖時才省略該欄，絕不可猜測。若須由 AI 新繪漫畫，請優先採用純視覺敘事，避免密集或長句標語；確需極簡標籤時最多 2 個、每個 2–4 字。分題與評分要點引用的線索須是圖中直接可見的元素。",
         ]),
     "3c. 若使用 `chart`／`table` 史料，**學生端只會看見系統繪製的圖表（`chartData`）或表格（`tableData`），絕對不會顯示 `content` 文字說明**！因此分題與 `markingPoints` 引用的每項數據、趨勢、地區、類別或比較項目，必須 100% 實際存在於 `chartData` 或 `tableData` 內；**嚴禁在 `content` 寫出圖表沒有的補充描述（例如「圖中另標示……」）**。嚴禁把校本教學筆記的純文字歸納摘要表冒充為 `sourceType: \"table\"`（統計數據表）；`table` 必須包含真實歷史統計數據（年份、數值、單位）或具簡短明確欄名（`headers` 每格 ≤ 12 字）的結構化對照表，不可把第一列資料寫進 `headers`，亦不可把多項內容無分隔黏連。若要同時呈現多維度指標、不同單位或文字補充，請改用 `sourceType: \"table\"` 並提供完整 `tableData: { headers, rows }`。",
     "3d. 若使用 `speech`（演說／文告）或 `dialogue`（人物對話／書信）史料，內文必須採用真實**第一人稱原聲改寫**（如「我／我們／本人／諸位／國民」），嚴禁寫成第三人稱課本敘述（例如「美國總統威爾遜認為……他在巴黎和會中提倡……」）；且出處年份必須與內文提及的一切事件時序完全一致（例如 1918 年的演說絕不可提及 1919 年才召開的巴黎和會）。",
@@ -1239,10 +1271,10 @@ function buildDbqGeneratorMessages(input: {
       ? `伺服器端題型結構參考（僅參考配分層級與問法角度，嚴禁照抄任何內容）：\n${refStructureBlock}`
       : "",
     input.preferredDataFormat && input.preferredDataFormat !== "auto"
-      ? `指定數據呈現方式：${DBQ_DATA_FORMAT_LABELS[input.preferredDataFormat]}（請在有真實史實或教材數據支撐的前提下，將其中一則資料設計為 ${
+      ? `指定數據呈現方式：${DBQ_DATA_FORMAT_LABELS[input.preferredDataFormat]}（請在有真實史實或教材統計數據支撐的前提下，將其中一則資料設計為 ${
           input.preferredDataFormat === "table"
             ? '`sourceType: "table"` 並附上完整 `tableData: { headers, rows }`'
-            : `\`sourceType: "chart"\` 並設定 \`chartData.chartType: "${input.preferredDataFormat}"\``
+            : `\`sourceType: "chart"\` 並設定 \`chartData.chartType: "${input.preferredDataFormat}"\`；嚴禁將純文字大事表年份硬轉為 0/1 事件計數折線圖，若無真實統計數列則請優先採用上述已核實統計資料或維持文字／表格史料`
         }）。`
       : "",
     input.customFocus?.trim() ? `指定命題焦點：${input.customFocus.trim()}` : "",
@@ -1636,6 +1668,49 @@ function buildMockGeneratedDbqDraft(input: {
   };
 }
 
+export async function backfillMissingImageTextTranslations(input: {
+  sources: DbqSource[];
+  visionImages: ChatImageAttachment[];
+  usedVision: boolean;
+  nonTextDirectives: Pick<NonTextDirective, "slotIndex" | "slotLabel" | "title">[];
+  translateFn: (image: ChatImageAttachment, sourceTitle: string) => Promise<string | undefined>;
+}): Promise<DbqSource[]> {
+  if (!input.usedVision || input.visionImages.length === 0) return input.sources;
+
+  const updated = [...input.sources];
+  for (let index = 0; index < updated.length; index += 1) {
+    const source = updated[index];
+    const isVisual =
+      source.sourceType === "cartoon" ||
+      source.sourceType === "poster" ||
+      source.sourceType === "photo" ||
+      source.sourceType === "map";
+    if (!isVisual || source.imageTextTranslation?.trim()) continue;
+    const directive = input.nonTextDirectives.find((item) => item.slotIndex === index);
+    if (!directive) continue;
+    const attached = input.visionImages.find(
+      (img) => img.label === `${directive.slotLabel}：${directive.title}`,
+    );
+    if (!attached) continue;
+    try {
+      const translation = await input.translateFn(attached, source.title);
+      const cleaned = translation?.trim();
+      if (
+        cleaned &&
+        !/^(?:none|n\/a|nil|無|沒有|不適用)$/i.test(cleaned.replace(/[。，.\s]/g, ""))
+      ) {
+        updated[index] = {
+          ...source,
+          imageTextTranslation: stripMarkdownArtifacts(cleaned).slice(0, 600),
+        };
+      }
+    } catch (err) {
+      console.warn("[dbq-generator] image text translation backfill failed:", err);
+    }
+  }
+  return updated;
+}
+
 export async function generateDbqPromptDraft(
   input: GenerateDbqDraftInput,
 ): Promise<GenerateDbqDraftOutcome> {
@@ -2011,18 +2086,63 @@ export async function generateDbqPromptDraft(
         errorType: null,
       });
 
+      const baseSources = validatedData.sources.map((source, index) => {
+        const directive = nonTextDirectives.find((item) => item.slotIndex === index);
+        const attached = directive && visionImages.some(
+          (image) => image.label === `${directive.slotLabel}：${directive.title}`,
+        );
+        if (usedVision && attached) return source;
+        const withoutTranslation = { ...source };
+        delete withoutTranslation.imageTextTranslation;
+        return withoutTranslation;
+      });
+
+      const backfilledSources = usedVision
+        ? await backfillMissingImageTextTranslations({
+            sources: baseSources,
+            visionImages,
+            usedVision,
+            nonTextDirectives,
+            translateFn: async (image, sourceTitle) => {
+              const v = config.visionLlm;
+              const vOpts = {
+                apiKey: v.apiKey ?? "",
+                baseUrl: v.baseUrl!,
+                model: v.model!,
+                authMode:
+                  v.provider === "vertex-gemini" ? ("vertex-adc" as const) : ("api-key" as const),
+                timeoutMs: Math.min(Math.max(config.llm.requestTimeoutMs, 25_000), 40_000),
+                maxTokens: 512,
+                thinking: null,
+                reasoningEffort: null,
+                emptyContentRetries: 1,
+                temperature: 0.1,
+              };
+              const translateMsgs: ChatMessage[] = [
+                {
+                  role: "system",
+                  content:
+                    "你是香港歷史科圖像文字翻譯員。請細看附圖，只提取圖中清楚可辨的英文或其他外文標題、對話、圖說及小字標籤，並以繁體中文輸出 JSON：{\"translation\": \"...\"}。若有任何外文，格式須逐項列為「原文：中文譯文」（以換行或；分隔），嚴禁解釋象徵、人物態度或洩露任何答案。若圖中只有中文或沒有可辨文字，請回傳 {\"translation\": \"NONE\"}。",
+                },
+                {
+                  role: "user",
+                  content: `歷史圖像標題：${sourceTitle}\n請逐項列出圖中英文／外文標籤及繁體中文譯文。`,
+                  images: [image],
+                },
+              ];
+              const res =
+                v.provider === "openai-compatible"
+                  ? await requestJsonCompletion(vOpts, translateMsgs, "dbq-image-translation")
+                  : await requestGeminiJsonCompletion(vOpts, translateMsgs);
+              const payload = res.data as { translation?: unknown } | null;
+              return typeof payload?.translation === "string" ? payload.translation : undefined;
+            },
+          })
+        : baseSources;
+
       draftData = {
         ...validatedData,
-        sources: validatedData.sources.map((source, index) => {
-          const directive = nonTextDirectives.find((item) => item.slotIndex === index);
-          const attached = directive && visionImages.some(
-            (image) => image.label === `${directive.slotLabel}：${directive.title}`,
-          );
-          if (usedVision && attached) return source;
-          const withoutTranslation = { ...source };
-          delete withoutTranslation.imageTextTranslation;
-          return withoutTranslation;
-        }),
+        sources: backfilledSources,
       };
     } catch (error) {
       console.warn("[dbq-generator] LLM generation failed, falling back to deterministic:", error);

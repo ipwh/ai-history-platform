@@ -11,14 +11,12 @@ export interface HistScanOptions {
   includeSchoolImages: boolean;
   includeSchoolDocx: boolean;
   includePublisherRefs: boolean;
-  includeExhibitionPhotos: boolean;
 }
 
 export const DEFAULT_HIST_SCAN_OPTIONS: HistScanOptions = {
   includeSchoolImages: true,
   includeSchoolDocx: true,
   includePublisherRefs: true,
-  includeExhibitionPhotos: false,
 };
 
 export interface HistScanInput {
@@ -262,23 +260,7 @@ export function classifyHistDbqFile(
     }
 
     if (EXHIBITION_PHOTO_PATTERN.test(normalizedPath)) {
-      if (!options.includeExhibitionPhotos) {
-        return skipped("太古展覽實拍照片（可在選項中勾選納入）");
-      }
-      return {
-        relativePath: normalizedPath,
-        fileName,
-        ext,
-        size: input.size,
-        track: "media-image",
-        stage: "junior",
-        topicId: "topic-8",
-        sourceType: "photo",
-        title: `太古「信望香港」展覽照片（${cleanTitle}）`.slice(0, 150),
-        provenance: "校本展覽歷史照片（太古「信望香港 信望未來」展覽）",
-        yearLabel,
-        originType: "school-upload",
-      };
+      return skipped("展覽實拍照片（來源不明，一律不匯入）");
     }
 
     if (!options.includeSchoolImages) {

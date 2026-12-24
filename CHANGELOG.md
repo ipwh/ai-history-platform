@@ -16,6 +16,38 @@
 
 ---
 
+## [未發布] — 2026-12-24（五十七）：12 輪進階功能實測修正、圖像英文標籤強制中譯對照及移除太古展覽照片選項
+
+### 新增
+
+- **DBQ 歷史圖片英文／外文標籤強制中譯與補漏機制**：於 [dbq-generator.ts](src/server/services/dbq-generator.ts) 升級系統提示詞規則 `3b`，要求 Vision 出題時遇到任何清楚可辨的英文／外文標題、對話或小字標籤，必須以「`原文：繁體中文譯文`」逐項輸出至 `imageTextTranslation`；同時新增 `backfillMissingImageTextTranslations()`，僅在 `usedVision === true` 且實圖未帶譯註時單獨呼叫視覺模型補回對照譯文（遇純中文或無字圖像回傳 `NONE` 時不寫入；文字降級模式絕不猜測）。
+- **學生端中譯對照提示框與燈箱並排顯示**：[DbqWorkbenchView.tsx](src/components/DbqWorkbenchView.tsx) 將 `imageTextTranslation` 升級為清晰的藍色對照框（`🔤 圖中英文／外文標籤中譯對照：`），並同步於點擊放大燈箱內顯示，方便學生直接比對小字標籤。
+- **史料有用性與局限性平衡微攻略卡**：於 [history-scaffolds.ts](src/lib/history-scaffolds.ts) 新增 `source-eval-balance` 微攻略卡（正反並論＋交代出處背景）。
+- **迴歸單元測試**：新增 [tests/advanced-simulation-fixes.test.ts](tests/advanced-simulation-fixes.test.ts)，覆蓋 `computeNiceAxisTicks` 整數與大數值刻度、`applyDbqSubCalibratedGuardrail` 微攻略精準分流、`pickVerifiedMediaForSubSkills` 圖表格式優先配對、`backfillMissingImageTextTranslations` Vision 邊界、`sanitizeBandEnumTerms` 全欄位中文化與初中隔離，以及 `九十五條論綱` 標準詞條別名匹配。
+
+### 變更
+
+- **移除教師端「納入太古展覽實拍照片」選項**：於 [TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx)、[hist-dbq-scanner.ts](src/lib/hist-dbq-scanner.ts)、[scan-upload-hist-dbq.ts](scripts/scan-upload-hist-dbq.ts) 及 [tests/dbq-hist-batch-import.test.ts](tests/dbq-hist-batch-import.test.ts) 移除該選項，展覽實拍照片一律略過。
+- **DBQ 史料庫線上擴充（Wave 4–8）**：累計核實開放 **1,418 筆**非文字及數據史料（含政治漫畫 563、歷史照片 356、宣傳海報 248、統計表 122、地圖 72、數據圖表 58；另有 1 筆 1928 年蘇聯海報 `w8_24.jpg` 因 Gemini JSON 解析異常暫留待覆核）。
+
+### 修正
+
+- **圖表座標軸整數及大數值刻度優化**：[DbqSourceChart.tsx](src/components/DbqSourceChart.tsx) 新增 `computeNiceAxisTicks()` 及 `niceRoundStep()`，修復小整數資料出現 `0.3 / 0.6 / 0.9 / 1.1` 及大數值（如香港人均 GDP）出現 `7215.7` 混搭 `14K / 22K` 的刻度異常。
+- **DBQ 微攻略卡錯配、私用區符號殘留與教材檢索偏題**：
+  - [dbq-feedback.ts](src/server/services/dbq-feedback.ts) 收緊 `isPurposeQuestion`／`isRegimeNatureQuestion` 正則，避免「數目的／資料的性質」誤觸 `purpose-missing-direction` 或 `nature-vs-feature-confusion`，並將史料評價題導向 `source-eval-balance`；`collectDbqGroundingSources()` 納入資料標題與 `extraTerms` 提升子主題教材命中度。
+  - [dbq-generator.ts](src/server/services/dbq-generator.ts) 剝離 `tableData`、`title`、`provenance`、`content` 內的私用區符號（`[\uE000-\uF8FF]`）；`pickVerifiedMediaForSubSkills()` 支援依 `preferredDataFormat` 優先配對相應 `chartType` 之已核實圖表；並明禁將純文字大事表年份硬轉為 `0/1` 事件計數折線圖。
+- **論述題批改英文 enum 滲漏、初中人稱／篇幅指引與介面微瑕**：
+  - [essay-feedback.ts](src/server/services/essay-feedback.ts) 將 `sanitizeBandEnumTerms()` 抽離匯出並擴充處理獨立／反引號 `good`、`excellent`，套用至全部學生可見欄位；初中 `junior-short`／`junior-structured` 明確標註建議篇幅並嚴禁把分數誤寫為字數要求；統一第二人稱「你」；禁止 `strengths` 引用含明顯年代／史實錯誤之原句作肯定依據；初中 `collectEssayGroundingSources()` 層二過濾排除 `hs-` 高中課題標籤。
+  - [EssayHubView.tsx](src/components/EssayHubView.tsx) 修正 AI 出題選單雙重括號（`初中短論述（4–7 分）（6 分）` → `初中短論述（4–7 分）`）。
+- **歷史詞庫錯字修正**：[history-lexicon.ts](src/lib/history-lexicon.ts) 將標準詞條由 `九十五條論證` 更正為香港課程慣用 `九十五條論綱`（保留 `九十五條論證` 於 `aliases` 兼容）。
+
+### 驗證
+
+- 完成兩輪共 **12 組**（6 DBQ + 6 論述題）線上端到端學生模擬：涵蓋 `hs-topic-1`、`hs-topic-2`、`hs-topic-3`、`hs-topic-4`、`hs-topic-5` 及初中 `topic-5`、`topic-10`，確認排除單元完全隱藏、無業務層 4xx/5xx、所有刻意史實錯誤與封頂條件均準確攔截。
+- 品質門檻結果將於提交前再次驗證（`typecheck`、`lint`、`npm test`）。
+
+---
+
 ## [未發布] — 2026-12-23（五十六）：DBQ 史料純英文／年份矛盾自動修復、多源／初中批改護欄強化與跨課題論述對齊
 
 ### 新增

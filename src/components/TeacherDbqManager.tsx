@@ -1508,20 +1508,6 @@ export function TeacherDbqManager() {
                 />
                 <span>出版社題庫／模擬卷（🔒 僅存伺服器參考庫）</span>
               </label>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={scanOptions.includeExhibitionPhotos}
-                  disabled={batchUploading}
-                  onChange={(e) =>
-                    setScanOptions((prev) => ({
-                      ...prev,
-                      includeExhibitionPhotos: e.target.checked,
-                    }))
-                  }
-                />
-                <span>納入太古展覽實拍照片</span>
-              </label>
               <label className="inline-flex items-center gap-1.5 cursor-pointer font-medium text-indigo-900">
                 <input
                   type="checkbox"
