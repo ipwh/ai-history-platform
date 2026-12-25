@@ -559,7 +559,7 @@ export const HKDSE_PRIMARY_TEXTS_EXPANSION3_JUNIOR: readonly CuratedPrimaryTextE
     author: "香港政府勞工處",
     publisher: "電子版香港法例（eLegislation）",
     sourceType: "text",
-    keywords: ["勞工法例", "1956", "工廠女工", "童工限制", "工業化", "工時", "安全保障"],
+    keywords: ["勞工法例", "1956", "工廠女工", "童工限制", "工廠及工業經營條例", "工時", "安全保障"],
     content:
       "隨戰後製造業蓬勃發展，工廠數目及僱員急增。政府修訂《工廠及工業經營條例》，明確限制十四歲以下兒童於工廠受僱，並規定女性與青年工人之每日最高工時與每週休息日，同時加強機械安全巡查，逐步建立現代勞工保障框架。",
     originalExcerpt:

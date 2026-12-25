@@ -31,6 +31,7 @@
 - **`ai-reconstruction` 外部連結清理**：[dbq-generator.ts](src/server/services/dbq-generator.ts) 的 `sanitizeAiReconstructionProvenance()` 移除改寫文字／演說／對話類資料的外部 `sourceUrl`，防止誤當一手史料引用。
 - **跨時代媒體錯配與 JSON 截斷降級**：`pickVerifiedMediaForSubSkills()` 要求優先池與最終候選須符合 `customFocus`；`dbq-generator.ts` `maxTokens` 上限調升至 `6144–8192`（視覺模式 `6144`），並對 JSON 解析／截斷錯誤自動精簡重試一次。
 - **教師端純表格史料預覽**：[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 補上 `visualSummary` 與可捲動 `tableData` 預覽（前 4 列＋展開完整表格），並僅於具圖片 `assetId` 時顯示 `🔍 AI 讀圖修正` 按鈕。
+- **焦點配對關鍵詞過寬導致錯配**：1956 年《工廠及工業經營條例》工時摘要條目原以「工業化」為關鍵詞，令考點「香港二十世紀工業化」與 1951 年禁運後工業轉型紀錄同分並可能隨機錯配；改用「工廠及工業經營條例」後配對唯一（迴歸測試：`tests/dbq-primary-text-pipeline.test.ts`）。
 
 ### 驗證
 
