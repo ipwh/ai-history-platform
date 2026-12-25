@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -240,15 +241,17 @@ afterEach(() => {
 });
 
 describe("Evidence provenance real runtime collector", () => {
-  const hasGitRepo = fs.existsSync(path.join(process.cwd(), ".git"));
+  const hasGitCli =
+    fs.existsSync(path.join(process.cwd(), ".git")) &&
+    spawnSync("git", ["--version"], { stdio: "ignore" }).status === 0;
 
-  it("reads real git commit SHA and dirty state from repository (or fails closed to null without .git)", () => {
+  it("reads real git commit SHA and dirty state from repository (or fails closed to null without git CLI)", () => {
     const git = collectGitProvenance(process.cwd());
-    if (hasGitRepo) {
+    if (hasGitCli) {
       expect(git.commitSha).toMatch(/^[0-9a-f]{40}$/i);
       expect(typeof git.workingTreeClean).toBe("boolean");
     } else {
-      // Cloud Build source tarball（無 .git 目錄）必須誠實回傳 null，不可虛構 commit SHA
+      // Cloud Build 的 node:24-bookworm-slim 容器雖有 .git 但未安裝 git CLI，必須誠實回傳 null
       expect(git.commitSha).toBeNull();
       expect(git.workingTreeClean).toBeNull();
     }
@@ -292,7 +295,7 @@ describe("Evidence provenance real runtime collector", () => {
     });
     expect(record.exitCode).toBe(2);
     expect(record.executionStatus).toBe("EXECUTED");
-    if (hasGitRepo) {
+    if (hasGitCli) {
       expect(record.commitSha).toMatch(/^[0-9a-f]{40}$/i);
     } else {
       expect(record.commitSha).toBeNull();
