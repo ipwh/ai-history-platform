@@ -2168,6 +2168,9 @@ export function TeacherDbqManager() {
                         </div>
                         <p className="truncate font-semibold">{item.title}</p>
                         <p className="text-slate-600">原始出處：{item.provenance}{item.yearLabel ? `｜${item.yearLabel}` : ""}</p>
+                        {item.visualSummary && (
+                          <p className="line-clamp-2 text-slate-600">{item.visualSummary}</p>
+                        )}
                         {item.sourceUrl && <a className="text-blue-700 underline" href={item.sourceUrl} target="_blank" rel="noreferrer">查看來源</a>}
                         {aiVerdict && (
                           <p
@@ -2188,6 +2191,77 @@ export function TeacherDbqManager() {
                           </p>
                         )}
                         {item.chartData && <DbqSourceChartView chartData={item.chartData} />}
+                        {!item.chartData && item.tableData && item.tableData.headers.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="overflow-x-auto rounded border border-slate-200">
+                              <table className="min-w-full border-collapse text-[11px]">
+                                <thead className="bg-slate-50">
+                                  <tr>
+                                    {item.tableData.headers.map((header, idx) => (
+                                      <th
+                                        key={`${item.id}-th-${idx}`}
+                                        className="border-b border-slate-200 px-2 py-1 text-left font-semibold text-slate-700"
+                                      >
+                                        {header}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {item.tableData.rows.slice(0, 4).map((row, rowIdx) => (
+                                    <tr key={`${item.id}-tr-${rowIdx}`} className="odd:bg-white even:bg-slate-50/50">
+                                      {row.map((cell, cellIdx) => (
+                                        <td
+                                          key={`${item.id}-td-${rowIdx}-${cellIdx}`}
+                                          className="border-b border-slate-100 px-2 py-1 text-slate-700"
+                                        >
+                                          {cell}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                            {item.tableData.rows.length > 4 && (
+                              <details className="text-[11px] text-slate-600">
+                                <summary className="cursor-pointer font-medium text-blue-700">
+                                  展開完整表格（共 {item.tableData.rows.length} 列）
+                                </summary>
+                                <div className="mt-1 max-h-60 overflow-auto rounded border border-slate-200">
+                                  <table className="min-w-full border-collapse text-[11px]">
+                                    <thead className="bg-slate-50">
+                                      <tr>
+                                        {item.tableData.headers.map((header, idx) => (
+                                          <th
+                                            key={`${item.id}-full-th-${idx}`}
+                                            className="border-b border-slate-200 px-2 py-1 text-left font-semibold text-slate-700"
+                                          >
+                                            {header}
+                                          </th>
+                                        ))}
+                                      </tr>
+                                    </thead>
+                                    <tbody>
+                                      {item.tableData.rows.map((row, rowIdx) => (
+                                        <tr key={`${item.id}-full-tr-${rowIdx}`} className="odd:bg-white even:bg-slate-50/50">
+                                          {row.map((cell, cellIdx) => (
+                                            <td
+                                              key={`${item.id}-full-td-${rowIdx}-${cellIdx}`}
+                                              className="border-b border-slate-100 px-2 py-1 text-slate-700"
+                                            >
+                                              {cell}
+                                            </td>
+                                          ))}
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </details>
+                            )}
+                          </div>
+                        )}
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           <button
                             type="button"
@@ -2207,17 +2281,19 @@ export function TeacherDbqManager() {
                           >
                             {editingMediaId === item.id ? "取消編輯" : "✏️ 編輯資料"}
                           </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            disabled={aiReviewing || batchVerifying}
-                            onClick={() => {
-                              setError(null);
-                              void handleRunAiMediaReview([item.id], { fixGenericMetadata: true });
-                            }}
-                          >
-                            🔍 AI 讀圖修正
-                          </button>
+                          {item.assetId && (
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              disabled={aiReviewing || batchVerifying}
+                              onClick={() => {
+                                setError(null);
+                                void handleRunAiMediaReview([item.id], { fixGenericMetadata: true });
+                              }}
+                            >
+                              🔍 AI 讀圖修正
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn btn-sm"

@@ -143,6 +143,40 @@ describe("DBQ & Essay curriculum audit fixes", () => {
 
     const pickedPoster = pickVerifiedMediaForSubSkills([photo, poster], undefined, "巴黎和會");
     expect(pickedPoster?.sourceType).toBe("poster");
+
+    // 當 customFocus 與既有漫畫毫無關聯時，不得強行配搭跨時代漫畫
+    expect(
+      pickVerifiedMediaForSubSkills([cartoon], undefined, "冷戰與古巴導彈危機"),
+    ).toBeNull();
+
+    // 若只有照片符合 customFocus，不應被無關的漫畫搶位
+    const cubaPhoto = makeMedia({
+      id: "m-cuba-photo",
+      sourceType: "photo",
+      title: "1962 年古巴導彈危機偵察照片",
+      visualSummary: "冷戰與古巴導彈危機期間美軍拍攝的蘇聯導彈基地照片",
+    });
+    expect(
+      pickVerifiedMediaForSubSkills([cartoon, cubaPhoto], undefined, "冷戰與古巴導彈危機")?.id,
+    ).toBe("m-cuba-photo");
+
+    // 同一學生近期已用過的漫畫應被略過，改選另一則相關素材
+    const cartoon2 = makeMedia({
+      id: "m-cartoon-2",
+      sourceType: "cartoon",
+      title: "1919 年凡爾賽和會諷刺漫畫",
+      visualSummary: "巴黎和會另一則政治漫畫",
+    });
+    expect(
+      pickVerifiedMediaForSubSkills(
+        [cartoon, cartoon2],
+        undefined,
+        "巴黎和會",
+        undefined,
+        undefined,
+        { titles: new Set([cartoon.title]) },
+      )?.id,
+    ).toBe("m-cartoon-2");
   });
 
   it("deduplicates media library rows and removes mismatched Arizona bridge photo", () => {

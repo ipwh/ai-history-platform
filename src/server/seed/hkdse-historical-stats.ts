@@ -2994,9 +2994,23 @@ export function findVerifiedStatsForTopic(
 export function selectVerifiedStatsForTopic(
   topicId: string,
   customFocus?: string,
+  excludeTitles?: ReadonlySet<string>,
 ): VerifiedHistoricalStatDataset[] {
   const matches = findVerifiedStatsForTopic(topicId, customFocus);
-  if (customFocus?.trim() || matches.length < 2) return matches;
-  const offset = Math.floor(Math.random() * matches.length);
-  return [...matches.slice(offset), ...matches.slice(0, offset)];
+  if (matches.length === 0) return matches;
+  const unused = excludeTitles?.size
+    ? matches.filter((m) => !excludeTitles.has(m.title))
+    : matches;
+  const used = excludeTitles?.size
+    ? matches.filter((m) => excludeTitles.has(m.title))
+    : [];
+  const primary = unused.length > 0 ? unused : matches;
+  const rotatedPrimary =
+    primary.length >= 2 && (!customFocus?.trim() || excludeTitles?.size)
+      ? (() => {
+          const offset = Math.floor(Math.random() * primary.length);
+          return [...primary.slice(offset), ...primary.slice(0, offset)];
+        })()
+      : primary;
+  return unused.length > 0 ? [...rotatedPrimary, ...used] : rotatedPrimary;
 }

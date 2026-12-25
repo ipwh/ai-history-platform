@@ -16,6 +16,29 @@
 
 ---
 
+## [未發布] — 2026-12-25（五十八）：校本精選一手文字史料庫（301 則）、DBQ 防重複輪替、截取／翻譯拒答加固與教師端表格預覽
+
+### 新增
+
+- **校本精選一手文字史料庫（301 則，100% 覆蓋全 17 個課題）**：新增 [hkdse-primary-texts.ts](src/server/seed/hkdse-primary-texts.ts) 及 6 份擴充模組（`expansion`／`expansion2`／`expansion3` 之 `junior` 與 `senior` 檔），共收錄 **301 則** ID 唯一、每課題皆 ≥ 14 則之 HKDSE／初中高頻一手文獻，附香港繁體中文譯文／原典、逐字 `originalExcerpt` 與官方 HTTPS `sourceUrl`，並由 `selectCuratedPrimaryTextsForTopic()` 按 `customFocus` 優先配對。
+- **同一學生防重複輪替**：於 [dbq.ts](src/server/repositories/dbq.ts) 新增 `listRecentDbqHistoryForActor()`，整合至 `selectCuratedPrimaryTextsForTopic()`、`selectVerifiedStatsForTopic()`、`pickVerifiedMediaForSubSkills()` 及 `dbq-generator.ts` 提示詞（有歷史紀錄時將溫度調升至 `0.55`），確保同一學生每次獲得不同史料與 DBQ 題目。
+- **線上史料庫擴充（Wave 9）**：於線上 `/teacher/dbq` 經 Wikimedia Commons 去重搜羅匯入並以 Vertex AI 讀圖核實開放 **21 項**新政治漫畫、海報及歷史統計圖表（線上總數由 1,415 增至 **1,438 筆**；另有 2 項建議淘汰已移除、2 項留待複核）。
+
+### 修正
+
+- **Yale Avalon 多部分導覽列與內嵌索引列誤擷**：於 [dbq-primary-text-pipeline.ts](src/server/services/dbq-primary-text-pipeline.ts) 清除 `Avalon Home ... 21st Century 2000 -`、`Main Menu Part I–XV` 多部分目錄、內嵌 `Art 1 Art 2 ...` 索引列與前導標點；新增 `NAV_MENU_BOILERPLATE_RE` 與中文目錄攔截。
+- **按考點選段、翻譯 `usable` 拒答與防腦補**：新增 `selectMostRelevantExcerpt()`（`maxCharsPerSource` 提升至 `12,000`）；翻譯 JSON 新增 `usable`／`rejectReason` 拒答欄位與 1.4 倍譯文長度上限檢查。
+- **`ai-reconstruction` 外部連結清理**：[dbq-generator.ts](src/server/services/dbq-generator.ts) 的 `sanitizeAiReconstructionProvenance()` 移除改寫文字／演說／對話類資料的外部 `sourceUrl`，防止誤當一手史料引用。
+- **跨時代媒體錯配與 JSON 截斷降級**：`pickVerifiedMediaForSubSkills()` 要求優先池與最終候選須符合 `customFocus`；`dbq-generator.ts` `maxTokens` 上限調升至 `6144–8192`（視覺模式 `6144`），並對 JSON 解析／截斷錯誤自動精簡重試一次。
+- **教師端純表格史料預覽**：[TeacherDbqManager.tsx](src/components/TeacherDbqManager.tsx) 補上 `visualSummary` 與可捲動 `tableData` 預覽（前 4 列＋展開完整表格），並僅於具圖片 `assetId` 時顯示 `🔍 AI 讀圖修正` 按鈕。
+
+### 驗證
+
+- 4 檔 DBQ 單元測試（含 301 則總數、ID 唯一、每課題 ≥ 14 則、Avalon／`usable` 拒答、`ai-reconstruction` URL 清理與防重複輪替）、`npm run typecheck`、`npm run lint` 皆通過。
+- 完成 10 情境真實 DBQ 模擬與 V1/V2 同生差異性檢查（**11/11 PASS**，`usedDemoFallback: false`）。
+
+---
+
 ## [未發布] — 2026-12-24（五十七）：12 輪進階功能實測修正、圖像英文標籤強制中譯對照及移除太古展覽照片選項
 
 ### 新增

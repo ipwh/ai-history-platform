@@ -211,7 +211,10 @@ const SPA_TEMPLATE_CODE_RE =
   /\{\{[^}]+\}\}|@(?:focus|click|keydown|change)\s*=|\bv-(?:if|else|for|model|show|bind)\s*=|=>\s*pressTab\(|tabclick\(|shareItem\.label|Interactive map\s+Site Map/i;
 
 const TRANSLATOR_NO_CONTENT_RE =
-  /僅為網頁導覽列|並無任何一手史料|沒有可供翻譯|不含一手史料正文/;
+  /僅為網頁導覽列|並無任何一手史料|沒有可供翻譯|不含一手史料正文|主目錄[\s　]*第一部分[\s　]*第二部分|第一部分[\s　]+第二部分[\s　]+第三部分[\s　]+第四部分/;
+
+const NAV_MENU_BOILERPLATE_RE =
+  /Avalon Home\s+Document Collections|Ancient\s+4000\s*bce\s*-\s*399|Main Menu\s+Part\s+I\s+Part\s+II|(?:Part\s+[IVXLCDM0-9]+\s+){5,}/i;
 
 const NARA_UI_CHROME_RE =
   /\bEnlarge\b[\s\S]*?\b(?:View All Pages in the National Archives Catalog|View Transcript)\b/i;
@@ -235,6 +238,8 @@ export interface PrimaryTextClassification {
 }
 
 export interface TranslatedPrimaryTextPayload {
+  usable?: boolean;
+  rejectReason?: string;
   title: string;
   provenance: string;
   year?: string;
@@ -444,6 +449,18 @@ export function extractPrimaryDocumentBody(raw: string): string {
     "",
   );
   body = body.replace(
+    /^Avalon Home\b[\s\S]*?\b21\s*st\s+Century\s+2000\s*-\s*/i,
+    "",
+  );
+  body = body.replace(
+    /^[^.]{0,160}?\bMain Menu\s+(?:(?:Part|Section|Chapter|Title|Book|Article)\s+[IVXLCDM0-9]+\s*){2,}/i,
+    "",
+  );
+  body = body.replace(
+    /\bMain Menu\s+(?:(?:Part|Section|Chapter|Title|Book|Article)\s+[IVXLCDM0-9]+\s*){2,}/i,
+    " ",
+  );
+  body = body.replace(
     /^[\s\S]{0,260}\bPrevious Document\s+Contents\s+Next Document\s*/i,
     "",
   );
@@ -509,6 +526,9 @@ export function extractPrimaryDocumentBody(raw: string): string {
     /\bTerms of use\s*\/\s*reproduction\b[\s\S]*?(?:\bstrictly reserved\.?|\ball rights reserved\.?|$)/gi,
     " ",
   );
+  // 移除 Yale Avalon 頁面內嵌的條款索引列（如 Art 1 Art 2 ... Art 26）
+  body = body.replace(/(?:\bArt(?:icle)?\.?\s+[IVXLCDM0-9]+\s*){3,}/gi, " ");
+  body = body.replace(/^[\s.:;–—-]+/, "");
   return body.replace(/\s+/g, " ").trim();
 }
 
@@ -522,8 +542,93 @@ function stripLeadingSalutationAndAck(text: string): string {
     .trim();
 }
 
+const FOCUS_STOPWORDS = new Set([
+  "primary",
+  "source",
+  "sources",
+  "document",
+  "documents",
+  "history",
+  "historical",
+  "century",
+  "treaty",
+  "world",
+  "with",
+  "from",
+  "that",
+  "this",
+  "into",
+  "about",
+  "between",
+  "during",
+  "after",
+  "before",
+]);
+
+const CEREMONIAL_PREAMBLE_RE =
+  /In the name of the Most Holy and Undivided Trinity|Be it known to all those whom it may concern|Most Christian King|His Britannick Majesty/i;
+
+const SUBSTANTIVE_CLAUSE_RE =
+  /\b(article\s+[ivx0-9]+|shall|undertake|declare|reparations|aggression|peace|independence|rights|freedom|sovereignty|alliance|dismantle|covenant)\b/i;
+
+/**
+ * 當檔案館正文長度超過 `maxChars` 時，按考點關鍵詞與實質條款分數挑選最相關的連續句群窗口，
+ * 避免永遠只取開首宗教序言或與焦點無關的條款。
+ */
+export function selectMostRelevantExcerpt(
+  extractedBody: string,
+  maxChars: number,
+  focusQuery?: string,
+): string {
+  if (extractedBody.length <= maxChars) return extractedBody;
+
+  const focusKeywords = Array.from(
+    new Set(
+      (focusQuery ?? "")
+        .toLowerCase()
+        .match(/[a-z]{4,}/g) ?? [],
+    ),
+  ).filter((w) => !FOCUS_STOPWORDS.has(w));
+
+  const sentences = extractedBody.split(/(?<=[.!?。！？])\s+/).filter((s) => s.trim().length > 0);
+  if (sentences.length <= 2) {
+    return trimOnSentenceBoundary(extractedBody, maxChars);
+  }
+
+  const windows: Array<{ text: string; score: number }> = [];
+  for (let i = 0; i < sentences.length; i += 1) {
+    let buf = "";
+    for (let j = i; j < sentences.length; j += 1) {
+      const next = buf ? `${buf} ${sentences[j]}` : sentences[j]!;
+      if (buf && next.length > maxChars) break;
+      buf = next;
+      if (buf.length >= Math.floor(maxChars * 0.72)) break;
+    }
+    const lower = buf.toLowerCase();
+    let score = 0;
+    for (const kw of focusKeywords) {
+      if (lower.includes(kw)) score += 20;
+    }
+    if (SUBSTANTIVE_CLAUSE_RE.test(buf)) score += 10;
+    if (CEREMONIAL_PREAMBLE_RE.test(buf)) score -= 25;
+    windows.push({ text: buf, score });
+  }
+
+  let best = windows[0]!;
+  for (let i = 1; i < windows.length; i += 1) {
+    if (windows[i]!.score > best.score) {
+      best = windows[i]!;
+    }
+  }
+  if (best.score >= windows[0]!.score + 15) {
+    return trimOnSentenceBoundary(best.text, maxChars);
+  }
+  return trimOnSentenceBoundary(extractedBody, maxChars);
+}
+
 export function classifyPrimaryTextCandidate(
   candidate: PrimaryTextCandidateInput,
+  options: { focusQuery?: string } = {},
 ): PrimaryTextClassification {
   const reasons: string[] = [];
   if (SPA_TEMPLATE_CODE_RE.test(candidate.snippet)) {
@@ -540,7 +645,11 @@ export function classifyPrimaryTextCandidate(
   const rawHadNaraChrome = NARA_UI_CHROME_RE.test(candidate.snippet);
   const extractedBody = extractPrimaryDocumentBody(candidate.snippet);
   const substantiveText = stripLeadingSalutationAndAck(extractedBody);
-  const originalExcerpt = trimOnSentenceBoundary(extractedBody, MAX_EXCERPT_CHARS);
+  const originalExcerpt = selectMostRelevantExcerpt(
+    extractedBody,
+    MAX_EXCERPT_CHARS,
+    options.focusQuery,
+  );
   const haystack = `${candidate.title}\n${candidate.url}\n${originalExcerpt}`;
   const inferredSourceType: "speech" | "text" = SPEECH_SIGNAL_RE.test(haystack) ? "speech" : "text";
   const yearMatch = /\b(1[5-9]\d{2}|200[0-5])\b/.exec(haystack);
@@ -565,6 +674,17 @@ export function classifyPrimaryTextCandidate(
       tier: "rejected",
       score: 0,
       reasons: ["無效網址"],
+      inferredSourceType,
+      inferredYear,
+      originalExcerpt,
+    };
+  }
+
+  if (NAV_MENU_BOILERPLATE_RE.test(originalExcerpt)) {
+    return {
+      tier: "rejected",
+      score: 0,
+      reasons: ["僅含網頁導覽列或目錄連結，缺少一手史料正文"],
       inferredSourceType,
       inferredYear,
       originalExcerpt,
@@ -719,7 +839,8 @@ export async function translatePrimaryTextCandidate(
           "嚴格規定：",
           "1. 只可翻譯原文已有的意思，**嚴禁增補原文沒有的歷史事實、背景評價或額外句子**。",
           "2. 保留演說第一人稱語氣或條約正式條文語氣。",
-          "3. 只輸出 JSON：{ \"title\": \"簡短中文標題（18字內）\", \"provenance\": \"簡短中文出處（20字內，不含『校本』標籤）\", \"year\": \"年份或留空\", \"author\": \"作者／機構或留空\", \"content\": \"忠實繁體中文譯文\" }。",
+          "3. 只輸出 JSON：{ \"usable\": true, \"rejectReason\": \"\", \"title\": \"簡短中文標題（18字內）\", \"provenance\": \"簡短中文出處（20字內，不含『校本』標籤）\", \"year\": \"年份或留空\", \"author\": \"作者／機構或留空\", \"content\": \"忠實繁體中文譯文\" }。",
+          "4. 若摘錄只含網頁導覽列、目錄連結、版權聲明、宗教儀式序言、開首稱謂或文件標題，而無實質可供 DBQ 作答的一手史料正文，必須回傳 \"usable\": false、\"rejectReason\": \"簡短原因\"、\"content\": \"\"。",
         ].join("\n"),
       },
       {
@@ -749,6 +870,8 @@ export async function translatePrimaryTextCandidate(
       const data = res.data as Partial<TranslatedPrimaryTextPayload> | null;
       if (!data || typeof data.content !== "string") return null;
       payload = {
+        usable: typeof data.usable === "boolean" ? data.usable : undefined,
+        rejectReason: typeof data.rejectReason === "string" ? data.rejectReason : undefined,
         title: typeof data.title === "string" ? data.title : "",
         provenance: typeof data.provenance === "string" ? data.provenance : "",
         year: typeof data.year === "string" ? data.year : undefined,
@@ -760,9 +883,16 @@ export async function translatePrimaryTextCandidate(
     }
   }
 
-  if (!payload) return null;
+  if (!payload || payload.usable === false) return null;
   const content = normalizeToHkTraditionalChinese(payload.content.trim());
   if (content.length < MIN_TRANSLATED_PRIMARY_CONTENT_CHARS || TRANSLATOR_NO_CONTENT_RE.test(content)) {
+    return null;
+  }
+  // 防止模型大幅腦補原文沒有的背景評價
+  if (
+    classification.originalExcerpt.length >= 200 &&
+    content.length > classification.originalExcerpt.length * 1.4
+  ) {
     return null;
   }
 
@@ -838,7 +968,7 @@ export async function collectAndTranslatePrimaryTextSources(input: {
         mode: "always",
         allowlist: [...PRIMARY_TEXT_ARCHIVAL_HOSTS],
         maxSources: 4,
-        maxCharsPerSource: 8_000,
+        maxCharsPerSource: 12_000,
         budgetMs: DEFAULT_PRIMARY_TEXT_BUDGET_MS,
         fetchTimeoutMs: 4_500,
         provider: {
@@ -854,7 +984,7 @@ export async function collectAndTranslatePrimaryTextSources(input: {
   const ranked = webResult.promptSources
     .map((source) => ({
       source,
-      classification: classifyPrimaryTextCandidate(source),
+      classification: classifyPrimaryTextCandidate(source, { focusQuery: query }),
     }))
     .sort((a, b) => b.classification.score - a.classification.score);
 

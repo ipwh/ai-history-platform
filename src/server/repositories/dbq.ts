@@ -1359,6 +1359,67 @@ export function listVerifiedDbqMediaMetasForTopics(
   }));
 }
 
+export interface RecentDbqHistoryForActor {
+  recentPromptTitles: string[];
+  recentSourceTitles: Set<string>;
+  recentSourceUrls: Set<string>;
+  recentAssetIds: Set<string>;
+  recentSubQuestions: string[];
+}
+
+export function listRecentDbqHistoryForActor(
+  actorEmail: string,
+  topicId: string,
+  limit = 12,
+): RecentDbqHistoryForActor {
+  const result: RecentDbqHistoryForActor = {
+    recentPromptTitles: [],
+    recentSourceTitles: new Set(),
+    recentSourceUrls: new Set(),
+    recentAssetIds: new Set(),
+    recentSubQuestions: [],
+  };
+  const cleanActor = actorEmail.trim();
+  if (!cleanActor || !topicId.trim()) return result;
+
+  const rows = getDb()
+    .prepare(
+      `SELECT title, sources_json, sub_questions_json
+       FROM dbq_prompts
+       WHERE created_by = ? AND topic_id = ?
+       ORDER BY created_at DESC
+       LIMIT ?`,
+    )
+    .all(cleanActor, topicId, Math.max(1, Math.min(30, limit))) as unknown as {
+    title: string;
+    sources_json: string;
+    sub_questions_json: string;
+  }[];
+
+  for (const row of rows) {
+    if (row.title?.trim()) result.recentPromptTitles.push(row.title.trim());
+    const sources = parseJson<Array<Record<string, unknown>>>(row.sources_json, []);
+    for (const src of sources) {
+      if (typeof src.title === "string" && src.title.trim()) {
+        result.recentSourceTitles.add(src.title.trim());
+      }
+      if (typeof src.sourceUrl === "string" && src.sourceUrl.trim()) {
+        result.recentSourceUrls.add(src.sourceUrl.trim());
+      }
+      if (typeof src.assetId === "string" && src.assetId.trim()) {
+        result.recentAssetIds.add(src.assetId.trim());
+      }
+    }
+    const subQuestions = parseJson<Array<Record<string, unknown>>>(row.sub_questions_json, []);
+    for (const sq of subQuestions) {
+      if (typeof sq.question === "string" && sq.question.trim()) {
+        result.recentSubQuestions.push(sq.question.trim().slice(0, 80));
+      }
+    }
+  }
+  return result;
+}
+
 export function listDbqMediaDedupKeys(stage: DbqStage, topicId?: string): {
   title: string;
   sourceUrl: string | null;

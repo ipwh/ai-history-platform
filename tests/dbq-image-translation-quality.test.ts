@@ -421,11 +421,24 @@ describe("DBQ Image Text Recognition & Traditional Chinese Translation Quality",
       label: "資料 B",
       title: "英國《Punch》漫畫",
       provenance: "Correlates of War 6.0（2020）",
+      sourceUrl: "https://avalon.law.yale.edu/20th_century/leagcov.asp",
       content: "已核實史料",
-      sourceType: "table",
-      sourceAuthenticity: "verified-archival-source",
+      sourceType: "text",
+      sourceAuthenticity: "verified-published-source",
     });
     expect(verified.provenance).toBe("Correlates of War 6.0（2020）");
+    expect(verified.sourceUrl).toBe("https://avalon.law.yale.edu/20th_century/leagcov.asp");
+
+    const aiTextWithUrl = sanitizeAiReconstructionProvenance({
+      label: "資料 C",
+      title: "甘迺迪談古巴導彈危機",
+      provenance: "改寫自新聞報道",
+      sourceUrl: "https://www.bbc.com/zhongwen/trad/world-39770866",
+      content: "改寫演說內容",
+      sourceType: "speech",
+      sourceAuthenticity: "ai-reconstruction",
+    });
+    expect(aiTextWithUrl.sourceUrl).toBeUndefined();
   });
 
   it("reuses Valtman 1978 curated translations for duplicate assetId dbqimg_a87739a54fa04352 without duplicates", () => {
