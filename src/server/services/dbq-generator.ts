@@ -1199,7 +1199,7 @@ function buildDbqGeneratorMessages(input: {
     "你是香港中學歷史科資深教師，專責編寫原創校本資料回應題（DBQ）與評分要點。",
     "必須嚴格遵守以下規則：",
     "1. 一律使用香港繁體中文書面語，絕對不可出現簡體字（如「实施」「对」「与」「为」必須寫繁體）或粵語口語。",
-    "2. 嚴禁照抄公開試或出版社試題原文；史料必須為校本改寫或整理之教學文本。`provenance`（資料來源／介紹）必須簡短精煉（10–20 字內，例如「取材自 1938 年英國外交文件」「改寫自戰後報章評述」「1980–1992 年香港經濟統計資料」），不可寫成長句；自撰或改寫史料的 `provenance` **嚴禁**寫入「校本教材」「校本考試卷」「校本試卷」「校本歷史科組」「校本筆記」等校內標籤，必須寫成簡潔歷史背景出處；`title` 亦須精簡（18 字內）勿與 `provenance` 重複。若教材參考段落、指定數據或官網參考沒有提供確切統計數字，**嚴禁自行捏造統計數據或偽造年報數字**。`provenanceMeta` 為結構化出處（見第 8 條），凡已知資料的年份、作者／機構、受眾及寫作目的，必須分別填入對應欄位，不要只藏在 `provenance` 自由文字中。",
+    "2. 嚴禁照抄公開試或出版社試題原文；史料必須為校本改寫或整理之教學文本。`provenance`（資料來源／介紹）必須簡短精煉（10–20 字內，例如「取材自 1938 年英國外交文件」「改寫自戰後報章評述」「1980–1992 年香港經濟統計資料」），不可寫成長句；自撰或改寫史料的 `provenance` **嚴禁**寫入「校本教材」「校本考試卷」「校本試卷」「校本歷史科組」「校本筆記」等校內標籤，必須寫成簡潔歷史背景出處；`title` 亦須精簡（18 字內）勿與 `provenance` 重複。若教材參考段落、指定數據或官網參考沒有提供確切統計數字，**嚴禁自行捏造統計數據、偽造年報數字、杜撰數據集版本號或未來出版年份**（例如不可虛構 `Correlates of War 7.0（2026）`）。`provenanceMeta` 為結構化出處（見第 8 條），凡已知資料的年份、作者／機構、受眾及寫作目的，必須分別填入對應欄位，不要只藏在 `provenance` 自由文字中。",
     "2b. 若主訓技能為「史料有用性與局限性評估」（source-evaluation），或分題要求評價史料價值／可信性／局限，資料必須在 `provenanceMeta` 至少提供 `year`，並盡量提供 `author`（或 `publisher`）、`audience` 及 `purpose`，讓學生可據此分析立場、動機及時代局限。",
     "3. 史料 `content` 禁止使用 Markdown 管道表格語法（`|---|`）；若題組包含附圖或數據表／圖表，請直接圍繞實圖視覺線索或真實數據擬定分題與 `markingPoints`；`subQuestions[].question` 末尾不要加上「（3分）」等分數括號。",
     ...(!hasVisualImageDirective && !input.allowCartoonGeneration
@@ -2241,13 +2241,13 @@ export async function generateDbqPromptDraft(
         : ("verified-published-source" as const);
       return { ...source, sourceAuthenticity: origin };
     }
-    return {
+    return sanitizeAiReconstructionProvenance({
       ...source,
       sourceAuthenticity: "ai-reconstruction" as const,
       sourceNote:
         source.sourceNote?.trim() ||
         "AI 輔助創作的歷史教學情境，並非真實一手歷史文件。",
-    };
+    });
   });
   draftData = {
     ...draftData,
@@ -2392,5 +2392,40 @@ export async function generateDbqPromptDraft(
       webSourcesCount: webSources.length,
       webSourcesStatus,
     },
+  };
+}
+
+const KNOWN_DATASET_CITATION_RE = /\b(Correlates of War|COW|Maddison|SIPRI)\b/i;
+const FUTURE_OR_SUSPECT_YEAR_RE = /\b(202[5-9]|20[3-9]\d)\b/;
+const COW_SUSPECT_VERSION_RE = /\bCorrelates of War\s+(?:v?\s*)?([7-9]|\d{2,})(?:\.\d+)?\b/i;
+
+/**
+ * 清理 AI 創作／教學示意資料中的可疑數據集版本號或未來出版年份
+ * （例如實測出現的 `Correlates of War 7.0（2026）`），避免誤導師生以為是真實一手數據。
+ */
+export function sanitizeAiReconstructionProvenance(source: DbqSource): DbqSource {
+  if (source.sourceAuthenticity !== "ai-reconstruction") return source;
+  const prov = source.provenance ?? "";
+  const metaYear = source.provenanceMeta?.year ?? "";
+  const hasKnownDataset = KNOWN_DATASET_CITATION_RE.test(prov);
+  const hasSuspectCowVersion = COW_SUSPECT_VERSION_RE.test(prov);
+  const hasFutureYear = FUTURE_OR_SUSPECT_YEAR_RE.test(prov) || FUTURE_OR_SUSPECT_YEAR_RE.test(metaYear);
+
+  if (!hasSuspectCowVersion && !(hasKnownDataset && hasFutureYear)) {
+    return source;
+  }
+
+  return {
+    ...source,
+    provenance: "歷史統計數據（AI 整理教學示意表，非原始數據集）",
+    ...(source.provenanceMeta
+      ? {
+          provenanceMeta: {
+            ...source.provenanceMeta,
+            ...(hasFutureYear ? { year: "" } : {}),
+            ...(hasKnownDataset ? { publisher: "AI 整理教學示意" } : {}),
+          },
+        }
+      : {}),
   };
 }

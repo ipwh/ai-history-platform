@@ -13,7 +13,10 @@ import {
   resolveDbqSourceAuthenticity,
 } from "../src/lib/dbq-source-display";
 import type { DbqImageTextCallout, DbqSource } from "../src/lib/dbq-types";
-import { backfillMissingImageTextTranslations } from "../src/server/services/dbq-generator";
+import {
+  backfillMissingImageTextTranslations,
+  sanitizeAiReconstructionProvenance,
+} from "../src/server/services/dbq-generator";
 
 function makeCartoonSource(overrides: Partial<DbqSource> = {}): DbqSource {
   return {
@@ -377,5 +380,49 @@ describe("DBQ Image Text Recognition & Traditional Chinese Translation Quality",
 
     expect(display.callouts).toHaveLength(0);
     expect(display.residualTranslationLines).toEqual(["CHINA：中國", "PEACE：和平"]);
+  });
+
+  it("applies asset-level curated translation for 1913 Punch cartoon dbqimg_22b9e01069344050 without duplicates", () => {
+    const [updated] = applyCuratedDbqImageTranslations("dbq_f75573e3aad149d3", [
+      makeCartoonSource({
+        title: "《笨拙》雜誌諷刺漫畫",
+        provenance: "英國《Punch》雜誌（1913年9月）",
+        assetId: "dbqimg_22b9e01069344050",
+        imageUrl: "/api/dbq/assets/dbqimg_22b9e01069344050",
+      }),
+    ]);
+
+    expect(updated.imageTextStatus).toBe("complete");
+    expect(updated.imageTextCallouts?.map((c) => c.originalText)).toEqual([
+      "The Unspeakable Turk.",
+      "DEUTSCHLAND UEBER ALLES.",
+    ]);
+    const display = resolveDbqImageTranslationDisplay(updated);
+    expect(display.callouts).toHaveLength(2);
+    expect(display.residualTranslationLines).toHaveLength(0);
+  });
+
+  it("sanitizes fabricated dataset versions and future years on ai-reconstruction sources while preserving verified sources", () => {
+    const sanitized = sanitizeAiReconstructionProvenance({
+      label: "資料 B",
+      title: "法美現役軍事人員統計",
+      provenance: "Correlates of War 7.0（2026）",
+      provenanceMeta: { year: "2026", publisher: "Correlates of War 7.0" },
+      content: "軍事人員統計表",
+      sourceType: "table",
+      sourceAuthenticity: "ai-reconstruction",
+    });
+    expect(sanitized.provenance).toBe("歷史統計數據（AI 整理教學示意表，非原始數據集）");
+    expect(sanitized.provenanceMeta?.year).toBe("");
+
+    const verified = sanitizeAiReconstructionProvenance({
+      label: "資料 B",
+      title: "英國《Punch》漫畫",
+      provenance: "Correlates of War 6.0（2020）",
+      content: "已核實史料",
+      sourceType: "table",
+      sourceAuthenticity: "verified-archival-source",
+    });
+    expect(verified.provenance).toBe("Correlates of War 6.0（2020）");
   });
 });

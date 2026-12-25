@@ -368,6 +368,7 @@ export function analyseOptionQuality(input: {
   }
 
   const seen = new Map<string, number>();
+  let foundDuplicate = false;
   for (const [index, option] of options.entries()) {
     const key = normalizeOption(option);
     if (key.length === 0) continue;
@@ -377,12 +378,65 @@ export function analyseOptionQuality(input: {
         code: "option-duplicate",
         message: `選項 ${first + 1} 與選項 ${index + 1} 正規化後相同，學生無法分辨；此題不應派給學生。`,
       });
+      foundDuplicate = true;
       break;
     }
     seen.set(key, index);
   }
 
+  // 2026-12-25 實機評測補強：偵測「兩個錯誤選項高度重複／共用同一錯誤前提」
+  // （例如兩個選項皆以「和談成功化解各國芥蒂」開首），令學生可靠邏輯排除法輕易作答。
+  if (!foundDuplicate) {
+    const distractorEntries = options
+      .map((option, index) => ({ index, key: normalizeOption(option) }))
+      .filter((entry) => entry.index !== correctIndex && entry.key.length >= 12);
+
+    outer: for (let i = 0; i < distractorEntries.length; i += 1) {
+      for (let j = i + 1; j < distractorEntries.length; j += 1) {
+        const a = distractorEntries[i]!;
+        const b = distractorEntries[j]!;
+        const prefixLen = commonPrefixLength(a.key, b.key);
+        const dice = bigramDiceSimilarity(a.key, b.key);
+        if (prefixLen >= 8 || dice >= 0.7) {
+          findings.push({
+            code: "option-duplicate",
+            message:
+              `選項 ${a.index + 1} 與選項 ${b.index + 1} 兩個錯誤選項高度重複，共用相同錯誤前提，` +
+              "學生容易以排除法作答。請改寫其中一項，改用不同的具體歷史誤解或同類史實作干擾。",
+          });
+          break outer;
+        }
+      }
+    }
+  }
+
   // 每條訊息都加上「規則版本 · 代碼」標記，令寫入資料庫／快照後仍可追溯是哪一版
   // 規則、哪一項檢查產生的（見 parseOptionQualityWarning）。
   return { applicable: true, metrics, findings: findings.map(withTag) };
+}
+
+function commonPrefixLength(a: string, b: string): number {
+  const limit = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < limit && a[i] === b[i]) i += 1;
+  return i;
+}
+
+function bigramDiceSimilarity(a: string, b: string): number {
+  if (a.length < 2 || b.length < 2) return 0;
+  const counts = new Map<string, number>();
+  for (let i = 0; i < a.length - 1; i += 1) {
+    const bg = a.slice(i, i + 2);
+    counts.set(bg, (counts.get(bg) ?? 0) + 1);
+  }
+  let overlap = 0;
+  for (let i = 0; i < b.length - 1; i += 1) {
+    const bg = b.slice(i, i + 2);
+    const left = counts.get(bg) ?? 0;
+    if (left > 0) {
+      overlap += 1;
+      counts.set(bg, left - 1);
+    }
+  }
+  return (2 * overlap) / (a.length - 1 + b.length - 1);
 }

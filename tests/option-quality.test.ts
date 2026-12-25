@@ -277,4 +277,32 @@ describe("與既有品質閘門的整合（發布政策不變）", () => {
         .every((issue) => issue.severity === "warning"),
     ).toBe(true);
   });
+
+  it("偵測兩個錯誤選項高度重複／共用相同錯誤前提（2026-12-25 實測 Q4 樣式）", () => {
+    const result = analyseOptionQuality({
+      questionType: "mc",
+      options: [
+        "和談未能化解各國芥蒂，但成功促使各國合作建立更有效的維和組織。",
+        "和談成功化解各國芥蒂，並促使部分國家接納戰爭罪責條款而放棄擴張。",
+        "和談成功化解各國芥蒂，並促使部分國家放棄對外擴張的野心。",
+        "和談未能化解各國芥蒂，甚至為部分國家種下日後反抗的禍根。",
+      ],
+      correctAnswer: "和談未能化解各國芥蒂，甚至為部分國家種下日後反抗的禍根。",
+    });
+    expect(result.findings.some((f) => f.code === "option-duplicate" && f.message.includes("共用相同錯誤前提"))).toBe(
+      true,
+    );
+
+    const distinct = analyseOptionQuality({
+      questionType: "mc",
+      options: [
+        "主要由蘇聯、中國、美國三國組成",
+        "主要由德國、奧匈、保加利亞三國組成",
+        "主要由英國、法國、美國三國組成",
+        "主要由德國、意大利、日本三國組成",
+      ],
+      correctAnswer: "主要由德國、意大利、日本三國組成",
+    });
+    expect(distinct.findings.some((f) => f.code === "option-duplicate")).toBe(false);
+  });
 });

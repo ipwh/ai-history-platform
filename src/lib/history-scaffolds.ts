@@ -326,3 +326,59 @@ export const DSE_HOTSPOT_GUIDE: Record<string, TopicHotspotTip> = {
     overlookedAngles: ["二十世紀下半葉國際協作在醫學、科技、人口及環保面臨的障礙（如《京都議定書》爭議）", "戰後東歐經互會的統合嘗試與失敗"],
   },
 };
+
+/**
+ * 依題目指定時期／關鍵字收斂 DSE 命題趨勢盲點提醒，避免 1919–1939 題目
+ * 同時顯示 1900–1914 巴爾幹或冷戰等無關角度而誤導學生。
+ */
+export function getScopedDseHotspotTip(
+  topicId: string,
+  contextText = "",
+): TopicHotspotTip | null {
+  const base = DSE_HOTSPOT_GUIDE[topicId];
+  if (!base) return null;
+  if (topicId !== "hs-topic-4") return base;
+
+  const text = contextText.trim();
+  const isInterwar =
+    /1919\s*[–\-—至到]\s*1939|兩次大戰間|兩戰間|國際聯盟|國聯|綏靖政策|巴黎和會|凡爾賽|慕尼黑協定/.test(
+      text,
+    );
+  const isPreWwi =
+    /1900\s*[–\-—至到]\s*1914|第一次世界大戰|一戰爆發|巴爾幹危機|同盟體系|薩拉熱窩|塞拉耶佛/.test(
+      text,
+    );
+  const isColdWar =
+    /冷戰|柏林危機|柏林圍牆|古巴導彈|緩和|蘇聯解體|東歐劇變|韓戰|越戰|1945\s*[–\-—至到]\s*1991/.test(
+      text,
+    );
+
+  const matchCount = [isInterwar, isPreWwi, isColdWar].filter(Boolean).length;
+  if (matchCount !== 1) return base;
+
+  if (isInterwar) {
+    return {
+      topicId,
+      frequentAngles: ["巴黎和會與集體安全機制（國聯結構缺陷）", "1930 年代綏靖政策與二戰爆發主因權衡"],
+      overlookedAngles: [
+        "1920 年代短暫緩和（《洛迦諾公約》／《凱洛格—白里安公約》）與 1929 年經濟大衰退的轉折",
+        "美蘇缺席或遲加入對國聯執行力的結構制約",
+      ],
+    };
+  }
+  if (isPreWwi) {
+    return {
+      topicId,
+      frequentAngles: ["1900–1914 同盟體系、軍備競賽與極端民族主義權衡", "巴爾幹危機與摩洛哥危機的升級作用"],
+      overlookedAngles: ["列強對被包圍的心理恐懼與秘密外交", "戰前和平會議（海牙和平會議）的局限"],
+    };
+  }
+  return {
+    topicId,
+    frequentAngles: ["冷戰起源責任與美蘇意識形態／安全利益權衡", "危機與緩和交替（柏林／古巴／緩和政策）"],
+    overlookedAngles: [
+      "冷戰在歐洲與亞洲（韓戰／越戰／中美蘇三角）的異同",
+      "1980 年代蘇聯內部改革與東歐劇變的互動",
+    ],
+  };
+}

@@ -665,6 +665,22 @@ function answerLeakReason(candidate: QualityCandidate): string | null {
     }
   }
 
+  // 2026-12-25 實機評測補強：填充題若標準答案由「≥3 字專名 + 常見歷史類型後綴」組成
+  // （如「塞拉耶佛事件」「凡爾賽條約」），題幹不可直接出現該專名，否則等於洩題或循環設問。
+  if (candidate.questionType === "fill") {
+    const suffixMatch =
+      /^(.{3,}?)(事件|條約|和約|公約|協定|法令|法案|宣言|運動|革命|戰爭|危機|會議|改革|計劃|政策)$/.exec(
+        key,
+      );
+    if (suffixMatch) {
+      const prefix = suffixMatch[1]!;
+      const isQuotedDefinition = quoted && /是指/.test(candidate.question);
+      if (!isQuotedDefinition && stem.includes(prefix)) {
+        return `題幹已包含答案專名「${prefix}」，容易直接推知標準答案「${candidate.correctAnswer}」`;
+      }
+    }
+  }
+
   return null;
 }
 

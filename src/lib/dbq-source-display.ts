@@ -463,13 +463,51 @@ export function resolveDbqImageTranslationDisplay(
  * （保留原圖及原有英文文字，並以結構化 callout 為單一來源去重舊譯註與重複位置）。
  * 同時對所有題組執行香港歷史科標準譯名規範化、計算 `imageTextStatus`，並移除內部審核欄位 `reviewerNote`。
  */
+const CURATED_DBQ_ASSET_TRANSLATIONS: Readonly<Record<string, CuratedImageTranslationRule[]>> = {
+  dbqimg_22b9e01069344050: [
+    {
+      originalText: "The Unspeakable Turk.",
+      translation: "難以言喻的土耳其人（當時西方諷刺鄂圖曼帝國的慣用語）",
+      objectLocation: "漫畫標題／下方英文圖說",
+      translationLine: "The Unspeakable Turk.：難以言喻的土耳其人（當時西方諷刺鄂圖曼帝國的慣用語）",
+      confidence: "high",
+      textRole: "caption",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "DEUTSCHLAND UEBER ALLES.",
+      translation: "德意志高於一切（德國國歌首句，漫畫中用以諷刺德國的軍事野心）",
+      objectLocation: "漫畫框內德文標語",
+      translationLine: "DEUTSCHLAND UEBER ALLES.：德意志高於一切（德國國歌首句，漫畫中用以諷刺德國的軍事野心）",
+      confidence: "high",
+      textRole: "caption",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+  ],
+};
+
+function resolveSourceAssetId(source: DbqSource): string | null {
+  if (source.assetId?.trim()) return source.assetId.trim();
+  const match = /\/api\/dbq\/assets\/(dbqimg_[a-z0-9]+)/i.exec(source.imageUrl ?? "");
+  return match ? match[1]! : null;
+}
+
 export function applyCuratedDbqImageTranslations(
   promptId: string,
   sources: DbqSource[],
 ): DbqSource[] {
-  const rules = CURATED_DBQ_IMAGE_TRANSLATIONS[promptId] ?? [];
+  const promptRules = CURATED_DBQ_IMAGE_TRANSLATIONS[promptId] ?? [];
 
   return sources.map((source) => {
+    const assetId = resolveSourceAssetId(source);
+    const assetRules = assetId ? (CURATED_DBQ_ASSET_TRANSLATIONS[assetId] ?? []) : [];
+    const rules = [...promptRules, ...assetRules];
     const effectiveType = inferCartoonOrPosterSourceType(source) ?? source.sourceType;
     const isVisual = IMAGE_SOURCE_TYPES.has(effectiveType) || Boolean(source.imageUrl?.trim());
     if (!isVisual) return source;

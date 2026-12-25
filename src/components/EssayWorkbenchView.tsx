@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, getLearnerId } from "@/lib/api-client";
 import { ESSAY_BRIDGE_STAGES, isStageAllowedInMode, type EssayMode } from "@/lib/essay-access";
 import { buildFullEssayDraftFromStages } from "@/lib/essay-stage-transfer";
-import { DSE_HOTSPOT_GUIDE, ESSAY_VOCAB_TOOLBOX } from "@/lib/history-scaffolds";
+import { ESSAY_VOCAB_TOOLBOX, getScopedDseHotspotTip } from "@/lib/history-scaffolds";
 import {
   ESSAY_COMPARISON_TOOLKIT,
   ESSAY_DIMENSION_LEVEL_LABELS,
@@ -759,8 +759,13 @@ export function EssayWorkbenchView({
                 {prompt.stage !== "junior" &&
                   essayMode !== "s3-bridge" &&
                   prompt.topicIds
-                    .map((id) => DSE_HOTSPOT_GUIDE[id])
-                    .filter(Boolean)
+                    .map((id) =>
+                      getScopedDseHotspotTip(
+                        id,
+                        [prompt.title, prompt.promptText, prompt.timeSpan ?? ""].join(" "),
+                      ),
+                    )
+                    .filter((tip): tip is NonNullable<typeof tip> => tip !== null)
                     .slice(0, 1)
                     .map((tip) => (
                       <div

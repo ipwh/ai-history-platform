@@ -339,4 +339,49 @@ describe(`MCQ Quality Dataset (${MCQ_QUALITY_DATASET_VERSION}) & Verifier`, () =
     expect(clean.issues.some((i) => i.code === "excessive-verbatim")).toBe(false);
     expect(clean.outcome).toBe("pass");
   });
+
+  it("填充題攔截題幹重複出現 ≥3 字專名（如「塞拉耶佛」→「塞拉耶佛事件」），不誤殺短國名", () => {
+    const fbqUnits = [
+      {
+        blockId: "fbq-sarajevo",
+        sourceLocation: "課題9 · 第1段",
+        text: "1914年奧匈皇儲斐迪南大公於塞拉耶佛被暗殺，即塞拉耶佛事件，成為第一次世界大戰的導火線。",
+      },
+      {
+        blockId: "fbq-us",
+        sourceLocation: "課題7 · 第1段",
+        text: "十八世紀後期北美十三州反抗英國統治，爆發美國革命。",
+      },
+    ];
+
+    const leaked = checkQuestionQuality(
+      {
+        questionType: "fill",
+        question: "奧匈皇儲斐迪南大公於塞拉耶佛被暗殺，觸發＿＿＿，成為第一次世界大戰的導火線。",
+        options: [],
+        correctAnswer: "塞拉耶佛事件",
+        explanation: "皇儲被暗殺事件本身即稱為塞拉耶佛事件。",
+        sourceExcerpt: "1914年奧匈皇儲斐迪南大公於塞拉耶佛被暗殺，即塞拉耶佛事件",
+        sourceBlockIds: ["fbq-sarajevo"],
+      },
+      fbqUnits,
+    );
+    expect(leaked.issues.some((i) => i.code === "answer-in-stem" && i.severity === "blocking")).toBe(
+      true,
+    );
+
+    const shortPrefix = checkQuestionQuality(
+      {
+        questionType: "fill",
+        question: "十八世紀後期北美十三州對英國統治不滿，最終爆發＿＿＿（2字國名+革命）。",
+        options: [],
+        correctAnswer: "美國革命",
+        explanation: "北美殖民地人民為反抗英國統治而爆發美國革命。",
+        sourceExcerpt: "十八世紀後期北美十三州反抗英國統治，爆發美國革命。",
+        sourceBlockIds: ["fbq-us"],
+      },
+      fbqUnits,
+    );
+    expect(shortPrefix.issues.some((i) => i.code === "answer-in-stem")).toBe(false);
+  });
 });
