@@ -12,10 +12,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { resolveExplicitDatabasePath, readCliDatabaseFlag } from "../src/server/db/cli-database-path";
 
 const SHOULD_APPLY = process.argv.includes("--apply");
 const REPO = process.cwd();
-const DB_PATH = path.join(REPO, "data", "app.db");
+const DB_PATH = resolveExplicitDatabasePath({
+  cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+  envPath: process.env.APP_DATABASE_PATH,
+  purpose: "套用羅馬數字編號與核准刪除 CLI",
+});
 const REPORT = path.join(REPO, "docs", "teacher-review", "roman-label-dry-run-2026-10-19.json");
 const DELETE_IDS = ["qb-JTH2ndEdMCQ10144", "qb-NJCMN0060000039"];
 

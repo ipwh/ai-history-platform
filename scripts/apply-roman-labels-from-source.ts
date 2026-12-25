@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { resolveExplicitDatabasePath, readCliDatabaseFlag } from "../src/server/db/cli-database-path";
 import { extractQuestionBankText } from "../src/server/materials/question-bank";
 
 const SHOULD_APPLY = process.argv.includes("--apply");
@@ -23,7 +24,11 @@ const IDS = [
   "qb-NJCMN0120000056",
 ];
 const REPO = process.cwd();
-const DB_PATH = path.join(REPO, "data", "app.db");
+const DB_PATH = resolveExplicitDatabasePath({
+  cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+  envPath: process.env.APP_DATABASE_PATH,
+  purpose: "還原陳述分行與羅馬數字編號 CLI",
+});
 
 function walk(dir: string): string[] {
   const out: string[] = [];

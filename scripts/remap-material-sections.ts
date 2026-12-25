@@ -18,6 +18,10 @@ import path from "node:path";
 import type { Section } from "../src/lib/types";
 import { mapBlocksToSections } from "../src/server/materials/section-mapper";
 import { listSections } from "../src/server/repositories/topics";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb, withTransaction } from "../src/server/db/connection";
 import { declaredSectionsForFile } from "../src/server/seed/curriculum";
 
@@ -49,7 +53,15 @@ interface DocumentReport {
   movedQuestions: { questionId: string; from: string; to: string }[];
 }
 
-const db = getDb();
+function main(): void {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "重算教材段落分節對應",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
+  const db = getDb();
 
 const conditions = ["d.status = 'ready'"];
 const args: string[] = [];
@@ -188,8 +200,11 @@ console.log(
   `\n${apply ? "已套用" : "（未套用，加 --apply 才寫入）"}：段落 ${totals.blocks} 段、題目 ${totals.questions} 題、教材 ${report.documents.length} 份`,
 );
 
-if (reportPath && report.documents.length > 0) {
-  fs.mkdirSync(path.dirname(path.resolve(reportPath)), { recursive: true });
-  fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-  console.log(`報告：${reportPath}`);
+  if (reportPath && report.documents.length > 0) {
+    fs.mkdirSync(path.dirname(path.resolve(reportPath)), { recursive: true });
+    fs.writeFileSync(reportPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+    console.log(`報告：${reportPath}`);
+  }
 }
+
+main();

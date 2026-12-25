@@ -17,6 +17,10 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { closeDefaultDatabase, getDb } from "../src/server/db/connection";
 import { parseDocx } from "../src/server/materials/docx";
 import {
@@ -106,7 +110,15 @@ function extractYearsFromPrompt(text: string): { startYear: number | null; endYe
 }
 
 async function main() {
-  const args = parseCliArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "匯入校本及出版社 DOCX 資產",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
+  const args = parseCliArgs(argv);
   if (args.dirs.length === 0) {
     console.error("請指定至少一個 --junior-dir 或 --senior-dir 目錄。");
     process.exitCode = 1;

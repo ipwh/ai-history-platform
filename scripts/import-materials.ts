@@ -20,6 +20,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { getServerConfig } from "../src/server/config";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { importMaterial } from "../src/server/materials/import-service";
 import { collectMaterialFiles } from "../src/server/materials/material-files";
@@ -76,6 +80,13 @@ async function docxToText(filePath: string): Promise<string> {
 }
 
 async function main() {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "匯入課程教材及校內試題",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   const config = getServerConfig();
   const { files, booksOnly, questionsOnly, topicId, seniorOnly, ocr } = readArgs(process.argv);
 

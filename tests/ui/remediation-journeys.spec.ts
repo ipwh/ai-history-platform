@@ -91,17 +91,21 @@ test.describe("Remediation Journeys: DBQ translations, authenticity badge, recor
     await page.goto("/dbq/dbq_e006807331104ae3");
     await expect(page.getByText("真實歷史史料（已核實）")).toBeVisible();
     await expect(page.getByText("AI 創作歷史情境（非真實史料）")).toBeVisible();
-    await expect(page.getByText(/League of Nations/).first()).toBeVisible();
-    await expect(page.getByText(/國際聯盟/).first()).toBeVisible();
-    await expect(page.getByText(/樹幹/).first()).toBeVisible();
+    const cardBoxA = page.getByTestId("dbq-translation-box-資料 A");
+    await expect(cardBoxA).toBeVisible();
+    const cardTextA = (await cardBoxA.innerText()) ?? "";
+    expect((cardTextA.match(/League of Nations/g) ?? []).length).toBe(1);
+    expect((cardTextA.match(/國際聯盟/g) ?? []).length).toBe(1);
+    await expect(cardBoxA).toContainText("樹幹");
 
     await page.getByRole("button", { name: "1930 年代國際聯盟政治漫畫" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(
-      dialog.getByText("League of Nations：國際聯盟（標示於漫畫中的樹幹）"),
-    ).toBeVisible();
-    await expect(dialog.getByText(/樹幹/).first()).toBeVisible();
+    const lbBoxA = dialog.getByTestId("dbq-lightbox-translation-box");
+    const lbTextA = (await lbBoxA.innerText()) ?? "";
+    expect((lbTextA.match(/League of Nations/g) ?? []).length).toBe(1);
+    expect((lbTextA.match(/國際聯盟/g) ?? []).length).toBe(1);
+    await expect(lbBoxA).toContainText("樹幹");
   });
 
   test("dbq_6c55e5f92a894591 displays 中國 for CHINA in source card and lightbox", async ({
@@ -170,10 +174,17 @@ test.describe("Remediation Journeys: DBQ translations, authenticity badge, recor
     });
 
     await page.goto("/dbq/dbq_6c55e5f92a894591");
-    await expect(page.getByText(/CHINA：中國/)).toBeVisible();
+    const cardBoxB = page.getByTestId("dbq-translation-box-資料 A");
+    await expect(cardBoxB).toBeVisible();
+    const cardTextB = (await cardBoxB.innerText()) ?? "";
+    expect((cardTextB.match(/CHINA/g) ?? []).length).toBe(1);
+    expect((cardTextB.match(/中國/g) ?? []).length).toBe(1);
     await page.getByRole("button", { name: "近代中國局勢政治漫畫" }).click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByText(/CHINA：中國/)).toBeVisible();
+    const lbBoxB = dialog.getByTestId("dbq-lightbox-translation-box");
+    const lbTextB = (await lbBoxB.innerText()) ?? "";
+    expect((lbTextB.match(/CHINA/g) ?? []).length).toBe(1);
+    expect((lbTextB.match(/中國/g) ?? []).length).toBe(1);
   });
 
   test("student /records renders DBQ tab and L1–L4 ability profile; teacher/admin APIs reject student", async ({

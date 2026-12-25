@@ -88,21 +88,28 @@ function mintCookies() {
 }
 
 try {
-  reset();
-
-  const sourceDatabase = process.env.UI_TEST_SOURCE_DB
-    ? path.resolve(process.env.UI_TEST_SOURCE_DB)
-    : path.join(root, "data", "app.db");
-  if (!fs.existsSync(sourceDatabase)) {
-    // 內容資料庫（data/）依政策不納入版本控制（第三方使用授權），因此 GitHub 託管的 CI
-    // 沒有可供快照的來源。這裡必須明確失敗，不可改用空資料庫假裝已測試內容行為。
+  const rawSourceDatabase = (process.env.UI_TEST_SOURCE_DB ?? "").trim();
+  if (!rawSourceDatabase) {
     throw new Error(
-      `找不到內容資料庫：${sourceDatabase}。瀏覽器測試需要一份真實（或經核准的）內容資料庫快照；` +
-        "請在具備內容的機器或 self-hosted runner 上執行，或以 UI_TEST_SOURCE_DB 指定快照路徑。",
+      "必須明確設定 UI_TEST_SOURCE_DB 指向隔離測試資料庫快照；為保護本機 data/app.db，已拒絕使用預設路徑。",
     );
   }
+  const sourceDatabase = path.resolve(rawSourceDatabase);
+  const defaultLocalDb = path.resolve(root, "data", "app.db");
+  if (sourceDatabase.toLowerCase() === defaultLocalDb.toLowerCase()) {
+    throw new Error(
+      "禁止將原始 data/app.db 用作 UI 測試來源；請改以獨立暫存 SQLite 快照指定 UI_TEST_SOURCE_DB。",
+    );
+  }
+  if (!fs.existsSync(sourceDatabase)) {
+    throw new Error(
+      `找不到 UI_TEST_SOURCE_DB 指定的資料庫：${sourceDatabase}。不會退回預設 data/app.db。`,
+    );
+  }
+
+  reset();
   snapshotDatabase(sourceDatabase);
-  console.log("[ui-test] 已由內容資料庫建立一致快照（VACUUM INTO）");
+  console.log("[ui-test] 已由指定的隔離測試資料庫建立一致快照（VACUUM INTO）");
   const sourceUploads = path.join(root, "data", "uploads");
   if (fs.existsSync(sourceUploads)) fs.cpSync(sourceUploads, uploadsDir, { recursive: true });
 

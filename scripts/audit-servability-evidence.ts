@@ -9,6 +9,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
+
 import { extractQuestionBankText } from "../src/server/materials/question-bank";
 
 type Row = {
@@ -69,9 +74,11 @@ function romanLabelsReferenced(options: string[]): string[] {
 async function main(): Promise<void> {
   const repo = process.cwd();
   const argv = process.argv.slice(2);
-  const databasePath = path.resolve(
-    readArg(argv, "--database") ?? path.join(repo, "data", "app.db"),
-  );
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "可作答性原始證據稽核（唯讀）",
+  });
   const outJson = path.resolve(
     readArg(argv, "--out-json") ??
       path.join(repo, "docs", "quality", "servability-evidence-2026-10-19.json"),

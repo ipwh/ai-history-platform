@@ -16,24 +16,20 @@
  *   - 不會刪除、回滾或修改既有資料。
  */
 import fs from "node:fs";
-import path from "node:path";
 
-function readArg(argv: string[], name: string): string | null {
-  const index = argv.indexOf(name);
-  return index >= 0 && argv[index + 1] ? argv[index + 1] : null;
-}
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 
 async function main(): Promise<number> {
   const argv = process.argv.slice(2);
-  const databasePath = readArg(argv, "--database");
-  if (!databasePath) {
-    console.error(
-      "缺少 --database。這個命令會寫入 schema，必須明確指定目標資料庫，例如：\n" +
-        '  npm run db:migrate -- --database "C:\\temp\\copy.db"',
-    );
-    return 1;
-  }
-  const resolved = path.resolve(databasePath);
+  const resolved = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "資料庫 migration（寫入 schema）",
+  });
+  process.env.APP_DATABASE_PATH = resolved;
 
   const { MIGRATIONS, runMigrations } = await import("../src/server/db/migrations");
   const { createDatabase } = await import("../src/server/db/connection");

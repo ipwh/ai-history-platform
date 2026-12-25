@@ -40,6 +40,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { getServerConfig, isProductionRuntime } from "../src/server/config";
 import { QUESTION_ORIGIN_LABELS, type QuestionOrigin } from "../src/lib/types";
@@ -70,6 +74,13 @@ function fail(message: string): never {
 }
 
 async function main(): Promise<void> {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "擁有者授權批次發布草稿題目",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   if (isProductionRuntime()) {
     fail(
       "偵測到正式環境（Cloud Run／NODE_ENV=production）。批次發布只可在本機執行，\n" +

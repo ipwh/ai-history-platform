@@ -13,10 +13,15 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { resolveExplicitDatabasePath, readCliDatabaseFlag } from "../src/server/db/cli-database-path";
 
 const SHOULD_APPLY = process.argv.includes("--apply");
 const REPO = process.cwd();
-const DB_PATH = path.join(REPO, "data", "app.db");
+const DB_PATH = resolveExplicitDatabasePath({
+  cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+  envPath: process.env.APP_DATABASE_PATH,
+  purpose: "執行 Sprint 19 核准決定 CLI",
+});
 
 const WRONG_NAME = "課題6 歐洲國家的殖民擴張_.MCQ.docx";
 const RIGHT_NAME = "課題6 歐洲國家的殖民擴張_MCQ.docx";

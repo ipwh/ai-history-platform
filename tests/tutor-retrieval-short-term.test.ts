@@ -23,7 +23,10 @@ import {
   loadTutorCurriculumIndex,
 } from "@/server/services/tutor-grounding";
 import { normalizeTutorQuery } from "@/server/services/tutor-query";
+import { setupTutorRetrievalFixtureDb } from "./fixtures/tutor-retrieval-fixture-db";
 
+// 一律無條件於獨立 %TEMP% 資料庫初始化版本化合成夾具，避免因環境變數殘留或部分載入之 DB 而略過
+setupTutorRetrievalFixtureDb("tutor-retrieval-short-term");
 const curriculum = loadTutorCurriculumIndex();
 const hasContentDatabase = curriculum.topics.length > 0;
 

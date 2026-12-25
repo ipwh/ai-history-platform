@@ -358,9 +358,109 @@ const CURATED_DBQ_IMAGE_TRANSLATIONS: Readonly<Record<string, CuratedImageTransl
   ],
 };
 
+function normalizeTranslationKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[「」『』“”"'`’]/g, "")
+    .replace(/\s+/g, " ");
+}
+
+function normalizeCompactText(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s：:，,。．.；;、（）()「」『』“”"'`’—–\-•*]+/g, "");
+}
+
+function confidenceRank(level?: "high" | "medium" | "low"): number {
+  if (level === "high") return 3;
+  if (level === "medium") return 2;
+  if (level === "low") return 1;
+  return 0;
+}
+
+function calloutQualityScore(c: DbqImageTextCallout): number {
+  return (
+    (c.translationSource === "curated" ? 100 : c.translationSource === "manual" ? 120 : 10) +
+    confidenceRank(c.verificationStatus === "verified-translation" ? "high" : c.ocrConfidence ?? c.confidence) * 10 +
+    confidenceRank(c.translationConfidence ?? c.confidence) * 5 +
+    Math.min(c.objectLocation.length, 40) * 0.1
+  );
+}
+
+/**
+ * 單一真實來源（Single Source of Truth）：統一整理 DBQ 圖像文字譯註供學生端史料卡、
+ * 燈箱及 API 序列化共用，避免 `imageTextTranslation` 與 `imageTextCallouts` 重複顯示同一標籤。
+ *
+ * 規則：
+ *   - 相同 `originalText` 且相同 `objectLocation` 的 callout 合併，保留來源權威度與置信度較高者。
+ *   - 同一 `originalText` 但明確位於不同物件位置（如左／右兩處 `CHINA`）則予以保留。
+ *   - `imageTextTranslation` 拆行後，凡已涵蓋於任一 callout 的 `originalText` 或 `translation` 的行會自動略過，
+ *     僅保留尚未結構化的舊資料行（legacy-only），確保舊資料相容且絕不重複顯示。
+ */
+export function resolveDbqImageTranslationDisplay(
+  source: Pick<DbqSource, "imageTextTranslation" | "imageTextCallouts">,
+): {
+  callouts: DbqImageTextCallout[];
+  residualTranslationLines: string[];
+  hasAnyTranslation: boolean;
+} {
+  const dedupedCallouts: DbqImageTextCallout[] = [];
+  const calloutIndexByExactKey = new Map<string, number>();
+
+  for (const callout of source.imageTextCallouts ?? []) {
+    const origKey = normalizeTranslationKey(callout.originalText);
+    const locKey = normalizeTranslationKey(callout.objectLocation);
+    if (!origKey) continue;
+    const exactKey = `${origKey}||${locKey}`;
+    const existingIdx = calloutIndexByExactKey.get(exactKey);
+    if (existingIdx !== undefined) {
+      if (calloutQualityScore(callout) > calloutQualityScore(dedupedCallouts[existingIdx])) {
+        dedupedCallouts[existingIdx] = callout;
+      }
+      continue;
+    }
+    calloutIndexByExactKey.set(exactKey, dedupedCallouts.length);
+    dedupedCallouts.push(callout);
+  }
+
+  const rawLines = (source.imageTextTranslation ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*[•*\-–—]\s*/, "").trim())
+    .filter((line) => line.length > 0);
+
+  const seenLines = new Set<string>();
+  const residualTranslationLines: string[] = [];
+
+  for (const line of rawLines) {
+    const compactLine = normalizeCompactText(line);
+    if (!compactLine || seenLines.has(compactLine)) continue;
+    seenLines.add(compactLine);
+
+    const coveredByCallout = dedupedCallouts.some((c) => {
+      const compactOrig = normalizeCompactText(c.originalText);
+      const compactTrans = normalizeCompactText(c.translation);
+      return (
+        (compactOrig.length > 0 && compactLine.includes(compactOrig)) ||
+        (compactTrans.length >= 2 && compactLine.includes(compactTrans))
+      );
+    });
+    if (!coveredByCallout) {
+      residualTranslationLines.push(line);
+    }
+  }
+
+  return {
+    callouts: dedupedCallouts,
+    residualTranslationLines,
+    hasAnyTranslation: dedupedCallouts.length > 0 || residualTranslationLines.length > 0,
+  };
+}
+
 /**
  * 針對已確認需補充外文標籤中譯的指定 DBQ 題組，非破壞性地補齊繁體中文譯註與物件定位標記
- * （保留原圖及原有英文文字，不覆蓋已存在的正確內容）。
+ * （保留原圖及原有英文文字，並以結構化 callout 為單一來源去重舊譯註與重複位置）。
  * 同時對所有題組執行香港歷史科標準譯名規範化、計算 `imageTextStatus`，並移除內部審核欄位 `reviewerNote`。
  */
 export function applyCuratedDbqImageTranslations(
@@ -374,36 +474,40 @@ export function applyCuratedDbqImageTranslations(
     const isVisual = IMAGE_SOURCE_TYPES.has(effectiveType) || Boolean(source.imageUrl?.trim());
     if (!isVisual) return source;
 
-    const existingTranslation = source.imageTextTranslation?.trim() ?? "";
-    const missingLines = rules
-      .filter(
-        (rule) =>
-          !existingTranslation.includes(rule.translation) ||
-          !existingTranslation.toLowerCase().includes(rule.originalText.toLowerCase()),
-      )
-      .map((rule) => rule.translationLine);
-
     const existingCallouts: DbqImageTextCallout[] = source.imageTextCallouts ?? [];
     const mergedCallouts: DbqImageTextCallout[] = [...existingCallouts];
     for (const rule of rules) {
-      const exists = mergedCallouts.some(
-        (c) =>
-          c.originalText.toLowerCase() === rule.originalText.toLowerCase() &&
-          c.objectLocation.toLowerCase() === rule.objectLocation.toLowerCase(),
-      );
-      if (!exists) {
-        mergedCallouts.push({
-          originalText: rule.originalText,
-          translation: rule.translation,
-          objectLocation: rule.objectLocation,
-          confidence: rule.confidence,
-          textRole: rule.textRole,
-          ...(rule.boundingBox ? { boundingBox: rule.boundingBox } : {}),
-          ocrConfidence: rule.ocrConfidence,
-          translationConfidence: rule.translationConfidence,
-          translationSource: rule.translationSource,
-          verificationStatus: rule.verificationStatus,
-        });
+      const ruleOrigKey = normalizeTranslationKey(rule.originalText);
+      const curatedEntry: DbqImageTextCallout = {
+        originalText: rule.originalText,
+        translation: rule.translation,
+        objectLocation: rule.objectLocation,
+        confidence: rule.confidence,
+        textRole: rule.textRole,
+        ...(rule.boundingBox ? { boundingBox: rule.boundingBox } : {}),
+        ocrConfidence: rule.ocrConfidence,
+        translationConfidence: rule.translationConfidence,
+        translationSource: rule.translationSource,
+        verificationStatus: rule.verificationStatus,
+      };
+      // 以已核對之 curated 規則覆蓋相同 originalText 的舊有／模糊位置 callout（避免同時顯示兩個 League of Nations）
+      const matchingIndices = mergedCallouts
+        .map((c, idx) => (normalizeTranslationKey(c.originalText) === ruleOrigKey ? idx : -1))
+        .filter((idx) => idx >= 0);
+
+      if (matchingIndices.length === 0) {
+        mergedCallouts.push(curatedEntry);
+      } else {
+        const keepIdx = matchingIndices[0];
+        const existingExact = mergedCallouts[keepIdx];
+        // 若已有教師手動編輯版本則保留；否則以已核實 curated 規則取代過時位置或低權威項目
+        if (existingExact.translationSource !== "manual") {
+          mergedCallouts[keepIdx] = curatedEntry;
+        }
+        // 移除同一個 originalText 的多餘重複項目（若為 curated 單一已知標籤）
+        for (let i = matchingIndices.length - 1; i >= 1; i -= 1) {
+          mergedCallouts.splice(matchingIndices[i], 1);
+        }
       }
     }
 
@@ -420,14 +524,29 @@ export function applyCuratedDbqImageTranslations(
           )
         : undefined;
 
-    const nextTranslation = [existingTranslation, ...missingLines]
-      .filter((line) => line.length > 0)
-      .join("\n");
+    // 保留尚未被 callout 涵蓋的舊版純文字譯註行，避免遺失 legacy 資料亦不重複已結構化標籤
+    const display = resolveDbqImageTranslationDisplay({
+      imageTextTranslation: source.imageTextTranslation,
+      imageTextCallouts: normalizedCallouts,
+    });
+    const nextTranslationLines = [
+      ...display.callouts.map((c) => {
+        const matchedRule = rules.find(
+          (r) =>
+            normalizeTranslationKey(r.originalText) === normalizeTranslationKey(c.originalText) &&
+            normalizeTranslationKey(r.objectLocation) === normalizeTranslationKey(c.objectLocation),
+        );
+        return matchedRule
+          ? matchedRule.translationLine
+          : `${c.originalText}：${c.translation}${c.objectLocation ? `（${c.objectLocation}）` : ""}`;
+      }),
+      ...display.residualTranslationLines,
+    ];
 
     const nextSource: DbqSource = {
       ...source,
-      imageTextTranslation: nextTranslation || undefined,
-      ...(normalizedCallouts ? { imageTextCallouts: normalizedCallouts } : {}),
+      imageTextTranslation: nextTranslationLines.length > 0 ? nextTranslationLines.join("\n") : undefined,
+      ...(normalizedCallouts && normalizedCallouts.length > 0 ? { imageTextCallouts: normalizedCallouts } : {}),
     };
 
     const imageTextStatus = computeImageTextStatus(nextSource);

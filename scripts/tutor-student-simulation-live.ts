@@ -180,9 +180,11 @@ async function main(): Promise<void> {
   for (const [key, value] of Object.entries(envFile)) {
     if (process.env[key] === undefined) process.env[key] = value;
   }
-  if (!process.env.APP_DATABASE_PATH) {
-    process.env.APP_DATABASE_PATH = path.join(process.cwd(), "data", "app.db");
-  }
+  const { resolveExplicitDatabasePath } = await import("../src/server/db/cli-database-path");
+  process.env.APP_DATABASE_PATH = resolveExplicitDatabasePath({
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "學伴學生模擬評測（唯讀）",
+  });
 
   const connection = await import("../src/server/db/connection");
   connection.enableReadOnlyDatabaseMode();

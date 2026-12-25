@@ -9,6 +9,10 @@
  * 預設只發布「已有教材段落及至少一條已發布題目」的課題，避免學生看到空課題。
  * 指令只改變 `topics.published`，不會修改任何題目、教材或學生記錄。
  */
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { countQuestions } from "../src/server/repositories/questions";
 import {
@@ -24,6 +28,14 @@ function readArg(name: string): string | null {
 }
 
 function main(): void {
+  const argv = process.argv.slice(2);
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "發布高中課題（中四至中六）",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   const db = getDb();
   const requested = readArg("--topics");
   const force = process.argv.includes("--force");

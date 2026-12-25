@@ -12,11 +12,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { resolveExplicitDatabasePath, readCliDatabaseFlag } from "../src/server/db/cli-database-path";
 import { answerLeaksIntoStem } from "../src/server/llm/fill-question";
 
 const SHOULD_APPLY = process.argv.includes("--apply");
 const REPO = process.cwd();
-const DB_PATH = path.join(REPO, "data", "app.db");
+const DB_PATH = resolveExplicitDatabasePath({
+  cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+  envPath: process.env.APP_DATABASE_PATH,
+  purpose: "修正 qb-JTH2ndEdFBQ09015 答案外洩 CLI",
+});
 const ID = "qb-JTH2ndEdFBQ09015";
 const FROM = "研發軍備";
 const TO = "研發武器";

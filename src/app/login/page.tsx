@@ -36,7 +36,7 @@ export default async function LoginPage({
   const { auth } = getServerConfig();
   const user = await getSessionUser();
 
-  if (user && params.denied !== "teacher") {
+  if (user && params.denied !== "teacher" && params.denied !== "admin") {
     redirect(next);
   }
 

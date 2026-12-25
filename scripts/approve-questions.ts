@@ -25,6 +25,10 @@
  * 決定可以解除暫緩。腳本會列出被保留的題目，方便教師逐題處理。
  */
 import { getServerConfig, isProductionRuntime } from "../src/server/config";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { QUESTION_ORIGIN_LABELS, type QuestionOrigin } from "../src/lib/types";
 import {
@@ -53,6 +57,13 @@ function fail(message: string): never {
 }
 
 function main(): void {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "擁有者授權批次覆核並發布題目",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   if (isProductionRuntime()) {
     fail("偵測到正式環境（Cloud Run／NODE_ENV=production）。批次覆核只可在本機執行。");
   }

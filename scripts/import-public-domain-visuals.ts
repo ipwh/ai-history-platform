@@ -8,6 +8,10 @@
  *   npm run import:pd-visuals -- --topic hs-topic-4
  *   npm run import:pd-visuals -- --exact
  */
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { closeDefaultDatabase, getDb } from "../src/server/db/connection";
 import { seedHkdseDbqStructuralReferences } from "../src/server/seed/hkdse-starter-extensions";
 import { batchImportCuratedPublicDomainVisuals } from "../src/server/services/dbq-web-sources";
@@ -21,8 +25,16 @@ function parseTopicArg(argv: string[]): string | undefined {
 }
 
 async function main() {
-  const topicId = parseTopicArg(process.argv.slice(2));
-  const exactFilesOnly = process.argv.includes("--exact");
+  const argv = process.argv.slice(2);
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "批次匯入公有領域歷史圖像及 DBQ 結構參考",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
+  const topicId = parseTopicArg(argv);
+  const exactFilesOnly = argv.includes("--exact");
   getDb();
 
   console.log("=== 1. 寫入原創校本 DBQ 結構參考模式 ===");

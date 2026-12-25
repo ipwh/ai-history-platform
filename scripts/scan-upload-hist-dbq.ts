@@ -24,6 +24,10 @@ import {
   type HistClassifiedFile,
   type HistScanOptions,
 } from "../src/lib/hist-dbq-scanner";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { closeDefaultDatabase, getDb, newId } from "../src/server/db/connection";
 import {
   extractHtmlTablesAsDbqTables,
@@ -502,8 +506,23 @@ async function uploadRemoteItem(
 }
 
 async function main() {
-  const args = parseCliArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  const args = parseCliArgs(argv);
   const warnings: string[] = [];
+
+  const cliDbFlag = readCliDatabaseFlag(argv);
+  if (args.mode === "remote") {
+    if (cliDbFlag !== null) {
+      throw new Error("--remote 不可與 --database 同時使用，以免混淆本機與遠端目標。");
+    }
+  } else {
+    const databasePath = resolveExplicitDatabasePath({
+      cliArg: cliDbFlag,
+      envPath: process.env.APP_DATABASE_PATH,
+      purpose: "搜尋及分流本機 HIST DBQ 素材",
+    });
+    process.env.APP_DATABASE_PATH = databasePath;
+  }
 
   if (!fs.existsSync(args.dir)) {
     console.error(`找不到目標資料夾：${args.dir}`);

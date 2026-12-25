@@ -14,6 +14,7 @@
  * 認證：使用執行環境的服務帳戶（Cloud Run 的 metadata server）取得存取權杖，
  * 不需要在映像檔或程式碼內放置任何金鑰；本機未設定 BACKUP_BUCKET 時完全不會啟用。
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -244,6 +245,24 @@ export async function downloadBackup(
 
   const downloaded = Buffer.from(await response.arrayBuffer());
   const generation = response.headers.get("x-goog-generation");
+  // 若回應提供完整性校驗標頭（GCS x-goog-hash md5 或自訂 x-backup-sha256），必須於解壓與寫入前核對
+  const expectedSha256 = response.headers.get("x-backup-sha256")?.trim().toLowerCase();
+  if (expectedSha256) {
+    const actualSha256 = createHash("sha256").update(downloaded).digest("hex");
+    if (actualSha256 !== expectedSha256) {
+      throw new Error("下載資料庫備份校驗碼不符（checksum mismatch: sha256）");
+    }
+  }
+  const googHash = response.headers.get("x-goog-hash");
+  if (googHash) {
+    const md5Match = /(?:^|,)\s*md5=([^,\s]+)/i.exec(googHash);
+    if (md5Match) {
+      const actualMd5 = createHash("md5").update(downloaded).digest("base64");
+      if (actualMd5 !== md5Match[1]) {
+        throw new Error("下載資料庫備份校驗碼不符（checksum mismatch: md5）");
+      }
+    }
+  }
   // 新版本上載的是 gzip 過的快照（34 MB → 約 7 MB，實測壓縮比 0.2）；舊版備份仍是未壓縮的 SQLite。
   // 以檔頭判斷，兩種格式都讀得回來，還原不需要改動呼叫端。
   const buffer = isGzip(downloaded) ? await gunzipAsync(downloaded) : downloaded;
@@ -319,11 +338,15 @@ export async function uploadBackup(
   }
   try {
     const payload = (await response.json()) as { generation?: string | number };
-    if (payload?.generation !== undefined && payload?.generation !== null) {
-      statusRef().lastKnownGeneration = String(payload.generation);
+    const genStr =
+      payload?.generation !== undefined && payload?.generation !== null
+        ? String(payload.generation).trim()
+        : "";
+    if (/^\d+$/.test(genStr)) {
+      statusRef().lastKnownGeneration = genStr;
     }
   } catch {
-    // 測試 mock 或空白回應體可忽略 JSON 解析
+    // 損毀或非 JSON 回應中繼資料不得覆寫既有 lastKnownGeneration
   }
 }
 
@@ -580,6 +603,7 @@ export function resetBackupStateForTest(): void {
   status.lastBytes = null;
   status.restore = "not-attempted";
   status.restoreMessage = null;
+  status.lastKnownGeneration = null;
   stopBackupScheduler();
   globalRef.__historyPlatformBackupShutdownRegistered = false;
   globalRef.__historyPlatformBackupInFlight = false;

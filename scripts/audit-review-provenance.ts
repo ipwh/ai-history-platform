@@ -8,6 +8,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
+
 import type { Question } from "../src/lib/types";
 import { questionFingerprint } from "../src/server/quality/question-fingerprint";
 import {
@@ -102,9 +107,11 @@ function toQuestion(row: QuestionRow): Question {
 function main(): void {
   const repo = process.cwd();
   const argv = process.argv.slice(2);
-  const databasePath = path.resolve(
-    readArg(argv, "--database") ?? path.join(repo, "data", "app.db"),
-  );
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "覆核來源稽核（唯讀）",
+  });
   const outJson = path.resolve(
     readArg(argv, "--out-json") ??
       path.join(repo, "docs", "quality", "review-provenance-2026-10-19.json"),

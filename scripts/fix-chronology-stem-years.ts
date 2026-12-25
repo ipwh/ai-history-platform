@@ -27,6 +27,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import type { Question } from "../src/lib/types";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 
 interface ChangeEntry {
   questionId: string;
@@ -54,14 +58,18 @@ async function main(): Promise<number> {
   const apply = argv.includes("--apply");
   const actor = readArg(argv, "--actor")?.trim() ?? "";
   const actorRole = readArg(argv, "--actor-role")?.trim() || "automation";
-  const database = readArg(argv, "--database");
+  const database = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "修正時序題題幹內的年份",
+  });
   const manifestPath = path.resolve(
     readArg(argv, "--manifest") ??
       path.join("docs", "teacher-review", "chronology-stem-fixes-2026-10-23.json"),
   );
 
   // 必須在載入資料庫模組（會讀取設定）之前指定資料庫路徑
-  if (database) process.env.APP_DATABASE_PATH = path.resolve(database);
+  process.env.APP_DATABASE_PATH = database;
 
   if (!fs.existsSync(manifestPath)) {
     console.error(`找不到清單：${manifestPath}`);

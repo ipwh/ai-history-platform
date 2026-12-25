@@ -1736,10 +1736,18 @@ export async function backfillMissingImageTextTranslations(input: {
         const hasUncertain = nextCallouts?.some(
           (c) => c.confidence === "low" || c.ocrConfidence === "low" || c.translationConfidence === "low",
         );
+        const derivedTranslation =
+          nextCallouts && nextCallouts.length > 0
+            ? nextCallouts
+                .map((c) => `${c.originalText}：${c.translation}${c.objectLocation ? `（${c.objectLocation}）` : ""}`)
+                .join("\n")
+            : cleaned && !hasNoneSentinel
+              ? stripMarkdownArtifacts(cleaned)
+              : "";
         updated[index] = {
           ...source,
-          ...(cleaned && !hasNoneSentinel
-            ? { imageTextTranslation: stripMarkdownArtifacts(cleaned).slice(0, 1200) }
+          ...(derivedTranslation
+            ? { imageTextTranslation: derivedTranslation.slice(0, 1200) }
             : {}),
           ...(nextCallouts && nextCallouts.length > 0 ? { imageTextCallouts: nextCallouts } : {}),
           imageTextStatus: hasUncertain ? "partial-uncertain" : "complete",
@@ -2163,7 +2171,7 @@ export async function generateDbqPromptDraft(
                 {
                   role: "system",
                   content:
-                    "你是香港歷史科圖像文字辨識與翻譯員（採用香港中學歷史科繁體中文標準譯名，例如 League of Nations→國際聯盟、CHINA→中國、Hitler→希特拉、Stalin→史太林、Churchill→邱吉爾）。請細看附圖，逐一辨識圖中清楚可辨的所有外文文字：主標題、副標題與圖說、物件標籤、對話氣泡、國家／人物／機構名稱、日期年份、地圖標註、圖表標題與軸標、數值與單位、註腳及口號標語。請輸出 JSON：{\"translation\": \"原文：繁體中文譯文（位置）\", \"callouts\": [{\"originalText\": \"...\", \"translation\": \"...\", \"objectLocation\": \"具體物件／方位\", \"textRole\": \"title|heading|caption|object-label|speech-bubble|entity-name|date|map-label|chart-label|number-unit|footnote|slogan\", \"ocrConfidence\": \"high|medium|low\", \"translationConfidence\": \"high|medium|low\", \"confidence\": \"high|medium|low\"}]}。無法辨認的文字切勿猜測，應保留原文並將 ocrConfidence 設為 \"low\"。嚴禁解釋象徵、人物態度或洩露答案。若圖中只有中文或沒有可辨外文，請回傳 {\"translation\": \"NONE\", \"callouts\": []}。",
+                    "你是香港歷史科圖像文字辨識與翻譯員（採用香港中學歷史科繁體中文標準譯名，例如 League of Nations→國際聯盟、CHINA→中國、Hitler→希特拉、Stalin→史太林、Churchill→邱吉爾）。請細看附圖，逐一辨識圖中清楚可辨的所有外文文字：主標題、副標題與圖說、物件標籤、對話氣泡、國家／人物／機構名稱、日期年份、地圖標註、圖表標題與軸標、數值與單位、註腳及口號標語。請以結構化 `callouts` 作為唯一來源輸出 JSON：{\"callouts\": [{\"originalText\": \"...\", \"translation\": \"...\", \"objectLocation\": \"具體物件／方位\", \"textRole\": \"title|heading|caption|object-label|speech-bubble|entity-name|date|map-label|chart-label|number-unit|footnote|slogan\", \"ocrConfidence\": \"high|medium|low\", \"translationConfidence\": \"high|medium|low\", \"confidence\": \"high|medium|low\"}]}，每個獨立文字位置只列一次，切勿在額外段落重複相同標籤。無法辨認的文字切勿猜測，應保留原文並將 ocrConfidence 設為 \"low\"。嚴禁解釋象徵、人物態度或洩露答案。若圖中只有中文或沒有可辨外文，請回傳 {\"callouts\": [], \"translation\": \"NONE\"}。",
                 },
                 {
                   role: "user",

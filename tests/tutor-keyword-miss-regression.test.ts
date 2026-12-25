@@ -172,8 +172,12 @@ describe("可答性：教材已命中時不可判為離題", () => {
   });
 });
 
+import { setupTutorRetrievalFixtureDb } from "./fixtures/tutor-retrieval-fixture-db";
+
+// 一律無條件於獨立 %TEMP% 資料庫初始化版本化合成夾具，避免因環境變數殘留或部分載入之 DB 而略過
+setupTutorRetrievalFixtureDb("tutor-keyword-miss-regression");
 const curriculum = loadTutorCurriculumIndex();
-/** 這一組需要真實教材（`data/app.db`）；CI 沒有內容資料庫時記為略過而不是假通過。 */
+/** 沒有真實內容資料庫時以版本化合成夾具執行（不開啟 data/app.db）。 */
 const hasContentDatabase = curriculum.topics.length > 0;
 
 describe.skipIf(!hasContentDatabase)("教材詞彙比對（需要內容資料庫）", () => {

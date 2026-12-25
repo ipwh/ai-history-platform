@@ -26,6 +26,12 @@ export interface ReleaseGateOptions {
 export interface ReleaseGateRun {
   report: ReleaseGateReport;
   audit: ContentAuditPayload;
+  evaluationMeta: {
+    evaluatedAt: string;
+    commitSha: string | null;
+    goldenDatasetVersion: string | null;
+    goldenFixtureCount: number;
+  };
   sources: {
     database: string;
     testsEvidence: string | null;
@@ -43,6 +49,26 @@ function readJson<T>(filePath: string): T | null {
   if (!fs.existsSync(filePath)) return null;
   try {
     return JSON.parse(fs.readFileSync(filePath, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+function readHeadCommitSha(repoRoot: string): string | null {
+  try {
+    const headPath = path.join(repoRoot, ".git", "HEAD");
+    if (!fs.existsSync(headPath)) return null;
+    const head = fs.readFileSync(headPath, "utf8").trim();
+    if (/^[0-9a-f]{40}$/i.test(head)) return head;
+    if (head.startsWith("ref: ")) {
+      const refRel = head.slice(5).trim();
+      const refPath = path.join(repoRoot, ".git", refRel);
+      if (fs.existsSync(refPath)) {
+        const sha = fs.readFileSync(refPath, "utf8").trim();
+        return /^[0-9a-f]{40}$/i.test(sha) ? sha : null;
+      }
+    }
+    return null;
   } catch {
     return null;
   }
@@ -358,35 +384,51 @@ export function runReleaseGate(options: ReleaseGateOptions): ReleaseGateRun {
   } catch {
     calibrationSamplesCount = 0;
   }
+  // 誠實回報 DBQ／論述題人工批改校準狀態（未有真實教師樣本時不得聲稱已校準）。
+  // 依擁有者 2026-12-25 範圍決定：本輪不將教師評分校準列為阻塞條件，標記為 NOT_APPLICABLE，
+  // 同時保留真實樣本計數（numerator/denominator）與 NOT_CALIBRATED 文字，不虛報已完成。
   report.gates.push({
     id: "ai-marking-calibration",
     title: "AI 評核校準狀態（DBQ／論述題）",
-    status: calibrationSamplesCount >= 30 ? "PASS" : "INSUFFICIENT_EVIDENCE",
+    status: calibrationSamplesCount >= 30 ? "PASS" : "NOT_APPLICABLE",
     summary:
       calibrationSamplesCount >= 30
         ? `已有 ${calibrationSamplesCount} 份教師校準樣本，仍須配合統計誤差檢查。`
-        : `目前僅有 ${calibrationSamplesCount} 份真實教師批改校準樣本，狀態為 NOT_CALIBRATED；不得聲稱 AI 評分等同教師評改。`,
+        : `目前僅有 ${calibrationSamplesCount} 份真實教師批改校準樣本，狀態為 NOT_CALIBRATED；不得聲稱 AI 評分等同教師評改（依擁有者決定列為本輪非阻塞範圍）。`,
     numerator: calibrationSamplesCount,
     denominator: 30,
     evidence: ["grading_calibration_samples"],
     recommendations:
       calibrationSamplesCount >= 30
         ? ["持續追蹤 MAE、QWK 及史實錯誤偵測率。"]
-        : ["蒐集至少 30 份真實教師批改樣本後再進行統計校準。"],
+        : ["保留真實 NOT_CALIBRATED 狀態，日後如獲授權再蒐集教師批改樣本進行統計校準。"],
   });
   if (
     report.gates.some(
-      (g) => g.status === "FAIL" || g.status === "POLICY_PENDING" || g.status === "INSUFFICIENT_EVIDENCE",
+      (g) =>
+        g.status === "FAIL" ||
+        g.status === "BLOCKED" ||
+        g.status === "NOT_RUN" ||
+        g.status === "POLICY_PENDING" ||
+        g.status === "INSUFFICIENT_EVIDENCE",
     )
   ) {
     report.verdict = "NOT READY";
   } else if (report.gates.some((g) => g.status === "WARN")) {
     report.verdict = "READY WITH LIMITATIONS";
+  } else {
+    report.verdict = "READY";
   }
 
   return {
     report,
     audit,
+    evaluationMeta: {
+      evaluatedAt: new Date(nowMs).toISOString(),
+      commitSha: readHeadCommitSha(repoRoot),
+      goldenDatasetVersion: goldenV2?.datasetVersion ?? null,
+      goldenFixtureCount: goldenQuestions.length,
+    },
     sources: {
       database: databasePath,
       testsEvidence: testsEvidence ? testsEvidencePath : null,

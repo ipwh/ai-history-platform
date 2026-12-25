@@ -4,6 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { openReadOnlyDatabase } from "../src/server/db/connection";
 import {
   buildPlatformUsageReport,
@@ -72,9 +76,17 @@ async function main(): Promise<void> {
   const production = process.argv.includes("--production");
   const productionBackup = "gs://pccss-ai-history-history-backup/history/data/app.db";
   let temporaryDirectory: string | null = null;
-  let databasePath = path.resolve(argument("--database") ?? "data/app.db");
-  if (production && argument("--database")) {
+  const cliDatabase = readCliDatabaseFlag(process.argv.slice(2));
+  if (production && cliDatabase !== null) {
     throw new Error("--production 不可與 --database 同時使用");
+  }
+  let databasePath = "";
+  if (!production) {
+    databasePath = resolveExplicitDatabasePath({
+      cliArg: cliDatabase,
+      envPath: process.env.APP_DATABASE_PATH,
+      purpose: "平台使用量報表（唯讀）",
+    });
   }
   if (production) {
     temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "history-usage-report-"));

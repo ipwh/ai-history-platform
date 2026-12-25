@@ -27,14 +27,11 @@ import {
 } from "@/server/services/tutor-grounding";
 import { isUnclearTutorQuery, normalizeTutorQuery } from "@/server/services/tutor-query";
 import { TUTOR_RECALL_CASES, type TutorRecallCase } from "./fixtures/tutor-recall-cases";
+import { setupTutorRetrievalFixtureDb } from "./fixtures/tutor-retrieval-fixture-db";
 
+// 一律無條件於獨立 %TEMP% 資料庫初始化版本化合成夾具，避免因環境變數殘留或部分載入之 DB 而略過
+setupTutorRetrievalFixtureDb("tutor-retrieval-recall");
 const curriculum = loadTutorCurriculumIndex();
-/**
- * 這一組案例的期望值取自**真實教材分佈**（`data/app.db`），因此只在有內容資料庫時執行。
- * CI 的 `npm test` 沒有內容資料庫（`data/` 已被 `.gitignore` 排除），若強行執行只會
- * 得到假失敗。CI 可驗證的等價行為由 `tests/tutor-retrieval-fallback-fixture.test.ts`
- * 以合成資料庫覆蓋；這裡在缺資料庫時記為 **skipped**（不是 passed）。
- */
 const hasContentDatabase = curriculum.topics.length > 0;
 
 interface Observed {

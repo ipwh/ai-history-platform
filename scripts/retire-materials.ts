@@ -19,6 +19,10 @@
  *     刪除**不會**刪除學生練習記錄、覆核紀錄或授權稽核紀錄。
  */
 import { getServerConfig, isProductionRuntime } from "../src/server/config";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { retireMaterialsByFileName } from "../src/server/services/material-service";
 import { warnIfNpmSwallowedApply } from "./lifecycle-hints";
@@ -29,6 +33,13 @@ function readArg(name: string): string | null {
 }
 
 function main(): void {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "退掉被取代的教材文件",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   const apply = process.argv.includes("--apply");
   warnIfNpmSwallowedApply(apply);
   const raw = readArg("--files");

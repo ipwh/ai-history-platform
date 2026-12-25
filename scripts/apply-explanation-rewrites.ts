@@ -25,6 +25,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isProductionRuntime } from "../src/server/config";
+import { resolveExplicitDatabasePath } from "../src/server/db/cli-database-path";
 import { enableReadOnlyDatabaseMode } from "../src/server/db/connection";
 import { warnIfNpmSwallowedApply } from "./lifecycle-hints";
 import {
@@ -83,9 +84,11 @@ function main(): void {
     process.exit(1);
   }
 
-  const databasePath = path.resolve(
-    readArg("--database") ?? process.env.APP_DATABASE_PATH ?? path.join("data", "app.db"),
-  );
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readArg("--database"),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "解釋重寫套用 CLI",
+  });
   if (!fs.existsSync(databasePath)) {
     console.error(`找不到資料庫：${databasePath}`);
     process.exit(1);

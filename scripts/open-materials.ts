@@ -37,6 +37,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { getServerConfig, isProductionRuntime } from "../src/server/config";
 import {
@@ -95,6 +99,13 @@ function printAvailability(title: string): void {
 }
 
 function main(): void {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "擁有者授權批次開放教材給學生",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   if (isProductionRuntime()) {
     fail(
       "偵測到正式環境（Cloud Run／NODE_ENV=production）。批次開放只可在本機執行，\n" +

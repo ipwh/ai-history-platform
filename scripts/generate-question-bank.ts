@@ -19,6 +19,10 @@
  *     自動發布，令學生無需教師逐一審核也可練習；正式環境請設為 false，
  *     只影響未經任何驗證的示範題目；通過自動品質驗證的題目另有開關（AUTO_PUBLISH_VALIDATED_QUESTIONS）。
  */
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { DIFFICULTY_LABELS, type QuestionType } from "../src/lib/types";
 import { describeLlm } from "../src/server/llm";
@@ -47,6 +51,13 @@ function readTypes(): QuestionType[] | undefined {
 }
 
 async function main() {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "為所有課題生成練習題目",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   const draftOnly = process.argv.includes("--draft-only");
   const questionTypes = readTypes();
   const llm = describeLlm();

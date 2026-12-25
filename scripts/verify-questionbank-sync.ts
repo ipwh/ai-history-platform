@@ -26,9 +26,8 @@
  *     gs://<BUCKET>/<PREFIX>/data/app.db
  *   然後重新啟動 Cloud Run 服務（或重新部署），令容器重新還原快照。
  */
-import fs from "node:fs";
-import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { resolveExplicitDatabasePath } from "../src/server/db/cli-database-path";
 
 function readArg(name: string): string | null {
   const index = process.argv.indexOf(name);
@@ -36,7 +35,12 @@ function readArg(name: string): string | null {
 }
 
 const targetPath = readArg("--target");
-const sourcePath = path.resolve(readArg("--source") ?? "data/app.db");
+const sourcePath = resolveExplicitDatabasePath({
+  cliArg: readArg("--source"),
+  envPath: process.env.APP_DATABASE_PATH,
+  flagName: "--source",
+  purpose: "題庫同步比對與共用題同步",
+});
 const shouldApply = process.argv.includes("--apply");
 const sharedOnly = process.argv.includes("--shared-only");
 

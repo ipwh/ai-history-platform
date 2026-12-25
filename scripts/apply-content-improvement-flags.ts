@@ -34,9 +34,9 @@
  *   - 不改題目、不改答案、不改技能、不改發布狀態。
  */
 import fs from "node:fs";
-import path from "node:path";
 
 import { isProductionRuntime } from "../src/server/config";
+import { resolveExplicitDatabasePath } from "../src/server/db/cli-database-path";
 import { enableReadOnlyDatabaseMode } from "../src/server/db/connection";
 import { warnIfNpmSwallowedApply } from "./lifecycle-hints";
 import { countLatestFlagsByFlag } from "../src/server/repositories/content-flags";
@@ -89,9 +89,11 @@ function main(): void {
   const apply = argv.includes("--apply");
   warnIfNpmSwallowedApply(apply);
 
-  const databasePath = path.resolve(
-    readArg("--database") ?? process.env.APP_DATABASE_PATH ?? path.join("data", "app.db"),
-  );
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readArg("--database"),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "內容改進標記 CLI",
+  });
   if (!fs.existsSync(databasePath)) {
     console.error(`找不到資料庫：${databasePath}`);
     process.exit(1);

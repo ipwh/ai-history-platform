@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
 
-import { getServerConfig } from "../config";
+import { getServerConfig, resolveDatabasePath } from "../config";
 import { runMigrations } from "./migrations";
 
 interface DbGlobal {
@@ -49,6 +49,33 @@ export class ReadOnlyDatabaseError extends Error {
   }
 }
 
+export class DatabasePathIsolationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DatabasePathIsolationError";
+  }
+}
+
+/**
+ * 測試環境 fail-closed 防護：防止未設 `APP_DATABASE_PATH` 時默默退回並以讀寫模式
+ * 開啟預設資料庫 `data/app.db`（亦不影響明確以唯讀開啟的既有快照工具）。
+ */
+export function assertNotDefaultDatabaseInTest(databasePath: string): void {
+  const isTestEnv = process.env.VITEST === "true" || process.env.NODE_ENV === "test";
+  if (!isTestEnv || process.env.ALLOW_DEFAULT_DB_IN_TEST === "1") return;
+  const resolved = path.resolve(databasePath);
+  const defaultPath = path.resolve(process.cwd(), "data", "app.db");
+  if (resolved.toLowerCase() === defaultPath.toLowerCase()) {
+    throw new DatabasePathIsolationError(
+      "測試環境禁止以讀寫模式開啟預設資料庫 data/app.db，請明確設定 APP_DATABASE_PATH 指向獨立暫存資料庫。",
+    );
+  }
+}
+
+export function assertProductionDatabasePathConfigured(): void {
+  resolveDatabasePath();
+}
+
 /** 以唯讀方式開啟既有資料庫（不會建立檔案、不會執行 migration） */
 export function openReadOnlyDatabase(databasePath: string): DatabaseSync {
   if (!fs.existsSync(databasePath)) {
@@ -62,6 +89,8 @@ export function openReadOnlyDatabase(databasePath: string): DatabaseSync {
 }
 
 function openDatabase(databasePath: string): DatabaseSync {
+  assertProductionDatabasePathConfigured();
+  assertNotDefaultDatabaseInTest(databasePath);
   fs.mkdirSync(path.dirname(databasePath), { recursive: true });
   const db = new DatabaseSync(databasePath);
   // WAL：讀寫不再互相阻塞，讀取不會被寫入鎖擋住。

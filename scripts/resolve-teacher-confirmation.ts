@@ -22,8 +22,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
-import { getServerConfig, isProductionRuntime } from "../src/server/config";
+import { isProductionRuntime } from "../src/server/config";
 import { getQuestion, updateQuestion } from "../src/server/repositories/questions";
 import {
   planTeacherConfirmationOverride,
@@ -47,7 +51,6 @@ function readArg(name: string): string | null {
 const apply = process.argv.includes("--apply");
 warnIfNpmSwallowedApply(apply);
 const planPath = readArg("--plan");
-const databasePath = getServerConfig().databasePath;
 const decidedOn = new Date().toISOString().slice(0, 10);
 
 function fail(message: string): never {
@@ -56,6 +59,13 @@ function fail(message: string): never {
 }
 
 function main(): void {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "依擁有者授權解除待教師確認標記",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   if (isProductionRuntime()) {
     fail("偵測到正式環境。內容決定只可在本機執行，再把資料庫快照上載到備份 bucket。");
   }

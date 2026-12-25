@@ -15,6 +15,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
+
 function readArg(argv: string[], name: string): string | null {
   const index = argv.indexOf(name);
   return index >= 0 && argv[index + 1] ? argv[index + 1] : null;
@@ -83,9 +88,11 @@ function shuffle<T>(items: T[], random: () => number): T[] {
 
 function main(): void {
   const repo = path.resolve(import.meta.dirname, "..");
-  const databasePath = path.resolve(
-    readArg(process.argv, "--database") ?? path.join(repo, "data", "app.db"),
-  );
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "擁有者抽查樣本產生（唯讀）",
+  });
   const count = Number(readArg(process.argv, "--count") ?? "20");
   const seed = Number(readArg(process.argv, "--seed") ?? "20261021");
   const outJson = path.resolve(

@@ -14,7 +14,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 
-import { getDb } from "../src/server/db/connection";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
+import { enableReadOnlyDatabaseMode, getDb } from "../src/server/db/connection";
 import { getQuestion } from "../src/server/repositories/questions";
 import { questionFingerprint } from "../src/server/services/question-service";
 import type { Question } from "../src/lib/types";
@@ -56,13 +60,23 @@ function fail(message: string): never {
   process.exit(1);
 }
 
-const decisionsPath = readArg("--decisions");
-const outPath = readArg("--out");
-const deletionsPath = readArg("--deletions");
-if (!decisionsPath || !outPath) fail("缺少 --decisions 或 --out。");
+function main(): void {
+  const argv = process.argv.slice(2);
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "產生可稽核的答案修正／刪除清單（唯讀）",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+  enableReadOnlyDatabaseMode();
 
-const decisions = JSON.parse(fs.readFileSync(decisionsPath, "utf8")) as Decisions;
-getDb();
+  const decisionsPath = readArg("--decisions");
+  const outPath = readArg("--out");
+  const deletionsPath = readArg("--deletions");
+  if (!decisionsPath || !outPath) fail("缺少 --decisions 或 --out。");
+
+  const decisions = JSON.parse(fs.readFileSync(decisionsPath, "utf8")) as Decisions;
+  getDb();
 
 const planItems: FixPlanItem[] = [];
 const problems: string[] = [];
@@ -155,7 +169,7 @@ if (deletionsPath && deletions.length > 0) {
     sourceMaterials: "課題4 早期香港地區的歷史_MCQ.docx",
     generatedFrom: {
       decisions: decisionsPath,
-      database: process.env.APP_DATABASE_PATH ?? "data/app.db",
+      database: databasePath,
       generatedAt: new Date().toISOString(),
     },
     entries: deletions,
@@ -170,3 +184,6 @@ const digest = createHash("sha256")
   .slice(0, 16);
 console.log(`✓ 修正清單：${planItems.length} 題 → ${outPath}（sha256:${digest}）`);
 if (deletionsPath) console.log(`✓ 刪除清單：${deletions.length} 題 → ${deletionsPath}`);
+}
+
+main();

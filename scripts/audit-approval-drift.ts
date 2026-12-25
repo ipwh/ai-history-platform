@@ -15,9 +15,12 @@
  * 本工具**不判定**舊批准是否可覆蓋現行版本——那是歷史科主任的政策決定。
  */
 import fs from "node:fs";
-import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { questionFingerprint } from "../src/server/quality/question-fingerprint";
 
 interface QuestionRow {
@@ -83,10 +86,14 @@ function fingerprintOf(row: QuestionRow): string {
   } as unknown as Parameters<typeof questionFingerprint>[0]);
 }
 
-const repo = process.cwd();
-const databasePath = path.resolve(repo, "data", "app.db");
-if (!fs.existsSync(databasePath)) throw new Error(`找不到資料庫：${databasePath}`);
-const db = new DatabaseSync(databasePath, { readOnly: true });
+function main(): void {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "舊版批准 vs 現行內容取證（唯讀）",
+  });
+  if (!fs.existsSync(databasePath)) throw new Error(`找不到資料庫：${databasePath}`);
+  const db = new DatabaseSync(databasePath, { readOnly: true });
 
 const questions = db
   .prepare(
@@ -190,3 +197,6 @@ console.log(
     2,
   ),
 );
+}
+
+main();

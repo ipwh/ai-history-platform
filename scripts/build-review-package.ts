@@ -23,12 +23,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { resolveExplicitDatabasePath } from "../src/server/db/cli-database-path";
 import { checkQuestionQuality } from "../src/server/llm/question-quality";
 import type { MaterialUnit } from "../src/server/llm/provider";
 import { joinTableRow, stripPageReferences } from "../src/server/materials/text-utils";
 import { DIFFICULTY_LABELS, type Difficulty, type QuestionType } from "../src/lib/types";
 
-const DEFAULT_DATABASE = path.join("data", "app.db");
 const DEFAULT_OUTPUT = path.join(
   "docs",
   "teacher-review",
@@ -97,7 +97,7 @@ interface BlockRow {
 
 function parseArgs(argv: string[]): { write: boolean; database: string; output: string } {
   let write = false;
-  let database = DEFAULT_DATABASE;
+  let database: string | null = null;
   let output = DEFAULT_OUTPUT;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]!;
@@ -128,7 +128,15 @@ function parseArgs(argv: string[]): { write: boolean; database: string; output: 
       throw new Error(`不認識的參數：${arg}`);
     }
   }
-  return { write, database, output };
+  return {
+    write,
+    database: resolveExplicitDatabasePath({
+      cliArg: database,
+      envPath: process.env.APP_DATABASE_PATH,
+      purpose: "教師覆核套件抽樣（唯讀）",
+    }),
+    output,
+  };
 }
 
 /** 把資料庫的段落列轉成與生成流程相同的教材單位（表格會重組為「｜」分隔的一列） */

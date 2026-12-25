@@ -10,12 +10,18 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { resolveExplicitDatabasePath, readCliDatabaseFlag } from "../src/server/db/cli-database-path";
 
 const REPO = process.cwd();
-const DB_PATH = path.join(REPO, "data", "app.db");
 const args = process.argv.slice(2);
 const SHOULD_APPLY = args.includes("--apply");
-const ids = args.filter((arg) => !arg.startsWith("--"));
+const DB_ARG = readCliDatabaseFlag(args);
+const ids = args.filter((arg, idx) => !arg.startsWith("--") && args[idx - 1] !== "--database");
+const DB_PATH = resolveExplicitDatabasePath({
+  cliArg: DB_ARG,
+  envPath: process.env.APP_DATABASE_PATH,
+  purpose: "硬刪除指定題目 CLI（不可逆操作）",
+});
 
 function main(): void {
   if (ids.length === 0) {

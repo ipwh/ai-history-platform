@@ -23,6 +23,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isProductionRuntime } from "../src/server/config";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { warnIfNpmSwallowedApply } from "./lifecycle-hints";
 import {
@@ -42,6 +46,14 @@ const DEFAULT_MANIFEST = path.join(
 );
 
 function main(): void {
+  const argv = process.argv.slice(2);
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "套用題目修正動作清單",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   const apply = process.argv.includes("--apply");
   warnIfNpmSwallowedApply(apply);
   const requireOpen = process.argv.includes("--require-open");

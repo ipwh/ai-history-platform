@@ -15,8 +15,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
-import { getServerConfig, isProductionRuntime } from "../src/server/config";
+import { isProductionRuntime } from "../src/server/config";
 import { getQuestion, updateQuestion } from "../src/server/repositories/questions";
 import {
   planQuestionContentFix,
@@ -52,8 +56,14 @@ function fail(message: string): never {
 function main(): void {
   const apply = process.argv.includes("--apply");
   warnIfNpmSwallowedApply(apply);
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "套用題目內容修正（題幹錯字／答案修正）",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   const planPath = readArg("--plan");
-  const databasePath = getServerConfig().databasePath;
 
   if (isProductionRuntime()) {
     fail("偵測到正式環境。內容修正只可在本機執行，再把資料庫快照上載到備份 bucket。");

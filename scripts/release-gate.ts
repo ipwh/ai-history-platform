@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { resolveExplicitDatabasePath } from "../src/server/db/cli-database-path";
 import { runReleaseGate } from "../src/server/quality/release-gate";
 import { writeReleaseGateEvidence } from "../src/server/quality/release-gate-output";
 
@@ -23,9 +24,11 @@ function main(): number {
   const argv = process.argv.slice(2);
   const generatedAt = new Date();
   const outputSuffix = generatedAt.toISOString().replace(/[:.]/g, "-");
-  const databasePath = path.resolve(
-    readArg(argv, "--database") ?? path.join(repo, "data", "app.db"),
-  );
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readArg(argv, "--database"),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "發布就緒閘門（唯讀）",
+  });
   const outJson = path.resolve(
     readArg(argv, "--out-json") ?? path.join(repo, "docs", `release-gate-${outputSuffix}.json`),
   );
@@ -59,6 +62,7 @@ function main(): number {
       policy: audit.policy,
       inputFingerprint: audit.inputFingerprint,
     },
+    evaluationMeta: run.evaluationMeta,
     gates: report.gates,
     deltas: report.deltas,
   };
@@ -67,6 +71,9 @@ function main(): number {
     PASS: "✅ PASS",
     FAIL: "❌ FAIL",
     WARN: "⚠️ WARN",
+    BLOCKED: "⛔ BLOCKED",
+    NOT_RUN: "⏭️ NOT_RUN",
+    NOT_APPLICABLE: "➖ NOT_APPLICABLE",
     POLICY_PENDING: "⏳ POLICY_PENDING",
     INSUFFICIENT_EVIDENCE: "❔ INSUFFICIENT_EVIDENCE",
   };

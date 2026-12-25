@@ -35,6 +35,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { getServerConfig, isProductionRuntime } from "../src/server/config";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { listQuestionReviews, listQuestions } from "../src/server/repositories/questions";
 import { QUESTION_ORIGIN_LABELS, type QuestionOrigin } from "../src/lib/types";
@@ -165,6 +169,13 @@ function loadVerification(files: string[]): Map<string, VerificationRecord> {
 }
 
 function main(): void {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "依逐題核對紀錄覆核並發布題目",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   if (isProductionRuntime()) {
     fail("偵測到正式環境（Cloud Run／NODE_ENV=production）。批次覆核只可在本機執行。");
   }

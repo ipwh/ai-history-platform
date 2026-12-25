@@ -13,6 +13,9 @@ export const GATE_STATUSES = [
   "PASS",
   "FAIL",
   "WARN",
+  "BLOCKED",
+  "NOT_RUN",
+  "NOT_APPLICABLE",
   "POLICY_PENDING",
   "INSUFFICIENT_EVIDENCE",
 ] as const;
@@ -417,6 +420,8 @@ export function evaluateReleaseGates(input: ReleaseGateInput): ReleaseGateReport
     const hasBlocker = gates.some(
     (gate) =>
       gate.status === "FAIL" ||
+      gate.status === "BLOCKED" ||
+      gate.status === "NOT_RUN" ||
       gate.status === "POLICY_PENDING" ||
       gate.status === "INSUFFICIENT_EVIDENCE",
   );  const hasWarning = gates.some((gate) => gate.status === "WARN");
@@ -462,4 +467,49 @@ export function evaluateReleaseGates(input: ReleaseGateInput): ReleaseGateReport
     : [];
 
   return { verdict, gates, deltas };
+}
+
+export interface ReleaseGateStatusSummary {
+  total: number;
+  counts: Record<GateStatus, number>;
+  blockingCount: number;
+  verdict: ReleaseVerdict;
+}
+
+/**
+ * 彙整各閘門狀態計數，嚴格區分 `PASS` 與 `NOT_APPLICABLE`／`BLOCKED`／`NOT_RUN`／`WARN`／`INSUFFICIENT_EVIDENCE`。
+ * 只有真正 `PASS` 的閘門才會計入 `counts.PASS`。
+ */
+export function summarizeReleaseGateStatuses(gates: GateResult[]): ReleaseGateStatusSummary {
+  const counts: Record<GateStatus, number> = {
+    PASS: 0,
+    FAIL: 0,
+    WARN: 0,
+    BLOCKED: 0,
+    NOT_RUN: 0,
+    NOT_APPLICABLE: 0,
+    POLICY_PENDING: 0,
+    INSUFFICIENT_EVIDENCE: 0,
+  };
+  for (const gate of gates) {
+    counts[gate.status] += 1;
+  }
+  const blockingCount =
+    counts.FAIL +
+    counts.BLOCKED +
+    counts.NOT_RUN +
+    counts.POLICY_PENDING +
+    counts.INSUFFICIENT_EVIDENCE;
+  const verdict: ReleaseVerdict =
+    blockingCount > 0
+      ? "NOT READY"
+      : counts.WARN > 0
+        ? "READY WITH LIMITATIONS"
+        : "READY";
+  return {
+    total: gates.length,
+    counts,
+    blockingCount,
+    verdict,
+  };
 }

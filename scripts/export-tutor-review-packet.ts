@@ -2,6 +2,11 @@
 import path from "node:path";
 
 import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
+
+import {
   TUTOR_STUDENT_QUERY_MATRIX,
   type TutorQueryIntent,
 } from "../tests/fixtures/tutor-student-query-matrix";
@@ -40,7 +45,11 @@ function historicalPitfalls(intent: TutorQueryIntent, knownFailureMode: string |
 async function main(): Promise<void> {
   const repoRoot = process.cwd();
   const argv = process.argv.slice(2);
-  const databasePath = path.resolve(readArg(argv, "--database") ?? path.join(repoRoot, "data", "app.db"));
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "匯出學伴審閱套件（唯讀）",
+  });
   const outputPathArg = readArg(argv, "--out");
   if (outputPathArg === null) {
     throw new Error("請以 --out 指定輸出位置；審閱套件可能含教材節錄，不會預設寫入版本庫。");

@@ -8,8 +8,9 @@
  *   ② 「高中」這種一對多範疇只在該課題**另有證據**時加分；
  *   ③ 比較題會同時檢索被點名的第二個課題，但不會無差別放大範圍。
  */
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
+import { closeDefaultDatabase, getDb } from "@/server/db/connection";
 import { ALL_CURRICULUM_TOPICS, flatSectionSeeds } from "@/server/seed/curriculum";
 import { HISTORY_TERM_GROUPS } from "@/lib/history-lexicon";
 import {
@@ -20,6 +21,15 @@ import {
   supportingTopicIds,
   type TutorCurriculumIndex,
 } from "@/server/services/tutor-grounding";
+import { freshTestDatabasePath } from "./test-database";
+
+// 在獨立暫存 SQLite 初始化空資料庫，避免 CI（未設 APP_DATABASE_PATH）觸發
+// DatabasePathIsolationError 被 findTutorGrounding 吞掉並回傳 topicId: null。
+beforeAll(() => {
+  closeDefaultDatabase();
+  process.env.APP_DATABASE_PATH = freshTestDatabasePath("tutor-topic-scope-regression");
+  getDb();
+});
 
 const topics = ALL_CURRICULUM_TOPICS.map((topic) => ({ id: topic.id, title: topic.title }));
 const sectionsByTopic = new Map(

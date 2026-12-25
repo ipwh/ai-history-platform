@@ -9,6 +9,7 @@ import {
 } from "../src/lib/dbq-image-terminology";
 import {
   applyCuratedDbqImageTranslations,
+  resolveDbqImageTranslationDisplay,
   resolveDbqSourceAuthenticity,
 } from "../src/lib/dbq-source-display";
 import type { DbqImageTextCallout, DbqSource } from "../src/lib/dbq-types";
@@ -321,5 +322,60 @@ describe("DBQ Image Text Recognition & Traditional Chinese Translation Quality",
     expect(badge.isAiReconstruction).toBe(true);
     expect(badge.isVerified).toBe(false);
     expect(badge.label).toBe("AI 創作歷史情境（非真實史料）");
+  });
+
+  it("deduplicates overlapping imageTextTranslation and imageTextCallouts (single source of truth)", () => {
+    const display = resolveDbqImageTranslationDisplay({
+      imageTextTranslation:
+        "League of Nations：國際聯盟（標示於樹幹）\nLeague of Nations：國際聯盟（標示於橄欖枝主幹）\nPeace：和平（頂部標題）",
+      imageTextCallouts: [
+        {
+          originalText: "League of Nations",
+          translation: "國際聯盟",
+          objectLocation: "威爾遜雙手遞向和平鴿的粗大橄欖枝主幹（樹幹狀枝幹）",
+          confidence: "high",
+          translationSource: "curated",
+          verificationStatus: "verified-translation",
+        },
+      ],
+    });
+
+    expect(display.callouts).toHaveLength(1);
+    expect(display.callouts[0].translation).toBe("國際聯盟");
+    // 已涵蓋於 callout 的兩行舊譯註必須略過；未結構化的 Peace 行必須保留且只出現一次
+    expect(display.residualTranslationLines).toEqual(["Peace：和平（頂部標題）"]);
+  });
+
+  it("replaces stale vision-model callout with curated rule instead of creating duplicate entries", () => {
+    const [updated] = applyCuratedDbqImageTranslations("dbq_e006807331104ae3", [
+      makeCartoonSource({
+        imageTextTranslation: "League of Nations：國際聯盟（樹幹）",
+        imageTextCallouts: [
+          {
+            originalText: "League of Nations",
+            translation: "國際聯盟",
+            objectLocation: "樹幹",
+            confidence: "medium",
+            translationSource: "vision-model",
+            verificationStatus: "verified-translation",
+          },
+        ],
+      }),
+    ]);
+
+    expect(updated.imageTextCallouts).toHaveLength(1);
+    expect(updated.imageTextCallouts?.[0].objectLocation).toBe(
+      "威爾遜雙手遞向和平鴿的粗大橄欖枝主幹（樹幹狀枝幹）",
+    );
+    expect((updated.imageTextTranslation?.match(/國際聯盟/g) ?? []).length).toBe(1);
+  });
+
+  it("renders legacy-only imageTextTranslation once when no callouts exist", () => {
+    const display = resolveDbqImageTranslationDisplay({
+      imageTextTranslation: "CHINA：中國\nCHINA：中國\nPEACE：和平",
+    });
+
+    expect(display.callouts).toHaveLength(0);
+    expect(display.residualTranslationLines).toEqual(["CHINA：中國", "PEACE：和平"]);
   });
 });

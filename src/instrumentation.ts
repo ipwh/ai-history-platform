@@ -13,6 +13,10 @@ export async function register(): Promise<void> {
   // Edge runtime 不支援 node:fs / node:sqlite，只在 Node.js runtime 執行
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
 
+  // 正式環境啟動時必須顯式設定 APP_DATABASE_PATH，否則立即 fail-closed（不得被下方 try/catch 吞掉）
+  const { resolveDatabasePath } = await import("./server/config");
+  resolveDatabasePath();
+
   try {
     const { restoreOnStartup, startBackupScheduler, getBackupStatus } = await import(
       "./server/db/backup"

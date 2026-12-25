@@ -14,6 +14,7 @@ import {
   type DbqSubmissionRecord,
 } from "@/lib/dbq-types";
 import {
+  resolveDbqImageTranslationDisplay,
   resolveDbqSourceAuthenticity,
   resolveDbqSourceDisplay,
 } from "@/lib/dbq-source-display";
@@ -49,7 +50,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
   const [lightboxImage, setLightboxImage] = useState<{
     url: string;
     alt: string;
-    translation?: string;
+    residualLines?: string[];
     callouts?: NonNullable<DbqPromptPublic["sources"][number]["imageTextCallouts"]>;
     imageTextStatus?: DbqPromptPublic["sources"][number]["imageTextStatus"];
     authenticityLabel?: string;
@@ -276,20 +277,19 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                     <div className="space-y-1">
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const tx = resolveDbqImageTranslationDisplay(src);
                           setLightboxImage({
                             url: src.imageUrl!,
                             alt: display.imageAltText,
                             authenticityLabel: resolveDbqSourceAuthenticity(src).label,
-                            ...(display.showImageTextTranslation && src.imageTextTranslation
-                              ? { translation: src.imageTextTranslation }
+                            ...(tx.residualTranslationLines.length > 0
+                              ? { residualLines: tx.residualTranslationLines }
                               : {}),
-                            ...(src.imageTextCallouts && src.imageTextCallouts.length > 0
-                              ? { callouts: src.imageTextCallouts }
-                              : {}),
+                            ...(tx.callouts.length > 0 ? { callouts: tx.callouts } : {}),
                             ...(src.imageTextStatus ? { imageTextStatus: src.imageTextStatus } : {}),
-                          })
-                        }
+                          });
+                        }}
                         className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left"
                       >
                         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -349,67 +349,77 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                   {display.showContent && (
                     <p className="whitespace-pre-line text-sm leading-relaxed">{src.content}</p>
                   )}
-                  {(display.showImageTextTranslation ||
-                    (src.imageTextCallouts && src.imageTextCallouts.length > 0) ||
-                    (display.isImageSource && src.imageTextStatus === "missing-translation")) && (
-                    <div className="rounded-lg border border-sky-200 bg-sky-50/75 px-3 py-2 text-xs leading-relaxed text-sky-950">
-                      <p className="font-semibold text-sky-900">
-                        🔤 圖中英文／外文標籤中譯對照：
-                      </p>
-                      {src.imageTextStatus === "missing-translation" &&
-                        !src.imageTextTranslation &&
-                        (!src.imageTextCallouts || src.imageTextCallouts.length === 0) && (
+                  {(() => {
+                    const tx = resolveDbqImageTranslationDisplay(src);
+                    if (
+                      !tx.hasAnyTranslation &&
+                      !(display.isImageSource && src.imageTextStatus === "missing-translation")
+                    ) {
+                      return null;
+                    }
+                    return (
+                      <div
+                        data-testid={`dbq-translation-box-${src.label}`}
+                        className="rounded-lg border border-sky-200 bg-sky-50/75 px-3 py-2 text-xs leading-relaxed text-sky-950"
+                      >
+                        <p className="font-semibold text-sky-900">
+                          🔤 圖中英文／外文標籤中譯對照：
+                        </p>
+                        {src.imageTextStatus === "missing-translation" && !tx.hasAnyTranslation && (
                           <p className="mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-950">
                             部分圖像文字尚未完成中譯核對，請先以原圖為準。
                           </p>
                         )}
-                      {src.imageTextTranslation && (
-                        <p className="mt-0.5 whitespace-pre-line break-words">{src.imageTextTranslation}</p>
-                      )}
-                      {src.imageTextCallouts && src.imageTextCallouts.length > 0 && (
-                        <ul className="mt-1.5 space-y-1">
-                          {src.imageTextCallouts.map((callout, cIdx) => {
-                            const isUncertain =
-                              callout.confidence === "low" ||
-                              callout.ocrConfidence === "low" ||
-                              callout.translationConfidence === "low" ||
-                              callout.verificationStatus === "uncertain" ||
-                              callout.verificationStatus === "pending-verification";
-                            return (
-                              <li
-                                key={`${callout.originalText}-${callout.objectLocation}-${cIdx}`}
-                                className="flex min-w-0 flex-wrap items-center gap-1.5 rounded border border-sky-200/80 bg-white/80 px-2 py-1 text-[11px] break-words"
-                              >
-                                {callout.textRole && (
-                                  <span className="rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-600">
-                                    {DBQ_IMAGE_TEXT_ROLE_LABELS[callout.textRole]}
+                        {tx.residualTranslationLines.length > 0 && (
+                          <p className="mt-0.5 whitespace-pre-line break-words">
+                            {tx.residualTranslationLines.join("\n")}
+                          </p>
+                        )}
+                        {tx.callouts.length > 0 && (
+                          <ul className="mt-1.5 space-y-1">
+                            {tx.callouts.map((callout, cIdx) => {
+                              const isUncertain =
+                                callout.confidence === "low" ||
+                                callout.ocrConfidence === "low" ||
+                                callout.translationConfidence === "low" ||
+                                callout.verificationStatus === "uncertain" ||
+                                callout.verificationStatus === "pending-verification";
+                              return (
+                                <li
+                                  key={`${callout.originalText}-${callout.objectLocation}-${cIdx}`}
+                                  className="flex min-w-0 flex-wrap items-center gap-1.5 rounded border border-sky-200/80 bg-white/80 px-2 py-1 text-[11px] break-words"
+                                >
+                                  {callout.textRole && (
+                                    <span className="rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-600">
+                                      {DBQ_IMAGE_TEXT_ROLE_LABELS[callout.textRole]}
+                                    </span>
+                                  )}
+                                  <span className="break-words font-semibold text-slate-900">
+                                    {callout.originalText}
                                   </span>
-                                )}
-                                <span className="break-words font-semibold text-slate-900">
-                                  {callout.originalText}
-                                </span>
-                                <span className="text-slate-500">→</span>
-                                <span className="break-words font-bold text-sky-900">
-                                  {callout.translation}
-                                </span>
-                                <span className="break-words text-slate-600">
-                                  （{callout.objectLocation}）
-                                </span>
-                                {isUncertain && (
-                                  <span className="rounded bg-amber-100 px-1 text-amber-900">
-                                    原文模糊／譯註待覆核
+                                  <span className="text-slate-500">→</span>
+                                  <span className="break-words font-bold text-sky-900">
+                                    {callout.translation}
                                   </span>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                      <p className="mt-1.5 text-[10px] text-slate-600">
-                        註：譯註僅協助閱讀原圖外文，不改變原圖內容，亦不代表史料真實性或出處已獲核實。
-                      </p>
-                    </div>
-                  )}
+                                  <span className="break-words text-slate-600">
+                                    （{callout.objectLocation}）
+                                  </span>
+                                  {isUncertain && (
+                                    <span className="rounded bg-amber-100 px-1 text-amber-900">
+                                      原文模糊／譯註待覆核
+                                    </span>
+                                  )}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                        <p className="mt-1.5 text-[10px] text-slate-600">
+                          註：譯註僅協助閱讀原圖外文，不改變原圖內容，亦不代表史料真實性或出處已獲核實。
+                        </p>
+                      </div>
+                    );
+                  })()}
                   {src.sourceNote && (display.showChart || display.showTable) && (
                     <p className="text-meta">註：{src.sourceNote}</p>
                   )}
@@ -810,22 +820,27 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
               alt={lightboxImage.alt}
               className="max-h-[68vh] w-auto object-contain"
             />
-            {(lightboxImage.translation ||
-              (lightboxImage.callouts && lightboxImage.callouts.length > 0) ||
+            {(Boolean(lightboxImage.residualLines && lightboxImage.residualLines.length > 0) ||
+              Boolean(lightboxImage.callouts && lightboxImage.callouts.length > 0) ||
               lightboxImage.imageTextStatus === "missing-translation") && (
-              <div className="max-h-[24vh] overflow-y-auto rounded-lg border border-sky-200 bg-sky-50/90 px-3 py-2 text-xs leading-relaxed text-sky-950">
+              <div
+                data-testid="dbq-lightbox-translation-box"
+                className="max-h-[24vh] overflow-y-auto rounded-lg border border-sky-200 bg-sky-50/90 px-3 py-2 text-xs leading-relaxed text-sky-950"
+              >
                 <p className="font-semibold text-sky-900">
                   🔤 圖中英文／外文標籤中譯對照：
                 </p>
                 {lightboxImage.imageTextStatus === "missing-translation" &&
-                  !lightboxImage.translation &&
+                  (!lightboxImage.residualLines || lightboxImage.residualLines.length === 0) &&
                   (!lightboxImage.callouts || lightboxImage.callouts.length === 0) && (
                     <p className="mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-950">
                       部分圖像文字尚未完成中譯核對，請先以原圖為準。
                     </p>
                   )}
-                {lightboxImage.translation && (
-                  <p className="mt-0.5 whitespace-pre-line break-words">{lightboxImage.translation}</p>
+                {lightboxImage.residualLines && lightboxImage.residualLines.length > 0 && (
+                  <p className="mt-0.5 whitespace-pre-line break-words">
+                    {lightboxImage.residualLines.join("\n")}
+                  </p>
                 )}
                 {lightboxImage.callouts && lightboxImage.callouts.length > 0 && (
                   <ul className="mt-1.5 space-y-1">

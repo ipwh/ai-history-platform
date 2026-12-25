@@ -13,6 +13,10 @@
 import path from "node:path";
 import fs from "node:fs";
 
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { getServerConfig } from "../src/server/config";
 import { deleteDocumentsByKind } from "../src/server/repositories/materials";
@@ -50,6 +54,14 @@ function bookMaterialTargets(materialsDir: string, pilotOnly: boolean): { filePa
 }
 
 async function main() {
+  const argv = process.argv.slice(2);
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "初始化示範環境（建立結構、匯入教材及題庫）",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   const config = getServerConfig();
   const withOcr = process.argv.includes("--ocr");
   const pilotOnly = process.argv.includes("--pilot");

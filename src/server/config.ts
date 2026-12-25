@@ -849,8 +849,7 @@ export function getServerConfig(): ServerConfig {
   const googleClientSecret = readEnv("GOOGLE_CLIENT_SECRET");
 
   return {
-    databasePath:
-      readEnv("APP_DATABASE_PATH") ?? path.join(projectRoot, "data", "app.db"),
+    databasePath: resolveDatabasePath(),
     uploadsDir: readEnv("APP_UPLOADS_DIR") ?? path.join(projectRoot, "data", "uploads"),
     materialsDir: readEnv("APP_MATERIALS_DIR") ?? path.join(projectRoot, "materials"),
     storage: {
@@ -947,6 +946,37 @@ export function getServerConfig(): ServerConfig {
 /** 目前使用的 LLM provider 是否為本地示範模式 */
 export function isDemoLlmMode(config: ServerConfig): boolean {
   return config.llm.provider === "mock" || !config.llm.configured;
+}
+
+export class ProductionDatabasePathRequiredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProductionDatabasePathRequiredError";
+  }
+}
+
+/**
+ * 解析資料庫路徑，並明確區分 development / test / production / build 階段：
+ * - production 執行期（非 `phase-production-build`）：必須顯式設定 `APP_DATABASE_PATH`，
+ *   否則立即 fail-closed 拋出 `ProductionDatabasePathRequiredError`，不得靜默退回 `data/app.db`。
+ * - `phase-production-build`（如 Dockerfile builder 階段）：容許未設定，避免阻斷映像檔建置。
+ * - development / test：保留本機預設值（test 模式下仍由 `assertNotDefaultDatabaseInTest()` 阻擋讀寫開啟）。
+ */
+export function resolveDatabasePath(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = (env.APP_DATABASE_PATH ?? "").trim();
+  if (configured.length > 0) return configured;
+
+  const isProductionBuild = env.NEXT_PHASE === "phase-production-build";
+  const isProdRuntime =
+    (env.NODE_ENV === "production" || (env.K_SERVICE ?? "").trim().length > 0) &&
+    !isProductionBuild;
+
+  if (isProdRuntime) {
+    throw new ProductionDatabasePathRequiredError(
+      "正式環境必須明確設定 APP_DATABASE_PATH 環境變數；已 fail-closed 拒絕退回預設路徑 data/app.db。",
+    );
+  }
+  return path.join(process.cwd(), "data", "app.db");
 }
 
 /**

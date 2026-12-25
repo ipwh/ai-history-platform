@@ -43,6 +43,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { getServerConfig, isProductionRuntime } from "../src/server/config";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { getDb } from "../src/server/db/connection";
 import { getQuestion, listQuestions, updateQuestion } from "../src/server/repositories/questions";
 import { recordQuestionReview } from "../src/server/services/question-service";
@@ -138,6 +142,13 @@ interface AppliedPlan {
 }
 
 function main(): void {
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(process.argv.slice(2)),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "修復或隔離結構上無法作答的題目",
+  });
+  process.env.APP_DATABASE_PATH = databasePath;
+
   if (isProductionRuntime()) {
     console.error("\n無法執行：偵測到正式環境（Cloud Run／NODE_ENV=production）。\n");
     process.exit(1);

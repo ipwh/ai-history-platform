@@ -23,9 +23,11 @@ import {
   loadTutorCurriculumIndex,
 } from "@/server/services/tutor-grounding";
 import { normalizeTutorQuery } from "@/server/services/tutor-query";
+import { setupTutorRetrievalFixtureDb } from "./fixtures/tutor-retrieval-fixture-db";
 
+// 一律無條件於獨立 %TEMP% 資料庫初始化版本化合成夾具，避免因環境變數殘留或部分載入之 DB 而略過
+setupTutorRetrievalFixtureDb("tutor-retrieval-recall-gap");
 const curriculum = loadTutorCurriculumIndex();
-/** 需要真實教材內容（CI 的 `npm test` 沒有 `data/app.db`，見檔案頂部說明） */
 const hasContentDatabase = curriculum.topics.length > 0;
 
 function ground(query: string, options: Record<string, unknown> = {}) {

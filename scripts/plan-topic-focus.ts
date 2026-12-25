@@ -27,6 +27,10 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isProductionRuntime } from "../src/server/config";
+import {
+  readCliDatabaseFlag,
+  resolveExplicitDatabasePath,
+} from "../src/server/db/cli-database-path";
 import { enableReadOnlyDatabaseMode } from "../src/server/db/connection";
 import {
   assignFocusByDocumentOrder,
@@ -314,9 +318,11 @@ function main(): void {
   warnIfNpmSwallowedApply(apply);
 
   const topicId = readArg("--topic")?.trim() || "topic-9";
-  const databasePath = path.resolve(
-    readArg("--database") ?? process.env.APP_DATABASE_PATH ?? path.join("data", "app.db"),
-  );
+  const databasePath = resolveExplicitDatabasePath({
+    cliArg: readCliDatabaseFlag(argv),
+    envPath: process.env.APP_DATABASE_PATH,
+    purpose: "課題重點規劃工具（預設唯讀）",
+  });
   const ownerEmail = readArg("--owner-email")?.trim() ?? "";
   const manifestPath = readArg("--manifest");
   const audit = argv.includes("--audit");
