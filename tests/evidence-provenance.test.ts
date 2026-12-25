@@ -240,10 +240,18 @@ afterEach(() => {
 });
 
 describe("Evidence provenance real runtime collector", () => {
-  it("reads real git commit SHA and dirty state from repository", () => {
+  const hasGitRepo = fs.existsSync(path.join(process.cwd(), ".git"));
+
+  it("reads real git commit SHA and dirty state from repository (or fails closed to null without .git)", () => {
     const git = collectGitProvenance(process.cwd());
-    expect(git.commitSha).toMatch(/^[0-9a-f]{40}$/i);
-    expect(typeof git.workingTreeClean).toBe("boolean");
+    if (hasGitRepo) {
+      expect(git.commitSha).toMatch(/^[0-9a-f]{40}$/i);
+      expect(typeof git.workingTreeClean).toBe("boolean");
+    } else {
+      // Cloud Build source tarball（無 .git 目錄）必須誠實回傳 null，不可虛構 commit SHA
+      expect(git.commitSha).toBeNull();
+      expect(git.workingTreeClean).toBeNull();
+    }
   });
 
   it("leaves buildCompletedAt null when .next/BUILD_ID is missing and detects stale build when code is newer", () => {
@@ -284,8 +292,12 @@ describe("Evidence provenance real runtime collector", () => {
     });
     expect(record.exitCode).toBe(2);
     expect(record.executionStatus).toBe("EXECUTED");
-    expect(record.commitSha).toMatch(/^[0-9a-f]{40}$/i);
-    // 即使輸出顯示 1 passed / 0 failed，因工作樹 dirty 或 exitCode=2 仍絕不可 PASS
+    if (hasGitRepo) {
+      expect(record.commitSha).toMatch(/^[0-9a-f]{40}$/i);
+    } else {
+      expect(record.commitSha).toBeNull();
+    }
+    // 即使輸出顯示 1 passed / 0 failed，因工作樹 dirty、缺少 .git 或 exitCode=2 仍絕不可 PASS
     expect(validation.status).not.toBe("PASS");
   });
 });
