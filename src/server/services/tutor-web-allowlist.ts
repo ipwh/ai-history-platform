@@ -23,13 +23,15 @@
  *   - 通史／百科：britannica.com、bbc.co.uk、bbc.com、history.com、worldhistory.org、
  *     khanacademy.org、education.nationalgeographic.org、nobelprize.org
  *   - 史料／文件：avalon.law.yale.edu、sourcebooks.fordham.edu、nationalarchives.gov.uk、
- *     archives.gov、loc.gov、un.org
+ *     archives.gov、history.state.gov、loc.gov、un.org、digitalarchive.wilsoncenter.org、
+ *     cvce.eu、nsarchive.gwu.edu、nato.int、hansard.parliament.uk、wwi.lib.byu.edu、
+ *     ghdi.ghi-dc.org、ndl.go.jp、jacar.archives.go.jp、oll.libertyfund.org（2026-12-25 核對可解析）
  *   - 學術／博物館：ashmolean.org（Ashmolean Museum 官方域名；規格中的
- *     `ashmolian.com` 是錯字且無法解析，故以此取代）、britishmuseum.org、si.edu、
+ *     `ashmolian.com` 是錯字且無法解析，故以此取代）、britishmuseum.org、bl.uk、si.edu、
  *     iwm.org.uk、ushmm.org、jstor.org（大部分正文在付費牆後，抓不到時如實留空）
  *   - 香港／本地：edb.gov.hk、hk.history.museum（香港歷史博物館官方 host）、
  *     grs.gov.hk（政府檔案處 Government Records Service；規格中的 `pro.gov.hk`
- *     無法解析，故以實際官方 host 取代）、lcsd.gov.hk
+ *     無法解析，故以實際官方 host 取代）、lcsd.gov.hk、basiclaw.gov.hk、hkmemory.hk
  *
  * **刻意不包括**：`iwmi.yale.edu`（DNS 無記錄）、整個 `.edu.hk`（只放已確認的單一
  * host，不放整個網域）、`pro.gov.hk`／`ashmolian.com`（無 DNS 記錄）。
@@ -50,11 +52,23 @@ export const DEFAULT_TUTOR_WEB_ALLOWLIST: readonly string[] = [
   "sourcebooks.fordham.edu",
   "nationalarchives.gov.uk",
   "archives.gov",
+  "history.state.gov",
   "loc.gov",
   "un.org",
+  "digitalarchive.wilsoncenter.org",
+  "cvce.eu",
+  "nsarchive.gwu.edu",
+  "nato.int",
+  "hansard.parliament.uk",
+  "wwi.lib.byu.edu",
+  "ghdi.ghi-dc.org",
+  "ndl.go.jp",
+  "jacar.archives.go.jp",
+  "oll.libertyfund.org",
   // C. 學術／博物館
   "ashmolean.org",
   "britishmuseum.org",
+  "bl.uk",
   "si.edu",
   "iwm.org.uk",
   "ushmm.org",
@@ -64,6 +78,8 @@ export const DEFAULT_TUTOR_WEB_ALLOWLIST: readonly string[] = [
   "hk.history.museum",
   "grs.gov.hk",
   "lcsd.gov.hk",
+  "basiclaw.gov.hk",
+  "hkmemory.hk",
 ];
 
 /**

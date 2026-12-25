@@ -426,6 +426,22 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                   {display.showImageCaption && src.imageCaption && (
                     <p className="text-meta italic">圖說：{src.imageCaption}</p>
                   )}
+                  {src.originalExcerpt && (
+                    <details
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700"
+                      data-testid={`dbq-original-excerpt-${src.label}`}
+                    >
+                      <summary className="cursor-pointer font-semibold text-slate-800">
+                        📄 展開外文史料原文（核對翻譯）
+                      </summary>
+                      <p className="mt-1.5 whitespace-pre-wrap leading-relaxed text-slate-700">
+                        {src.originalExcerpt}
+                      </p>
+                      <p className="mt-1 text-[10px] text-slate-500">
+                        註：以上為官方檔案館連結所擷取之外文原文摘錄，供師生核對香港繁體中文譯文。
+                      </p>
+                    </details>
+                  )}
                   {src.sourceUrl && src.sourceUrl.startsWith("https://") && (
                     <p className="text-xs text-slate-500">
                       <a

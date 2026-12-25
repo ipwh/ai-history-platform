@@ -491,6 +491,7 @@ export const dbqSourceSchema = z.object({
   imageTextStatus: dbqImageTextStatusSchema.optional(),
   assetId: z.string().optional(),
   sourceUrl: z.string().optional(),
+  originalExcerpt: z.string().optional(),
   sourceNote: z.string().optional(),
   tableData: dbqSourceTableSchema.optional(),
   chartData: dbqSourceChartSchema.optional(),

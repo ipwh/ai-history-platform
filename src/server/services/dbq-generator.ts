@@ -82,6 +82,7 @@ import { findCuratedImageTextTranslation } from "../seed/hkdse-public-domain-fil
 import { seniorLearningFocusText } from "../seed/senior-curriculum-focus";
 import { detectExcludedSeniorScope, promptTextSimilarity } from "./essay-similarity";
 import { looksLikeGradingInstruction } from "./ai-grading";
+import { collectAndTranslatePrimaryTextSources } from "./dbq-primary-text-pipeline";
 import {
   canGenerateDbqCartoonImage,
   ensureDbqPromptCartoonImages,
@@ -177,6 +178,8 @@ interface NonTextDirective {
   chartData?: DbqSourceChart;
   bindAssetOnCreate?: boolean;
   fromVerifiedLibrary?: boolean;
+  verifiedPrimaryText?: boolean;
+  originalExcerpt?: string;
 }
 
 const VALID_SOURCE_TYPES = new Set([
@@ -1069,6 +1072,7 @@ function applyNonTextDirectivesToSources(
         ...(dir.imageUrl && !existing.imageCaption ? { imageCaption: dir.title } : {}),
         ...(translation ? { imageTextTranslation: translation } : {}),
         ...(dir.sourceUrl ? { sourceUrl: dir.sourceUrl } : {}),
+        ...(dir.originalExcerpt ? { originalExcerpt: dir.originalExcerpt } : {}),
         ...(dir.sourceNote ? { sourceNote: dir.sourceNote } : {}),
         ...(dir.tableData ? { tableData: dir.tableData } : {}),
         ...(dir.chartData ? { chartData: dir.chartData } : {}),
@@ -1083,6 +1087,7 @@ function applyNonTextDirectivesToSources(
         ...(dir.assetId ? { assetId: dir.assetId, imageUrl: dir.imageUrl, imageAlt: dir.visualSummary || dir.title, imageCaption: dir.title } : {}),
         ...(translation ? { imageTextTranslation: translation } : {}),
         ...(dir.sourceUrl ? { sourceUrl: dir.sourceUrl } : {}),
+        ...(dir.originalExcerpt ? { originalExcerpt: dir.originalExcerpt } : {}),
         ...(dir.sourceNote ? { sourceNote: dir.sourceNote } : {}),
         ...(dir.tableData ? { tableData: dir.tableData } : {}),
         ...(dir.chartData ? { chartData: dir.chartData } : {}),
@@ -1851,13 +1856,54 @@ export async function generateDbqPromptDraft(
   let webSourcesStatus: TutorWebSupplementStatus =
     input.useWebSources === false ? "disabled" : "not-used";
   if (input.useWebSources !== false) {
-    const webResult = await collectDbqWebTextSources({
+    // 優先搜尋、篩選並直譯白名單官方檔案館之一手文字史料（學生即時出題亦自動啟用）；
+    // 不覆蓋既有圖像／數據表指定槽位，並保留 originalExcerpt 與 official sourceUrl。
+    const primaryResult = await collectAndTranslatePrimaryTextSources({
+      topicId: topic.id,
       topicTitle: topic.title,
       customFocus: generationFocus,
-      topicId: topic.id,
+      maxTranslated: 1,
     });
-    webSources = webResult.sources;
-    webSourcesStatus = webResult.status;
+    webSourcesStatus = primaryResult.status;
+
+    if (primaryResult.primarySources.length > 0) {
+      const usedSlots = new Set(nonTextDirectives.map((d) => d.slotIndex));
+      for (const pSrc of primaryResult.primarySources) {
+        let freeSlot = -1;
+        for (let i = 0; i < examSpec.sourceCountMax; i += 1) {
+          if (!usedSlots.has(i)) {
+            freeSlot = i;
+            break;
+          }
+        }
+        if (freeSlot < 0) break;
+        usedSlots.add(freeSlot);
+        const slotLabel = `資料 ${String.fromCharCode(65 + freeSlot)}`;
+        nonTextDirectives.push({
+          slotIndex: freeSlot,
+          slotLabel,
+          sourceType: pSrc.sourceType,
+          title: pSrc.title,
+          provenance: pSrc.provenance,
+          visualSummary: pSrc.content,
+          sourceUrl: pSrc.sourceUrl,
+          sourceNote: pSrc.sourceNote,
+          originalExcerpt: pSrc.originalExcerpt,
+          verifiedPrimaryText: true,
+        });
+      }
+      webSources = primaryResult.fallbackWebSources;
+    } else if (primaryResult.fallbackWebSources.length > 0) {
+      webSources = primaryResult.fallbackWebSources;
+    } else {
+      const webResult = await collectDbqWebTextSources({
+        topicTitle: topic.title,
+        customFocus: generationFocus,
+        topicId: topic.id,
+      });
+      webSources = webResult.sources;
+      webSourcesStatus = webResult.status;
+    }
   }
 
   let draftData: {
@@ -2236,10 +2282,17 @@ export async function generateDbqPromptDraft(
     if (source.sourceAuthenticity) return source;
     const directive = nonTextDirectives.find((item) => item.slotIndex === idx);
     if (directive) {
-      const origin = directive.fromVerifiedLibrary
-        ? ("verified-archival-source" as const)
-        : ("verified-published-source" as const);
-      return { ...source, sourceAuthenticity: origin };
+      const origin = directive.verifiedPrimaryText
+        ? ("verified-published-source" as const)
+        : directive.fromVerifiedLibrary
+          ? ("verified-archival-source" as const)
+          : ("verified-published-source" as const);
+      return {
+        ...source,
+        sourceAuthenticity: origin,
+        ...(directive.verifiedPrimaryText ? { content: directive.visualSummary, title: directive.title, provenance: directive.provenance } : {}),
+        ...(directive.originalExcerpt ? { originalExcerpt: directive.originalExcerpt } : {}),
+      };
     }
     return sanitizeAiReconstructionProvenance({
       ...source,
