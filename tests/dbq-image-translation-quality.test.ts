@@ -41,13 +41,20 @@ describe("DBQ Image Text Recognition & Traditional Chinese Translation Quality",
     expect(updated.imageTextCallouts?.[0]).toMatchObject({
       originalText: "League of Nations",
       translation: "國際聯盟",
-      objectLocation: "漫畫中樹幹上的英文標籤",
+      objectLocation: "威爾遜雙手遞向和平鴿的粗大橄欖枝主幹（樹幹狀枝幹）",
       textRole: "object-label",
       ocrConfidence: "high",
       translationConfidence: "high",
       translationSource: "curated",
       verificationStatus: "verified-translation",
     });
+    expect(updated.imageTextCallouts?.[0].objectLocation).toContain("橄欖枝");
+    expect(updated.imageTextCallouts?.[0].objectLocation).toContain("樹幹");
+    const box = updated.imageTextCallouts?.[0].boundingBox;
+    expect(box).toBeDefined();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(1);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(1);
     expect(updated.imageTextStatus).toBe("complete");
   });
 
@@ -67,6 +74,17 @@ describe("DBQ Image Text Recognition & Traditional Chinese Translation Quality",
       translation: "中國",
       verificationStatus: "verified-translation",
     });
+    expect(updated.imageTextCallouts?.[1]).toMatchObject({
+      originalText: "Valtman'78",
+      translation: "瓦爾特曼 1978 年署名（漫畫家簽名）",
+      textRole: "caption",
+      verificationStatus: "verified-translation",
+    });
+    for (const c of updated.imageTextCallouts ?? []) {
+      expect(c.boundingBox).toBeDefined();
+      expect(c.boundingBox!.x + c.boundingBox!.width).toBeLessThanOrEqual(1);
+      expect(c.boundingBox!.y + c.boundingBox!.height).toBeLessThanOrEqual(1);
+    }
     expect(updated.imageTextStatus).toBe("complete");
   });
 
@@ -90,9 +108,48 @@ describe("DBQ Image Text Recognition & Traditional Chinese Translation Quality",
     expect(lookupHkHistoryTranslation("League of Nations")).toBe("國際聯盟");
     expect(lookupHkHistoryTranslation("Treaty of Versailles")).toBe("《凡爾賽條約》");
     expect(lookupHkHistoryTranslation("NATO")).toBe("北大西洋公約組織");
-    expect(lookupHkHistoryTranslation("Legislative Council")).toBe("立法局");
+    expect(lookupHkHistoryTranslation("Legislative Council", { year: 1985 })).toBe("立法局");
+    expect(lookupHkHistoryTranslation("Legislative Council", { year: 2005 })).toBe("立法會");
+    expect(lookupHkHistoryTranslation("Legislative Council")).toBeNull();
+    expect(lookupHkHistoryTranslation("Executive Council", { year: 1980 })).toBe("行政局");
+    expect(lookupHkHistoryTranslation("Executive Council", { year: 2000 })).toBe("行政會議");
+    expect(lookupHkHistoryTranslation("Executive Council")).toBeNull();
+    expect(lookupHkHistoryTranslation("Allies", { year: 1916 })).toBe("協約國");
+    expect(lookupHkHistoryTranslation("Allies", { year: 1943 })).toBe("同盟國");
+    expect(lookupHkHistoryTranslation("Allies")).toBeNull();
     expect(lookupHkHistoryTranslation("Hitler")).toBe("希特拉");
     expect(lookupHkHistoryTranslation("Manchuria")).toBe("滿洲");
+  });
+
+  it("keeps original text and marks pending-verification when era-dependent terms lack historical year context", () => {
+    const [ambiguous] = verifyAndNormalizeImageTextCallouts([
+      {
+        originalText: "Legislative Council",
+        translation: "",
+        objectLocation: "牌匾",
+        confidence: "high",
+      },
+    ]);
+    expect(ambiguous.translation).toBe("Legislative Council");
+    expect(ambiguous.verificationStatus).toBe("pending-verification");
+    expect(ambiguous.translationConfidence).toBe("low");
+    expect(
+      computeImageTextStatus(makeCartoonSource({ imageTextCallouts: [ambiguous] })),
+    ).toBe("partial-uncertain");
+
+    const [pre1997] = verifyAndNormalizeImageTextCallouts(
+      [{ originalText: "Legislative Council", translation: "", objectLocation: "牌匾", confidence: "high" }],
+      { provenance: "1985年香港報章漫畫" },
+    );
+    expect(pre1997.translation).toBe("立法局");
+    expect(pre1997.verificationStatus).toBe("verified-translation");
+
+    const [post1997] = verifyAndNormalizeImageTextCallouts(
+      [{ originalText: "Legislative Council", translation: "", objectLocation: "牌匾", confidence: "high" }],
+      { provenance: "2005年香港報章漫畫" },
+    );
+    expect(post1997.translation).toBe("立法會");
+    expect(post1997.verificationStatus).toBe("verified-translation");
   });
 
   it("preserves multiple labels, dates, numbers, and duplicate text in distinct locations while deduplicating identical pairs", () => {

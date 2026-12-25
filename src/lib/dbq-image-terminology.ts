@@ -28,12 +28,9 @@ export const HK_HISTORY_IMAGE_TERMINOLOGY: readonly HkTerminologyEntry[] = [
   { english: "Triple Alliance", traditionalChinese: "三國同盟", category: "organization" },
   { english: "Triple Entente", traditionalChinese: "三國協約", category: "organization" },
   { english: "Axis Powers", traditionalChinese: "軸心國", category: "organization" },
-  { english: "Allies", traditionalChinese: "同盟國", category: "organization" },
   { english: "Central Powers", traditionalChinese: "同盟國（一戰）", category: "organization" },
   { english: "Allied Powers", traditionalChinese: "協約國", category: "organization" },
   { english: "Comintern", traditionalChinese: "共產國際", category: "organization" },
-  { english: "Legislative Council", traditionalChinese: "立法局", category: "organization" },
-  { english: "Executive Council", traditionalChinese: "行政局", category: "organization" },
   // 國家與地區
   { english: "CHINA", traditionalChinese: "中國", category: "country" },
   { english: "JAPAN", traditionalChinese: "日本", category: "country" },
@@ -152,24 +149,80 @@ export function normalizeToHkTraditionalChinese(text: string): string {
   return out;
 }
 
-export function lookupHkHistoryTranslation(originalText: string): string | null {
-  const key = originalText
+export interface DbqTerminologyContext {
+  year?: number;
+  provenance?: string;
+  title?: string;
+}
+
+/**
+ * 具時期／政體依賴性的專有名詞，禁止在欠缺歷史年份脈絡時全域替換為單一時期譯名。
+ */
+const ERA_DEPENDENT_TERMINOLOGY: Readonly<
+  Record<string, (year: number | undefined) => string | null>
+> = {
+  "legislative council": (year) => {
+    if (year === undefined) return null;
+    return year < 1997 ? "立法局" : "立法會";
+  },
+  "executive council": (year) => {
+    if (year === undefined) return null;
+    return year < 1997 ? "行政局" : "行政會議";
+  },
+  allies: (year) => {
+    if (year === undefined) return null;
+    if (year >= 1914 && year <= 1919) return "協約國";
+    if (year >= 1939 && year <= 1945) return "同盟國";
+    return null;
+  },
+};
+
+export function inferHistoricalYearFromContext(
+  context?: DbqTerminologyContext,
+): number | undefined {
+  if (!context) return undefined;
+  if (typeof context.year === "number" && Number.isFinite(context.year)) {
+    return context.year;
+  }
+  const haystack = `${context.provenance ?? ""} ${context.title ?? ""}`;
+  const m = haystack.match(/\b(1[5-9]\d{2}|20[0-2]\d)\b/);
+  return m ? Number(m[1]) : undefined;
+}
+
+function isEraDependentKey(key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(ERA_DEPENDENT_TERMINOLOGY, key);
+}
+
+function normalizeLookupKey(originalText: string): string {
+  return originalText
     .replace(/\s+/g, " ")
     .replace(/^[「『“"'《]+|[」』”"'》]+$/g, "")
     .trim()
     .toLowerCase();
+}
+
+export function lookupHkHistoryTranslation(
+  originalText: string,
+  context?: DbqTerminologyContext,
+): string | null {
+  const key = normalizeLookupKey(originalText);
   if (!key) return null;
+  if (isEraDependentKey(key)) {
+    const year = inferHistoricalYearFromContext(context);
+    return ERA_DEPENDENT_TERMINOLOGY[key]!(year);
+  }
   return TERMINOLOGY_INDEX.get(key) ?? null;
 }
 
 /**
  * 規範化與核對圖像文字標註：
  *   - 相同 `(originalText, objectLocation)` 去重，保留同一文字出現於不同位置的重複標籤。
- *   - 若有標準香港歷史科譯名且原譯為空或純英文重複，則補齊香港繁體譯名。
+ *   - 具時期依賴性之詞條（如 `Legislative Council`、`Executive Council`、`Allies`）會依 `context` 年份選取正確譯名；若欠缺年份脈絡且無明確外來譯文，則保留原文並標記 `pending-verification`。
  *   - 凡 `ocrConfidence === "low"` 或 `confidence === "low"`，強制標示為 `uncertain`，絕不冒充已核實。
  */
 export function verifyAndNormalizeImageTextCallouts(
   callouts: DbqImageTextCallout[],
+  context?: DbqTerminologyContext,
 ): DbqImageTextCallout[] {
   const seen = new Set<string>();
   const result: DbqImageTextCallout[] = [];
@@ -183,13 +236,17 @@ export function verifyAndNormalizeImageTextCallouts(
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
 
+    const lookupKey = normalizeLookupKey(originalText);
+    const eraDependent = isEraDependentKey(lookupKey);
     const ocrConf = raw.ocrConfidence ?? raw.confidence ?? "high";
-    const curated = lookupHkHistoryTranslation(originalText);
+    const curated = lookupHkHistoryTranslation(originalText, context);
     const rawTranslation = raw.translation.trim();
+    const hasExplicitTranslation =
+      rawTranslation.length > 0 && rawTranslation.toLowerCase() !== originalText.toLowerCase();
+    const eraAmbiguous = eraDependent && curated === null && !hasExplicitTranslation;
+
     const normalizedTranslation = normalizeToHkTraditionalChinese(
-      rawTranslation && rawTranslation.toLowerCase() !== originalText.toLowerCase()
-        ? rawTranslation
-        : curated ?? rawTranslation,
+      hasExplicitTranslation ? rawTranslation : curated ?? originalText,
     );
 
     const isUncertain =
@@ -199,28 +256,34 @@ export function verifyAndNormalizeImageTextCallouts(
       raw.verificationStatus === "uncertain" ||
       /待確認|未能辨認|模糊|待覆核|\?{2,}/.test(normalizedTranslation);
 
-    const translationConf = isUncertain
-      ? "low"
-      : (raw.translationConfidence ?? (curated ? "high" : raw.confidence ?? "medium"));
+    const translationConf: "high" | "medium" | "low" =
+      isUncertain || eraAmbiguous
+        ? "low"
+        : (raw.translationConfidence ?? (curated ? "high" : raw.confidence ?? "medium"));
+
+    const effectiveTranslationSource: NonNullable<DbqImageTextCallout["translationSource"]> =
+      raw.translationSource ?? (!hasExplicitTranslation && curated ? "curated" : "vision-model");
 
     const verificationStatus: NonNullable<DbqImageTextCallout["verificationStatus"]> =
-      !normalizedTranslation || normalizedTranslation.toLowerCase() === originalText.toLowerCase()
-        ? "untranslated"
-        : isUncertain
-          ? "uncertain"
-          : raw.verificationStatus === "verified-translation" || raw.translationSource === "curated"
-            ? "verified-translation"
-            : raw.verificationStatus ?? "pending-verification";
+      eraAmbiguous
+        ? "pending-verification"
+        : !normalizedTranslation || normalizedTranslation.toLowerCase() === originalText.toLowerCase()
+          ? "untranslated"
+          : isUncertain
+            ? "uncertain"
+            : raw.verificationStatus === "verified-translation" || effectiveTranslationSource === "curated"
+              ? "verified-translation"
+              : raw.verificationStatus ?? "pending-verification";
 
     result.push({
       ...raw,
       originalText,
       translation: normalizedTranslation || originalText,
       objectLocation,
-      confidence: isUncertain ? "low" : raw.confidence ?? ocrConf,
+      confidence: isUncertain || eraAmbiguous ? "low" : raw.confidence ?? ocrConf,
       ocrConfidence: ocrConf,
       translationConfidence: translationConf,
-      translationSource: raw.translationSource ?? (curated ? "curated" : "vision-model"),
+      translationSource: effectiveTranslationSource,
       verificationStatus,
     });
   }
@@ -269,6 +332,7 @@ export function computeImageTextStatus(
       c.ocrConfidence === "low" ||
       c.translationConfidence === "low" ||
       c.verificationStatus === "uncertain" ||
+      c.verificationStatus === "pending-verification" ||
       c.verificationStatus === "untranslated",
   );
   if (hasUncertainOrMissing) return "partial-uncertain";

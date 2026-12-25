@@ -5,7 +5,10 @@ import {
   chronologyOptionsLeakReason,
 } from "../src/server/llm/chronology-stem";
 import {
+  buildDeterministicMcqPrecheck,
+  buildSemanticVerifierPrompt,
   MCQ_QUALITY_DIMENSIONS,
+  reconcileMcqVerification,
   verifyMcqQuality,
 } from "../src/server/llm/mcq-verifier";
 import { buildSystemPrompt } from "../src/server/llm/prompt";
@@ -100,5 +103,240 @@ describe(`MCQ Quality Dataset (${MCQ_QUALITY_DATASET_VERSION}) & Verifier`, () =
     expect(juniorPrompt).toContain("淺白清晰");
     expect(seniorPrompt).toContain("二十世紀");
     expect(seniorPrompt).toContain("提問焦點與選項類型必須一致");
+  });
+
+  it("flags live DeepSeek-style verbatim textbook stem pastes (live-junior-j1-1) as excessive-verbatim / revise", () => {
+    const units = [
+      {
+        blockId: "j1",
+        sourceLocation: "live-eval",
+        text: "新石器時代的人類開始磨製石器，並學會農耕及畜牧，過着定居生活；舊石器時代則主要使用打製石器，依賴採集與狩獵為生。",
+      },
+    ];
+    const result = checkQuestionQuality(
+      {
+        questionType: "mc",
+        question:
+          "新石器時代的人類開始磨製石器，並學會農耕及畜牧，過着定居生活；舊石器時代則主要使用打製石器，依賴採集與狩獵為生。新石器時代人類的生活方式與舊石器時代相比，主要轉變是甚麼？",
+        options: [
+          "由使用打製石器、依賴採集與狩獵，轉為磨製石器、農耕畜牧及定居生活",
+          "由使用磨製石器、依賴採集與狩獵，轉為打製石器、農耕畜牧及定居生活",
+          "由使用打製石器、農耕畜牧及定居生活，轉為磨製石器、依賴採集與狩獵",
+          "由使用磨製石器、農耕畜牧及定居生活，轉為打製石器、依賴採集與狩獵",
+        ],
+        correctAnswer: "由使用打製石器、依賴採集與狩獵，轉為磨製石器、農耕畜牧及定居生活",
+        explanation: "新石器時代由採集狩獵轉為農耕畜牧並定居生活，石器亦由打製變為磨製。",
+        sourceExcerpt: "新石器時代的人類開始磨製石器，並學會農耕及畜牧，過着定居生活",
+        sourceBlockIds: ["j1"],
+      },
+      units,
+      undefined,
+      { stage: "junior" },
+    );
+
+    expect(result.issues.some((i) => i.code === "excessive-verbatim")).toBe(true);
+    expect(result.outcome).toBe("revise");
+  });
+
+  it("blocks live DeepSeek-style unique cause-clause stem leaks (live-junior-j3-1) as answer-in-stem / reject", () => {
+    const units = [
+      {
+        blockId: "j3",
+        sourceLocation: "live-eval",
+        text: "十八世紀中葉工業革命首先在英國展開，蒸汽機的改良與廣泛應用促使工廠制度興起，城市人口急劇增加，但亦帶來童工與環境污染問題。",
+      },
+    ];
+    const result = checkQuestionQuality(
+      {
+        questionType: "mc",
+        question:
+          "十八世紀中葉工業革命首先在英國展開，蒸汽機的改良與廣泛應用促使工廠制度興起，並帶來童工與環境污染問題。下列哪一項最能解釋工廠制度在英國興起的原因？",
+        options: [
+          "蒸汽機的改良與廣泛應用，使生產集中於工廠進行",
+          "城市人口急劇增加，使農村勞動力大量湧入城市工廠",
+          "童工與環境污染問題出現，促使政府設立工廠制度",
+          "十八世紀中葉英國首先展開工業革命，帶動工廠制度興起",
+        ],
+        correctAnswer: "蒸汽機的改良與廣泛應用，使生產集中於工廠進行",
+        explanation: "教材說明蒸汽機的改良與廣泛應用促使工廠制度興起。",
+        sourceExcerpt: "蒸汽機的改良與廣泛應用促使工廠制度興起",
+        sourceBlockIds: ["j3"],
+      },
+      units,
+      undefined,
+      { stage: "junior" },
+    );
+
+    expect(result.issues.some((i) => i.code === "answer-in-stem" && i.severity === "blocking")).toBe(true);
+    expect(result.ok).toBe(false);
+    expect(result.outcome).toBe("reject");
+  });
+
+  it("allows legitimate short-context MCQs (live-senior-s3-1, live-senior-s1-1) without false positives", () => {
+    const s3Units = [
+      {
+        blockId: "s3",
+        sourceLocation: "live-eval",
+        text: "1947年美國推出馬歇爾計劃，向戰後西歐國家提供經濟援助，協助復興工業與貿易，同時藉改善民生防止共產主義在西歐擴散。蘇聯則拒絕參加並批評該計劃干預歐洲事務。",
+      },
+    ];
+    const s3 = checkQuestionQuality(
+      {
+        questionType: "mc",
+        question: "1947年美國推出馬歇爾計劃，向戰後西歐國家提供經濟援助。美國推出該計劃的目的為何？",
+        options: [
+          "協助西歐復興工業與貿易，並防止共產主義在西歐擴散",
+          "協助西歐重建軍隊，並阻止蘇聯在東歐建立共產政權",
+          "協助西歐恢復農業生產，並促使蘇聯參加歐洲經濟合作",
+          "協助西歐發展重工業，並推動歐洲各國建立關稅同盟",
+        ],
+        correctAnswer: "協助西歐復興工業與貿易，並防止共產主義在西歐擴散",
+        explanation: "馬歇爾計劃旨在協助西歐復興經濟並遏制共產主義擴散。",
+        sourceExcerpt: "協助復興工業與貿易，同時藉改善民生防止共產主義在西歐擴散。",
+        sourceBlockIds: ["s3"],
+      },
+      s3Units,
+      undefined,
+      { stage: "senior" },
+    );
+    expect(s3.issues.some((i) => i.code === "excessive-verbatim")).toBe(false);
+    expect(s3.issues.some((i) => i.code === "answer-in-stem")).toBe(false);
+    expect(s3.outcome).toBe("pass");
+
+    const s1Units = [
+      {
+        blockId: "s1",
+        sourceLocation: "live-eval",
+        text: "1919年簽訂的《凡爾賽條約》規定德國須承擔戰爭責任、賠償巨額賠款並裁減軍備。1920年成立的國際聯盟旨在透過集體安全維持世界和平，但因缺乏美國參與及本身沒有武裝力量，難以制裁侵略行為。",
+      },
+    ];
+    const s1 = checkQuestionQuality(
+      {
+        questionType: "mc",
+        question: "1920年成立的國際聯盟旨在透過集體安全維持世界和平，但為何難以制裁侵略行為？",
+        options: [
+          "國際聯盟缺乏美國參與，而且本身沒有武裝力量",
+          "國際聯盟成員國拒絕繳付會費，而且總部設於日內瓦",
+          "國際聯盟只准歐洲國家加入，而且沒有設立大會",
+          "國際聯盟由戰敗國德國主導，而且沒有制定盟約",
+        ],
+        correctAnswer: "國際聯盟缺乏美國參與，而且本身沒有武裝力量",
+        explanation: "國際聯盟因欠缺美國加入且無武裝力量，未能有效執行集體安全。",
+        sourceExcerpt: "因缺乏美國參與及本身沒有武裝力量，難以制裁侵略行為。",
+        sourceBlockIds: ["s1"],
+      },
+      s1Units,
+      undefined,
+      { stage: "senior" },
+    );
+    expect(s1.issues.some((i) => i.code === "excessive-verbatim")).toBe(false);
+    expect(s1.issues.some((i) => i.code === "answer-in-stem")).toBe(false);
+    expect(s1.outcome).toBe("pass");
+  });
+
+  it("precomputes authoritative deterministic counts for Grok false-positive cases mcq-q-04 & mcq-q-17 and forbids recounting", () => {
+    const q04 = MCQ_QUALITY_DATASET.find((f) => f.id === "mcq-q-04-senior-institution-valid")!;
+    const q17 = MCQ_QUALITY_DATASET.find((f) => f.id === "mcq-q-17-senior-comparison-valid")!;
+
+    const p04 = buildDeterministicMcqPrecheck(
+      {
+        question: q04.stem,
+        options: q04.options,
+        correctAnswer: q04.correctAnswer,
+        explanation: q04.explanation,
+        sourceExcerpt: q04.sourceExcerpt,
+      },
+      { units: q04.units, stage: q04.stage },
+    );
+    expect(p04.sourceExcerptCharCount).toBe(25);
+    expect(p04.excerptMeetsMinLength).toBe(true);
+    expect(p04.isChronologyOrderingQuestion).toBe(false);
+    expect(p04.containsHistoricalYears).toBe(true);
+    expect(p04.deterministicStatus).toBe("pass");
+
+    const prompt04 = buildSemanticVerifierPrompt(
+      {
+        question: q04.stem,
+        options: q04.options,
+        correctAnswer: q04.correctAnswer,
+        explanation: q04.explanation,
+        sourceExcerpt: q04.sourceExcerpt,
+      },
+      p04,
+      { stage: q04.stage, topic: q04.topic },
+    );
+    expect(prompt04.systemPrompt).toContain("嚴禁自行重新計算中文字數");
+    expect(prompt04.userPrompt).toContain('"sourceExcerptCharCount": 25');
+    expect(prompt04.userPrompt).toContain('"isChronologyOrderingQuestion": false');
+
+    const p17 = buildDeterministicMcqPrecheck(
+      {
+        question: q17.stem,
+        options: q17.options,
+        correctAnswer: q17.correctAnswer,
+        explanation: q17.explanation,
+        sourceExcerpt: q17.sourceExcerpt,
+      },
+      { units: q17.units, stage: q17.stage },
+    );
+    expect(p17.sourceExcerptCharCount).toBe(33);
+    expect(p17.excerptMeetsMinLength).toBe(true);
+    expect(p17.isChronologyOrderingQuestion).toBe(false);
+    expect(p17.containsHistoricalYears).toBe(true);
+    expect(p17.deterministicStatus).toBe("pass");
+  });
+
+  it("enforces fail-closed disagreement handling matrix and never auto-publishes solely on dual pass", () => {
+    const detRejectSemPass = reconcileMcqVerification("rejected", "pass");
+    expect(detRejectSemPass.finalStatus).toBe("rejected");
+    expect(detRejectSemPass.disagreement).toBe(true);
+    expect(detRejectSemPass.autoPublishPermitted).toBe(false);
+
+    const detPassSemReject = reconcileMcqVerification("pass", "rejected");
+    expect(detPassSemReject.finalStatus).toBe("rejected");
+    expect(detPassSemReject.disagreement).toBe(true);
+    expect(detPassSemReject.autoPublishPermitted).toBe(false);
+
+    const detPassSemPending = reconcileMcqVerification("pass", "pending-verification");
+    expect(detPassSemPending.finalStatus).toBe("pending-verification");
+    expect(detPassSemPending.disagreement).toBe(true);
+    expect(detPassSemPending.autoPublishPermitted).toBe(false);
+
+    const bothPass = reconcileMcqVerification("pass", "pass");
+    expect(bothPass.finalStatus).toBe("eligible-for-review");
+    expect(bothPass.disagreement).toBe(false);
+    expect(bothPass.autoPublishPermitted).toBe(false);
+  });
+
+  it("allows a clean question on the same industrial-revolution factory-system objective as live-junior-j3-1", () => {
+    const units = [
+      {
+        blockId: "j3",
+        sourceLocation: "live-eval",
+        text: "十八世紀中葉工業革命首先在英國展開，蒸汽機的改良與廣泛應用促使工廠制度興起，城市人口急劇增加，但亦帶來童工與環境污染問題。",
+      },
+    ];
+    const clean = checkQuestionQuality(
+      {
+        questionType: "mc",
+        question: "十八世紀中葉英國工業革命期間，哪一項技術突破直接推動工廠制度興起？",
+        options: [
+          "蒸汽機的改良與廣泛應用",
+          "活字印刷術在歐洲普及",
+          "指南針應用於遠洋航海",
+          "鐵器農具取代青銅農具",
+        ],
+        correctAnswer: "蒸汽機的改良與廣泛應用",
+        explanation: "蒸汽機提供穩定動力，使生產得以集中於工廠進行。",
+        sourceExcerpt: "蒸汽機的改良與廣泛應用促使工廠制度興起",
+        sourceBlockIds: ["j3"],
+      },
+      units,
+      undefined,
+      { stage: "junior" },
+    );
+    expect(clean.issues.some((i) => i.code === "answer-in-stem")).toBe(false);
+    expect(clean.issues.some((i) => i.code === "excessive-verbatim")).toBe(false);
+    expect(clean.outcome).toBe("pass");
   });
 });

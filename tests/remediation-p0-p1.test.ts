@@ -246,7 +246,7 @@ describe("P0-6 & 兩宗線上 DBQ 圖片譯註修正", () => {
     expect(a?.imageTextCallouts?.[0]).toMatchObject({
       originalText: "League of Nations",
       translation: "國際聯盟",
-      objectLocation: "漫畫中樹幹上的英文標籤",
+      objectLocation: "威爾遜雙手遞向和平鴿的粗大橄欖枝主幹（樹幹狀枝幹）",
     });
 
     const [b] = applyCuratedDbqImageTranslations("dbq_6c55e5f92a894591", [baseSource]);

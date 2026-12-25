@@ -305,6 +305,7 @@ interface CuratedImageTranslationRule {
   translationLine: string;
   confidence: "high" | "medium" | "low";
   textRole: DbqImageTextCallout["textRole"];
+  boundingBox?: DbqImageTextCallout["boundingBox"];
   ocrConfidence: "high" | "medium" | "low";
   translationConfidence: "high" | "medium" | "low";
   translationSource: "curated";
@@ -316,10 +317,11 @@ const CURATED_DBQ_IMAGE_TRANSLATIONS: Readonly<Record<string, CuratedImageTransl
     {
       originalText: "League of Nations",
       translation: "國際聯盟",
-      objectLocation: "漫畫中樹幹上的英文標籤",
-      translationLine: "League of Nations：國際聯盟（標示於漫畫中的樹幹）",
+      objectLocation: "威爾遜雙手遞向和平鴿的粗大橄欖枝主幹（樹幹狀枝幹）",
+      translationLine: "League of Nations：國際聯盟（標示於威爾遜遞向和平鴿的粗大橄欖枝主幹／樹幹狀枝幹）",
       confidence: "high",
       textRole: "object-label",
+      boundingBox: { x: 0.44, y: 0.36, width: 0.25, height: 0.14 },
       ocrConfidence: "high",
       translationConfidence: "high",
       translationSource: "curated",
@@ -334,6 +336,7 @@ const CURATED_DBQ_IMAGE_TRANSLATIONS: Readonly<Record<string, CuratedImageTransl
       translationLine: "CHINA：中國（標示於漫畫右側噴火龍背上）",
       confidence: "high",
       textRole: "object-label",
+      boundingBox: { x: 0.66, y: 0.14, width: 0.24, height: 0.22 },
       ocrConfidence: "high",
       translationConfidence: "high",
       translationSource: "curated",
@@ -346,6 +349,7 @@ const CURATED_DBQ_IMAGE_TRANSLATIONS: Readonly<Record<string, CuratedImageTransl
       translationLine: "Valtman'78：瓦爾特曼 1978 年署名（漫畫右下角）",
       confidence: "high",
       textRole: "caption",
+      boundingBox: { x: 0.80, y: 0.89, width: 0.18, height: 0.09 },
       ocrConfidence: "high",
       translationConfidence: "high",
       translationSource: "curated",
@@ -394,6 +398,7 @@ export function applyCuratedDbqImageTranslations(
           objectLocation: rule.objectLocation,
           confidence: rule.confidence,
           textRole: rule.textRole,
+          ...(rule.boundingBox ? { boundingBox: rule.boundingBox } : {}),
           ocrConfidence: rule.ocrConfidence,
           translationConfidence: rule.translationConfidence,
           translationSource: rule.translationSource,
@@ -402,9 +407,17 @@ export function applyCuratedDbqImageTranslations(
       }
     }
 
+    const rawYear = source.provenanceMeta?.year?.match(/\b(1[5-9]\d{2}|20[0-2]\d)\b/)?.[1];
+    const terminologyContext = {
+      ...(rawYear ? { year: Number(rawYear) } : {}),
+      provenance: source.provenance,
+      title: source.title,
+    };
     const normalizedCallouts =
       mergedCallouts.length > 0
-        ? stripInternalCalloutFields(verifyAndNormalizeImageTextCallouts(mergedCallouts))
+        ? stripInternalCalloutFields(
+            verifyAndNormalizeImageTextCallouts(mergedCallouts, terminologyContext),
+          )
         : undefined;
 
     const nextTranslation = [existingTranslation, ...missingLines]

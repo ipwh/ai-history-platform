@@ -621,25 +621,51 @@ function answerLeakReason(candidate: QualityCandidate): string | null {
   const key = normalizeForMatch(candidate.correctAnswer);
   if (key.length < 2) return null;
   const stem = normalizeForMatch(candidate.question);
-  if (!stem.includes(key)) return null;
-  // 題幹以「引號引述定義，再問是哪一個詞語」是正常問法：答案在題幹中只是引述內容
-  const evidence = normalizeForMatch(stemEvidenceText(candidate.question));
   const quoted = /「[^」]{2,}」/.test(candidate.question);
-  if (quoted && evidence.includes(key) && /是指/.test(candidate.question)) return null;
 
-  let index = stem.indexOf(key);
-  let genuineLeak = false;
-  while (index !== -1) {
-    const preceding = index > 0 ? stem[index - 1]! : "";
-    // 前一個字是數字用字 → 這次出現屬於更長的數字（例如「一百六十多萬人」），不是洩露
-    if (preceding === "" || !NUMERAL_CHARS.test(preceding)) {
-      genuineLeak = true;
-      break;
+  if (stem.includes(key)) {
+    // 題幹以「引號引述定義，再問是哪一個詞語」是正常問法：答案在題幹中只是引述內容
+    const evidence = normalizeForMatch(stemEvidenceText(candidate.question));
+    if (quoted && evidence.includes(key) && /是指/.test(candidate.question)) return null;
+
+    let index = stem.indexOf(key);
+    let genuineLeak = false;
+    while (index !== -1) {
+      const preceding = index > 0 ? stem[index - 1]! : "";
+      // 前一個字是數字用字 → 這次出現屬於更長的數字（例如「一百六十多萬人」），不是洩露
+      if (preceding === "" || !NUMERAL_CHARS.test(preceding)) {
+        genuineLeak = true;
+        break;
+      }
+      index = stem.indexOf(key, index + 1);
     }
-    index = stem.indexOf(key, index + 1);
+    if (genuineLeak) return `題幹已出現標準答案「${candidate.correctAnswer}」`;
   }
-  if (!genuineLeak) return null;
-  return `題幹已出現標準答案「${candidate.correctAnswer}」`;
+
+  // 2026-12-25 真實模型（DeepSeek + Grok）評測補強：
+  // 選擇題若題幹未完整包含整個正確答案，但已包含正確選項獨有的長核心子句（≥ 8 字），
+  // 且其他選項均未出現該子句，學生只須作字面配對即可作答，構成語意洩題。
+  if (candidate.questionType === "mc" && key.length >= 12 && !quoted) {
+    const clauses = candidate.correctAnswer
+      .split(/[，,；;。]/)
+      .map((c) => c.trim())
+      .filter((c) => c.length > 0);
+    const distractorNormalized = candidate.options
+      .map((opt) => normalizeForMatch(opt))
+      .filter((opt) => opt.length > 0 && opt !== key);
+
+    for (const clause of clauses) {
+      const normClause = normalizeForMatch(clause);
+      if (normClause.length < 8) continue;
+      if (!stem.includes(normClause)) continue;
+      const sharedWithDistractor = distractorNormalized.some((opt) => opt.includes(normClause));
+      if (!sharedWithDistractor) {
+        return `題幹已直接包含正確選項的核心子句「${clause}」（其他選項未出現），構成語意洩題`;
+      }
+    }
+  }
+
+  return null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -675,23 +701,75 @@ function highOverlapSentence(
  * 挖空式題目（填充題）**不適用**：平台的填充題本來就以教材句子為本，
  * 並已由既有規則約束（剛好一個空格、答案必須是歷史元素、不可在題幹重現、長度上限）。
  */
+/** 計算兩段已正規化字串的最長連續共同子字串長度（O(n×m)，用於偵測長段原文照抄） */
+function longestContiguousOverlap(left: string, right: string): number {
+  if (left.length === 0 || right.length === 0) return 0;
+  let maxLen = 0;
+  let prev = new Int32Array(right.length + 1);
+  let curr = new Int32Array(right.length + 1);
+  for (let i = 1; i <= left.length; i += 1) {
+    const lc = left.charCodeAt(i - 1);
+    for (let j = 1; j <= right.length; j += 1) {
+      if (lc === right.charCodeAt(j - 1)) {
+        const nextLen = prev[j - 1]! + 1;
+        curr[j] = nextLen;
+        if (nextLen > maxLen) maxLen = nextLen;
+      } else {
+        curr[j] = 0;
+      }
+    }
+    const swap = prev;
+    prev = curr;
+    curr = swap;
+  }
+  return maxLen;
+}
+
+/** 題幹內嵌入的大段連續教材原文上限（即使加上提問框架亦須重寫，源自 2026-12-25 實測；45 字保留既有 43 字數據校準樣本） */
+const MC_VERBATIM_SPAN_MIN_CHARS = 45;
+const MC_VERBATIM_SPAN_MIN_RATIO = 0.55;
+
 function excessiveVerbatimReason(
   candidate: QualityCandidate,
   units: MaterialUnit[],
 ): string | null {
   if (/[＿_]{2,}/.test(candidate.question)) return null;
   if (candidate.questionType === "fill") return null;
+
   const overlap = highOverlapSentence(candidate, units);
-  if (overlap === null || overlap.coverage < 0.9) return null;
-  // 題幹加上自己的提問框架（例如「試比較」、「為甚麼」、「哪一項」）即不算純抄錄
   if (
-    /(試說明|試比較|試舉例|試述|試析|為甚麼|為什麼|何以見得|哪一項|哪一個|哪一年|以下哪|有何|有甚麼|如何)/.test(
+    overlap !== null &&
+    overlap.coverage >= 0.9 &&
+    !/(試說明|試比較|試舉例|試述|試析|為甚麼|為什麼|何以見得|哪一項|哪一個|哪一年|以下哪|有何|有甚麼|如何)/.test(
       candidate.question,
     )
   ) {
-    return null;
+    return `題幹與教材原文高度重疊（${Math.round(overlap.coverage * 100)}%）：「${truncateForMessage(overlap.sentence)}」；請確認題目是否只是抄錄教材句子而非考核歷史理解`;
   }
-  return `題幹與教材原文高度重疊（${Math.round(overlap.coverage * 100)}%）：「${truncateForMessage(overlap.sentence)}」；請確認題目是否只是抄錄教材句子而非考核歷史理解`;
+
+  // 2026-12-25 真實模型（DeepSeek + Grok）評測補強：
+  // 選擇題即使在句末加上提問句式（例如「……主要轉變是甚麼？」），若題幹連續照抄
+  // ≥ 45 字教材原文且佔題幹 ≥ 55%，仍會造成閱讀理解取代歷史理解或洩漏答案，
+  // 須標記為 `excessive-verbatim`（outcome: revise）要求模型精簡重寫。
+  if (
+    candidate.questionType === "mc" &&
+    !/「[^」]{2,}」.{0,8}(?:是指|指的是|稱為)/.test(candidate.question)
+  ) {
+    const normStem = normalizeForMatch(candidate.question);
+    if (normStem.length >= MC_VERBATIM_SPAN_MIN_CHARS) {
+      let longestSpan = 0;
+      for (const unit of units) {
+        const span = longestContiguousOverlap(normStem, normalizeForMatch(unit.text));
+        if (span > longestSpan) longestSpan = span;
+      }
+      const ratio = longestSpan / normStem.length;
+      if (longestSpan >= MC_VERBATIM_SPAN_MIN_CHARS && ratio >= MC_VERBATIM_SPAN_MIN_RATIO) {
+        return `題幹直接照抄大段教材原文（連續 ${longestSpan} 字，佔題幹 ${Math.round(ratio * 100)}%），即使加上提問句式亦容易洩題或流於閱讀理解；請改以精簡歷史脈絡提問`;
+      }
+    }
+  }
+
+  return null;
 }
 
 /**

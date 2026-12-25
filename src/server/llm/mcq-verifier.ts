@@ -10,7 +10,7 @@
 import { historyAnswersMatch } from "../../lib/history-lexicon";
 import { detectExcludedSeniorScope } from "../services/essay-similarity";
 import { normalizeForMatch } from "../materials/text-utils";
-import { chronologyOptionsLeakReason } from "./chronology-stem";
+import { chronologyGivenAwayReason, chronologyOptionsLeakReason } from "./chronology-stem";
 import type { MaterialUnit, QuestionStage } from "./provider";
 
 export const MCQ_QUALITY_DIMENSIONS = [
@@ -403,5 +403,196 @@ export function verifyMcqQuality(
     findings,
     dimensions,
     checkedAt: new Date().toISOString(),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* B1 / B2 / B3：確定性預檢、獨立語意提示詞、分歧處理決策矩陣         */
+/* ------------------------------------------------------------------ */
+
+const CHRONOLOGY_ORDERING_INTENT_RE =
+  /(先後次序|先後順序|時間順序|按時序|時序排列|時序正確|按時間先後|按年代順序|排列|排序|正確的次序|正確順序|次序完全正確|次序正確)/;
+
+export interface DeterministicMcqPrecheckSummary {
+  stemCharCount: number;
+  sourceExcerptCharCount: number;
+  excerptMeetsMinLength: boolean;
+  isChronologyOrderingQuestion: boolean;
+  containsHistoricalYears: boolean;
+  chronologyStemLeak: boolean;
+  deterministicStatus: McqVerificationStatus;
+  blockingCodes: McqVerifierFindingCode[];
+  uncertainCodes: McqVerifierFindingCode[];
+  verification: McqVerificationResult;
+}
+
+/**
+ * 計算由確定性程式全權負責之精確檢查結果（字數、年份規則、別名等價、欄位齊全）。
+ * 獨立第二語意模型不可重新計算字數或推翻確定性 blocking 結果。
+ */
+export function buildDeterministicMcqPrecheck(
+  candidate: McqVerificationCandidate,
+  context: McqVerificationContext = {},
+): DeterministicMcqPrecheckSummary {
+  const verification = verifyMcqQuality(candidate, context);
+  const stem = candidate.question.trim();
+  const excerpt = (candidate.sourceExcerpt ?? "").trim();
+  const stemCharCount = [...stem].length;
+  const sourceExcerptCharCount = [...excerpt].length;
+  const isChronologyOrderingQuestion = CHRONOLOGY_ORDERING_INTENT_RE.test(stem);
+  const containsHistoricalYears = YEAR_TOKEN_RE.test(stem);
+  YEAR_TOKEN_RE.lastIndex = 0;
+
+  return {
+    stemCharCount,
+    sourceExcerptCharCount,
+    excerptMeetsMinLength: sourceExcerptCharCount >= 10,
+    isChronologyOrderingQuestion,
+    containsHistoricalYears,
+    chronologyStemLeak: chronologyGivenAwayReason(stem) !== null,
+    deterministicStatus: verification.status,
+    blockingCodes: verification.findings
+      .filter((f) => f.severity === "blocking")
+      .map((f) => f.code),
+    uncertainCodes: verification.findings
+      .filter((f) => f.severity === "uncertain")
+      .map((f) => f.code),
+    verification,
+  };
+}
+
+export interface SemanticVerifierPromptPayload {
+  systemPrompt: string;
+  userPrompt: string;
+}
+
+/**
+ * 建立供獨立第二語意模型（如 Grok）使用之審核提示詞。
+ * 傳入確定性預檢之權威字數與題型旗標，明確禁止模型自行重算中文字數或誤套時序年份規則。
+ */
+export function buildSemanticVerifierPrompt(
+  candidate: McqVerificationCandidate,
+  precheck: DeterministicMcqPrecheckSummary,
+  context: { stage?: QuestionStage; topic?: string; materialText?: string } = {},
+): SemanticVerifierPromptPayload {
+  const systemPrompt = `你是獨立的香港中學歷史科試題「語意與史學品質」審核員。
+重要分工原則：
+1. 字數、節錄長度（至少 10 字）、欄位齊全、是否為時序排序題、選項重複及已知別名等價，已由確定性系統權威核對並於下方 deterministicPrecheck 提供。
+2. **嚴禁自行重新計算中文字數**，亦不可宣稱節錄不足 10 字（除非 deterministicPrecheck.excerptMeetsMinLength 為 false）。
+3. **只有當 deterministicPrecheck.isChronologyOrderingQuestion 為 true 時**，才檢查題幹或選項是否洩漏排序年份；一般歷史題目（例如「1997年以前香港殖民地時期……」或「1789年法國大革命期間……」）出現歷史年份屬正常時空脈絡，絕不可判錯。
+4. 請專注審核以下確定性程式無法完全涵蓋的語意層面：
+   - 語意洩題（題幹是否在提問前已說出因果答案或關鍵推論）
+   - 多個歷史上皆可辯護的正確答案
+   - 缺乏史料支持的歷史前提或解釋推論
+   - 干擾項合理性與教學價值
+   - 題幹／選項／解釋三者邏輯一致性
+   - 題目是否真正考核預期學習目標（而非單純抄錄閱讀理解）
+
+請只輸出 JSON：
+{"status": "pass | pending-verification | rejected", "defects": ["簡短缺陷說明"], "reason": "一至兩句繁體中文審核理由"}`;
+
+  const userPrompt = JSON.stringify(
+    {
+      stage: context.stage === "senior" ? "S4-S6 高中" : "S1-S3 初中",
+      topic: context.topic ?? "",
+      deterministicPrecheck: {
+        stemCharCount: precheck.stemCharCount,
+        sourceExcerptCharCount: precheck.sourceExcerptCharCount,
+        excerptMeetsMinLength: precheck.excerptMeetsMinLength,
+        isChronologyOrderingQuestion: precheck.isChronologyOrderingQuestion,
+        containsHistoricalYears: precheck.containsHistoricalYears,
+        deterministicStatus: precheck.deterministicStatus,
+        blockingCodes: precheck.blockingCodes,
+        uncertainCodes: precheck.uncertainCodes,
+      },
+      materialText: context.materialText ?? "",
+      sourceExcerpt: candidate.sourceExcerpt ?? "",
+      stem: candidate.question,
+      options: candidate.options,
+      correctAnswer: candidate.correctAnswer,
+      explanation: candidate.explanation,
+    },
+    null,
+    2,
+  );
+
+  return { systemPrompt, userPrompt };
+}
+
+export type ReconciledMcqDisposition =
+  | "eligible-for-review"
+  | "pending-verification"
+  | "rejected";
+
+export interface ReconciledMcqDecision {
+  finalStatus: ReconciledMcqDisposition;
+  autoPublishPermitted: false;
+  disagreement: boolean;
+  deterministicStatus: McqVerificationStatus;
+  semanticStatus: McqVerificationStatus;
+  reason: string;
+}
+
+/**
+ * 確定性驗證 × 獨立語意模型 分歧處理決策矩陣（Fail-Closed）：
+ *   - 確定性 blocking 失敗 → rejected（語意模型永不得推翻確定性阻擋）
+ *   - 獨立語意拒絕 → rejected
+ *   - 任一方為 pending-verification → pending-verification
+ *   - 雙方皆 pass → eligible-for-review（不因雙方皆 pass 而自行自動發布）
+ */
+export function reconcileMcqVerification(
+  deterministic: McqVerificationStatus,
+  semantic: McqVerificationStatus,
+): ReconciledMcqDecision {
+  const disagreement = deterministic !== semantic;
+
+  if (deterministic === "rejected") {
+    return {
+      finalStatus: "rejected",
+      autoPublishPermitted: false,
+      disagreement: semantic === "pass",
+      deterministicStatus: deterministic,
+      semanticStatus: semantic,
+      reason:
+        semantic === "pass"
+          ? "確定性規則偵測到阻擋性缺陷；即使語意模型放行，亦維持 rejected（不可推翻確定性阻擋）。"
+          : "確定性規則偵測到阻擋性缺陷，維持 rejected。",
+    };
+  }
+
+  if (semantic === "rejected") {
+    return {
+      finalStatus: "rejected",
+      autoPublishPermitted: false,
+      disagreement: deterministic === "pass",
+      deterministicStatus: deterministic,
+      semanticStatus: semantic,
+      reason:
+        deterministic === "pass"
+          ? "確定性規則通過，但獨立語意模型偵測到語意缺陷／洩題，依 Fail-Closed 原則維持 rejected。"
+          : "獨立語意模型拒絕，維持 rejected。",
+    };
+  }
+
+  if (deterministic === "pending-verification" || semantic === "pending-verification") {
+    return {
+      finalStatus: "pending-verification",
+      autoPublishPermitted: false,
+      disagreement,
+      deterministicStatus: deterministic,
+      semanticStatus: semantic,
+      reason: disagreement
+        ? "確定性規則與獨立語意模型結論存在分歧，依保守原則轉為 pending-verification。"
+        : "雙方均標記資訊不足或具潛在歧義，維持 pending-verification。",
+    };
+  }
+
+  return {
+    finalStatus: "eligible-for-review",
+    autoPublishPermitted: false,
+    disagreement: false,
+    deterministicStatus: deterministic,
+    semanticStatus: semantic,
+    reason: "確定性規則與獨立語意模型均通過，可進入既有審核流程（不因此自動發布）。",
   };
 }
