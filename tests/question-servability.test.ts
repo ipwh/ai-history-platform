@@ -11,7 +11,11 @@ import {
   blankAnswersFromExplanation,
   normaliseMultiBlankFill,
 } from "@/server/materials/question-bank";
-import { checkQuestionServable } from "@/server/services/question-servability";
+import {
+  checkQuestionDeliverable,
+  checkQuestionServable,
+} from "@/server/services/question-servability";
+import { dedupePracticeQuestions } from "@/server/services/practice-service";
 
 describe("由評卷參考還原多個空格的答案", () => {
   it("按次序還原「(1) …、(2) …」格式", () => {
@@ -248,5 +252,52 @@ describe("題目結構是否可派給學生", () => {
         correctAnswer: "丙",
       }).ok,
     ).toBe(false);
+  });
+
+  it("派題閘門 checkQuestionDeliverable 嚴格執行選擇題四選一（攔截 5 選項舊題）", () => {
+    const fiveOption = checkQuestionDeliverable({
+      questionType: "mc",
+      question: "美國獨立戰爭後，以下哪項描述正確？",
+      options: ["聯邦政府權力過大", "邦聯缺乏徵稅權", "州政府完全無權", "國會可自由徵稅", "設有最高法院"],
+      correctAnswer: "邦聯缺乏徵稅權",
+    });
+    expect(fiveOption.ok).toBe(false);
+    expect(fiveOption.reason).toContain("四選一");
+
+    const fourOption = checkQuestionDeliverable({
+      questionType: "mc",
+      question: "美國獨立戰爭後，《邦聯條例》存在甚麼局限？",
+      options: ["缺乏穩定徵稅權", "禁止各州設議會", "強制實行君主制", "統一發行全國鈔票"],
+      correctAnswer: "缺乏穩定徵稅權",
+    });
+    expect(fourOption.ok).toBe(true);
+  });
+
+  it("練習組題 dedupePracticeQuestions 會攔截同場重複考相同答案的選擇題（如課題6 Q1 與 Q3）", () => {
+    const base = {
+      id: "q1",
+      questionType: "mc" as const,
+      question: "十九世紀末至二十世紀初，歐洲國家後期殖民擴張的目標地區是哪些？",
+      correctAnswer: "亞洲及非洲",
+      sourceBlockIds: ["b1"],
+      sourceExcerpt: "後期擴張目標為亞洲及非洲。",
+    };
+    const duplicateAnswer = {
+      ...base,
+      id: "q3",
+      question: "十九世紀末，歐洲列強展開新一輪殖民擴張浪潮，主要在哪些地區廣設殖民地？",
+      correctAnswer: "在亞洲及非洲廣設殖民地",
+      sourceBlockIds: ["b2"],
+    };
+    const distinct = {
+      ...base,
+      id: "q4",
+      question: "自十六世紀起，鼓吹全球財富總量有限的思想稱為甚麼？",
+      correctAnswer: "重商主義",
+      sourceBlockIds: ["b3"],
+    };
+
+    const picked = dedupePracticeQuestions([base, duplicateAnswer, distinct]);
+    expect(picked.map((q) => q.id)).toEqual(["q1", "q4"]);
   });
 });

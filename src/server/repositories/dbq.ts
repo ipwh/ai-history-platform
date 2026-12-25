@@ -2,6 +2,8 @@ import type {
   DbqAttemptRecord,
   DbqExamFormat,
   DbqFeedback,
+  DbqImageTextCallout,
+  DbqImageTextStatus,
   DbqInquiryStep,
   DbqMediaItem,
   DbqMediaOrigin,
@@ -23,6 +25,8 @@ import type {
 } from "../../lib/dbq-types";
 import {
   dbqFeedbackSchema,
+  dbqImageTextCalloutSchema,
+  dbqImageTextStatusSchema,
   dbqMediaItemSchema,
   dbqReferenceSampleSchema,
   dbqSourceChartSchema,
@@ -1088,6 +1092,9 @@ interface DbqMediaRow {
   source_url: string | null;
   origin_type: string;
   verified_for_students: number;
+  image_text_translation?: string | null;
+  image_text_callouts_json?: string | null;
+  image_text_status?: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -1099,6 +1106,18 @@ function mapDbqMediaRow(row: DbqMediaRow): DbqMediaItem {
     : null;
   const parsedChart = row.chart_data_json
     ? dbqSourceChartSchema.safeParse(parseJson<unknown>(row.chart_data_json, null))
+    : null;
+  const parsedCalloutsRaw = row.image_text_callouts_json
+    ? parseJson<unknown[]>(row.image_text_callouts_json, [])
+    : null;
+  const parsedCallouts = Array.isArray(parsedCalloutsRaw)
+    ? parsedCalloutsRaw
+        .map((c) => dbqImageTextCalloutSchema.safeParse(c))
+        .filter((r) => r.success)
+        .map((r) => r.data)
+    : null;
+  const parsedTextStatus = row.image_text_status
+    ? dbqImageTextStatusSchema.safeParse(row.image_text_status)
     : null;
 
   return dbqMediaItemSchema.parse({
@@ -1117,6 +1136,9 @@ function mapDbqMediaRow(row: DbqMediaRow): DbqMediaItem {
     sourceUrl: row.source_url ?? null,
     originType: row.origin_type,
     verifiedForStudents: Boolean(row.verified_for_students),
+    imageTextTranslation: row.image_text_translation ?? null,
+    imageTextCallouts: parsedCallouts && parsedCallouts.length > 0 ? parsedCallouts : null,
+    imageTextStatus: parsedTextStatus?.success ? parsedTextStatus.data : null,
     createdBy: row.created_by ?? "teacher",
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -1137,6 +1159,9 @@ export function createDbqMediaItem(input: {
   sourceUrl?: string | null;
   originType?: DbqMediaOrigin;
   verifiedForStudents?: boolean;
+  imageTextTranslation?: string | null;
+  imageTextCallouts?: DbqImageTextCallout[] | null;
+  imageTextStatus?: DbqImageTextStatus | null;
   createdBy?: string;
 }): DbqMediaItem {
   const db = getDb();
@@ -1146,8 +1171,9 @@ export function createDbqMediaItem(input: {
     `INSERT INTO dbq_media_library
      (id, stage, topic_id, source_type, title, provenance, year_label, visual_summary,
       asset_id, table_data_json, chart_data_json, source_url, origin_type,
-      verified_for_students, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      verified_for_students, image_text_translation, image_text_callouts_json,
+      image_text_status, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.stage,
@@ -1163,6 +1189,11 @@ export function createDbqMediaItem(input: {
     input.sourceUrl?.trim() || null,
     input.originType ?? "school-upload",
     input.verifiedForStudents ? 1 : 0,
+    input.imageTextTranslation?.trim() || null,
+    input.imageTextCallouts && input.imageTextCallouts.length > 0
+      ? JSON.stringify(input.imageTextCallouts)
+      : null,
+    input.imageTextStatus ?? null,
     input.createdBy ?? "teacher",
     now,
     now,
@@ -1358,6 +1389,9 @@ export function updateDbqMediaItem(
     tableData: DbqSourceTable | null;
     chartData: DbqSourceChart | null;
     verifiedForStudents: boolean;
+    imageTextTranslation: string | null;
+    imageTextCallouts: DbqImageTextCallout[] | null;
+    imageTextStatus: DbqImageTextStatus | null;
   }>,
 ): DbqMediaItem | null {
   const existing = getDbqMediaItemById(id);
@@ -1368,7 +1402,8 @@ export function updateDbqMediaItem(
       `UPDATE dbq_media_library
        SET stage = ?, topic_id = ?, source_type = ?, title = ?, provenance = ?,
            year_label = ?, visual_summary = ?, table_data_json = ?, chart_data_json = ?,
-           verified_for_students = ?, updated_at = ?
+           verified_for_students = ?, image_text_translation = ?,
+           image_text_callouts_json = ?, image_text_status = ?, updated_at = ?
        WHERE id = ?`,
     )
     .run(
@@ -1400,6 +1435,19 @@ export function updateDbqMediaItem(
         : existing.verifiedForStudents
           ? 1
           : 0,
+      patch.imageTextTranslation !== undefined
+        ? patch.imageTextTranslation?.trim() || null
+        : existing.imageTextTranslation ?? null,
+      patch.imageTextCallouts !== undefined
+        ? patch.imageTextCallouts && patch.imageTextCallouts.length > 0
+          ? JSON.stringify(patch.imageTextCallouts)
+          : null
+        : existing.imageTextCallouts && existing.imageTextCallouts.length > 0
+          ? JSON.stringify(existing.imageTextCallouts)
+          : null,
+      patch.imageTextStatus !== undefined
+        ? patch.imageTextStatus ?? null
+        : existing.imageTextStatus ?? null,
       now,
       id,
     );

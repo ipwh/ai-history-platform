@@ -3470,3 +3470,11 @@ AI 只作練習回饋：填充題用字不同但意思相同會當作正確（�
 
 **Q：可否用英文或其他語言？**
 目前介面及題目均以繁體中文為主；介面文字集中在 `src/components/`，種子內容在 `src/server/seed/`，OCR 語言可用 `OCR_LANGUAGES` 調整（例如 `chi_tra+eng`）。
+
+---
+
+## 近期更新摘要（2026-12-25）
+
+- **DBQ 一手文字史料防截斷與 110 個檔案館白名單**：`PRIMARY_TEXT_ARCHIVAL_HOSTS` 擴展至 **110 個** DNS 核實機構域名（同步更新 `DEFAULT_TUTOR_WEB_ALLOWLIST` 及 [docs/copyright-and-attribution-policy.md](docs/copyright-and-attribution-policy.md)）；`maxCharsPerSource` 提升至 `8,000`、`maxSources` 提升至 `4`、摘錄上限 `900` 字、譯文下限 `80` 字，並自動剝除 CVCE 版權轉載聲明、FRUS 檔號抬頭、Yale Avalon 導覽列、NARA 按鈕外框與 Vue SPA 模板程式碼。
+- **`dbq_media_library` Vision AI 中譯快取（Migration `0044`）**：新增 `image_text_translation`、`image_text_callouts_json`、`image_text_status` 欄位；審核入庫或 DBQ 補譯成功時自動快取並供後續出題複用，純中文歷史圖像（如 `dbqimg_e29c311b6cb44c1b`）標示為 `no-foreign-text`；擴展 `findCuratedImageTextTranslation(sourceUrl, metadataText)` 出處／標題後備比對，並補齊 1911《剪掉它》、1919《Punch》白鴿、1994 工業污染及 2004 Cox & Forkum 漫畫精確中譯。
+- **MCQ 品質與組題保護**：`checkQuestionDeliverable` 嚴格執行選擇題四選一（攔截 5 選項舊題）；強化 `basic`／`advanced`／`challenge` 提示詞的認知層次與干擾項設計；新增 `dedupePracticeQuestions()` 防止補題時重複考同一答案；`pickVerifiedMediaForSubSkills` 對 `customFocus` 加權 3 倍。

@@ -216,5 +216,11 @@ export function checkQuestionDeliverable(question: {
 }): ServabilityCheck {
   const servability = checkQuestionServable(question);
   if (!servability.ok) return servability;
+  if (question.questionType === "mc" && question.options.length !== 4) {
+    return {
+      ok: false,
+      reason: `選擇題應為四選一，但目前有 ${question.options.length} 個選項，已攔截以避免混淆學生`,
+    };
+  }
   return checkOptionLengthNeutral(question);
 }

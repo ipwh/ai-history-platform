@@ -601,6 +601,77 @@ async function generatePracticeQuestions(options: {
  *   bank（預設）：先使用題庫（示範題／教師已發布題目），不足時才即時生成。
  *   ai：依所選分節即時生成有教材依據的題目，讓學生揀選主題後由 AI 出題。
  */
+/**
+ * 練習組題去重：避免在同一場練習中同時選中兩條重複或幾乎重複考同一答案的題目
+ * （例如課題6 基礎場「亞洲及非洲」與「在亞洲及非洲廣設殖民地」）。
+ * 選擇題只有在「答案包含重疊」且「題幹高度相似（二字片段重疊 ≥ 0.4）」時才判定為重複，
+ * 避免誤殺同一知識點但提問角度不同的題目。
+ */
+function mcStemBigramOverlap(left: string, right: string): number {
+  const grams = (text: string): Set<string> => {
+    const clean = text.normalize("NFKC").replace(/[^\u4e00-\u9fffa-zA-Z0-9]/g, "").toLowerCase();
+    const out = new Set<string>();
+    for (let i = 0; i + 2 <= clean.length; i += 1) {
+      out.add(clean.slice(i, i + 2));
+    }
+    return out;
+  };
+  const a = grams(left);
+  const b = grams(right);
+  if (a.size === 0 || b.size === 0) return 0;
+  const smaller = a.size <= b.size ? a : b;
+  const larger = smaller === a ? b : a;
+  let shared = 0;
+  for (const gram of smaller) {
+    if (larger.has(gram)) shared += 1;
+  }
+  return shared / smaller.size;
+}
+
+export function dedupePracticeQuestions<
+  T extends Pick<
+    Question,
+    "id" | "questionType" | "question" | "correctAnswer" | "sourceBlockIds" | "sourceExcerpt"
+  >,
+>(candidates: readonly T[], existing: readonly T[] = []): T[] {
+  const tracker = createDuplicateTracker();
+  const seenIds = new Set<string>();
+  const mcEntries: { answerNorm: string; stem: string }[] = [];
+
+  const register = (q: T) => {
+    seenIds.add(q.id);
+    tracker.add(q);
+    if (q.questionType === "mc") {
+      const norm = q.correctAnswer.normalize("NFKC").replace(/[^\u4e00-\u9fffa-zA-Z0-9]/g, "").toLowerCase();
+      if (norm.length >= 4) mcEntries.push({ answerNorm: norm, stem: q.question });
+    }
+  };
+
+  for (const item of existing) register(item);
+
+  const accepted: T[] = [];
+  for (const candidate of candidates) {
+    if (seenIds.has(candidate.id)) continue;
+    if (tracker.isDuplicate(candidate)) continue;
+    if (candidate.questionType === "mc") {
+      const norm = candidate.correctAnswer.normalize("NFKC").replace(/[^\u4e00-\u9fffa-zA-Z0-9]/g, "").toLowerCase();
+      if (
+        norm.length >= 4 &&
+        mcEntries.some(
+          (prev) =>
+            (prev.answerNorm.includes(norm) || norm.includes(prev.answerNorm)) &&
+            mcStemBigramOverlap(prev.stem, candidate.question) >= 0.25,
+        )
+      ) {
+        continue;
+      }
+    }
+    register(candidate);
+    accepted.push(candidate);
+  }
+  return accepted;
+}
+
 export async function createPractice(setup: PracticeSetupInput): Promise<AssembledPractice> {
   ensureBootstrap();
   const parsed = practiceSetupSchema.parse(setup);
@@ -874,9 +945,12 @@ export async function createPractice(setup: PracticeSetupInput): Promise<Assembl
         // 品質閘門判定「未確定」（仍待教師確認）的題目不得交付學生：這條路徑以往
         // 直接採用生成結果，會把「自動發布已暫緩」的題目寫進練習快照，令它繞過
         // 三條發布路徑的關卡（見 question-service 及 0020 migration）。
-        const deliverable = generated.questions.filter(
-          (question) =>
-            !question.teacherConfirmationRequired && checkQuestionDeliverable(question).ok,
+        const deliverable = dedupePracticeQuestions(
+          generated.questions.filter(
+            (question) =>
+              !question.teacherConfirmationRequired && checkQuestionDeliverable(question).ok,
+          ),
+          selected,
         );
         const heldCount = generated.questions.length - deliverable.length;
         if (deliverable.length > 0) {
@@ -914,12 +988,15 @@ export async function createPractice(setup: PracticeSetupInput): Promise<Assembl
     }
 
     if (selected.length < parsed.questionCount) {
-      const others = shuffle(
-        bankAll.filter(
-          (item) =>
-            item.difficulty !== parsed.difficulty &&
-            !selected.some((chosen) => chosen.id === item.id),
+      const others = dedupePracticeQuestions(
+        shuffle(
+          bankAll.filter(
+            (item) =>
+              item.difficulty !== parsed.difficulty &&
+              !selected.some((chosen) => chosen.id === item.id),
+          ),
         ),
+        selected,
       );
       const supplement = others.slice(0, parsed.questionCount - selected.length);
       if (supplement.length > 0) {

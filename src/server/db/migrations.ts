@@ -1927,6 +1927,14 @@ export const MIGRATIONS: Migration[] = [
       `ALTER TABLE dbq_attempts ADD COLUMN inquiry_notes_json TEXT`,
     ],
   },
+  {
+    id: "0044-dbq-media-image-text-cache",
+    statements: [
+      `ALTER TABLE dbq_media_library ADD COLUMN image_text_translation TEXT`,
+      `ALTER TABLE dbq_media_library ADD COLUMN image_text_callouts_json TEXT`,
+      `ALTER TABLE dbq_media_library ADD COLUMN image_text_status TEXT`,
+    ],
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

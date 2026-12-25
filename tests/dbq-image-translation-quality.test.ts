@@ -15,8 +15,10 @@ import {
 import type { DbqImageTextCallout, DbqSource } from "../src/lib/dbq-types";
 import {
   backfillMissingImageTextTranslations,
+  pickVerifiedMediaForSubSkills,
   sanitizeAiReconstructionProvenance,
 } from "../src/server/services/dbq-generator";
+import { findCuratedImageTextTranslation } from "../src/server/seed/hkdse-public-domain-files";
 
 function makeCartoonSource(overrides: Partial<DbqSource> = {}): DbqSource {
   return {
@@ -424,5 +426,262 @@ describe("DBQ Image Text Recognition & Traditional Chinese Translation Quality",
       sourceAuthenticity: "verified-archival-source",
     });
     expect(verified.provenance).toBe("Correlates of War 6.0（2020）");
+  });
+
+  it("reuses Valtman 1978 curated translations for duplicate assetId dbqimg_a87739a54fa04352 without duplicates", () => {
+    const [updated] = applyCuratedDbqImageTranslations("dbq_8621ab311f044643", [
+      makeCartoonSource({
+        title: "中蘇對立政治漫畫",
+        provenance: "1978年美國政治漫畫家瓦爾特曼作品",
+        assetId: "dbqimg_a87739a54fa04352",
+        imageUrl: "/api/dbq/assets/dbqimg_a87739a54fa04352",
+      }),
+    ]);
+
+    expect(updated.imageTextStatus).toBe("complete");
+    const display = resolveDbqImageTranslationDisplay(updated);
+    expect(display.callouts.map((c) => c.originalText)).toEqual(["CHINA", "Valtman'78"]);
+    expect(display.residualTranslationLines).toHaveLength(0);
+  });
+
+  it("applies curated translation for dbqimg_bfa9d3635676470e without duplicates", () => {
+    const [updated] = applyCuratedDbqImageTranslations("dbq_7ce2c5594f6349c7", [
+      makeCartoonSource({
+        title: "1994年全球工業與環境漫畫",
+        provenance: "CAGLECARTOONS.COM（1994）",
+        assetId: "dbqimg_bfa9d3635676470e",
+        imageUrl: "/api/dbq/assets/dbqimg_bfa9d3635676470e",
+      }),
+    ]);
+
+    expect(updated.imageTextStatus).toBe("complete");
+    const display = resolveDbqImageTranslationDisplay(updated);
+    expect(display.callouts.map((c) => c.originalText)).toEqual([
+      "INDUSTRIALIZED COUNTRY",
+      "DEVELOPING COUNTRY",
+      "CAGLECARTOONS.COM",
+    ]);
+    expect(display.residualTranslationLines).toHaveLength(0);
+  });
+
+  it("runs Vision OCR backfill when main generation falls back to text-only if allowBackfillWithoutMainVision is enabled", async () => {
+    const source = makeCartoonSource({
+      title: "1957年歐洲統合漫畫",
+      assetId: "dbqimg_61d6823e422d40fc",
+      imageUrl: "/api/dbq/assets/dbqimg_61d6823e422d40fc",
+    });
+    const visionImage = {
+      label: "資料 A：1957年歐洲統合漫畫",
+      mimeType: "image/png" as const,
+      base64: "iVBORw0KGgo=",
+    };
+
+    const [updated] = await backfillMissingImageTextTranslations({
+      sources: [source],
+      visionImages: [visionImage],
+      usedVision: false,
+      allowBackfillWithoutMainVision: true,
+      nonTextDirectives: [
+        { slotIndex: 0, slotLabel: "資料 A", title: "1957年歐洲統合漫畫" },
+      ],
+      translateFn: async () => ({
+        callouts: [
+          {
+            originalText: "COMMON MARKET",
+            translation: "共同市場",
+            objectLocation: "畫面中央標牌",
+            confidence: "high" as const,
+          },
+        ],
+      }),
+    });
+
+    expect(updated.imageTextStatus).toBe("complete");
+    expect(updated.imageTextCallouts?.[0]?.translation).toBe("共同市場");
+  });
+
+  it("prioritizes EU/Treaty of Rome cartoon over off-focus pollution cartoon when customFocus specifies 歐洲統合與羅馬條約", () => {
+    const baseItem = {
+      stage: "senior" as const,
+      topicId: "hs-topic-5",
+      sourceType: "cartoon" as const,
+      provenance: "檔案館",
+      sourceUrl: null,
+      imageUrl: "/api/dbq/assets/dbqimg_61d6823e422d40fc",
+      originType: "loc-public-domain" as const,
+      createdBy: "admin",
+      tableData: null,
+      chartData: null,
+      verifiedForStudents: true,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      tags: [],
+    };
+    const pollutionCartoon = {
+      ...baseItem,
+      id: "dbqmedia_pollution",
+      assetId: "dbqimg_bfa9d3635676470e",
+      title: "1994年國際環境合作與工業污染漫畫",
+      yearLabel: "1994",
+      visualSummary: "國際合作議題中的工業化國家與發展中國家污染責任分歧",
+    };
+    const euCartoon = {
+      ...baseItem,
+      id: "dbqmedia_eu_1957",
+      assetId: "dbqimg_61d6823e422d40fc",
+      title: "1957年歐洲統合與《羅馬條約》政治漫畫",
+      yearLabel: "1957",
+      visualSummary: "歐洲六國推動共同市場與歐洲統合的合作前景",
+    };
+
+    const picked = pickVerifiedMediaForSubSkills(
+      [pollutionCartoon, euCartoon],
+      ["cartoon-reading"],
+      "歐洲統合與羅馬條約",
+      "國際社會與合作",
+    );
+
+    expect(picked?.id).toBe("dbqmedia_eu_1957");
+  });
+
+  it("applies curated translation for 1911 Cutting It Off cartoon dbqimg_f5f14431138f4bcf without duplicates", () => {
+    const [updated] = applyCuratedDbqImageTranslations("dbq_7231284ab3554f84", [
+      makeCartoonSource({
+        title: "《剪掉它》政治漫畫",
+        provenance: "1911年美國《明尼阿波利斯日報》政治漫畫",
+        assetId: "dbqimg_f5f14431138f4bcf",
+        imageUrl: "/api/dbq/assets/dbqimg_f5f14431138f4bcf",
+      }),
+    ]);
+
+    expect(updated.imageTextStatus).toBe("complete");
+    const display = resolveDbqImageTranslationDisplay(updated);
+    expect(display.callouts.map((c) => c.originalText)).toEqual([
+      "CUTTING IT OFF.",
+      "CHINA",
+      "Despotism",
+      "SELF-GOVERNMENT",
+    ]);
+    expect(display.residualTranslationLines).toHaveLength(0);
+  });
+
+  it("applies curated translation for 2004 Cox & Forkum cartoon dbqimg_0300f89e446a4c01 without duplicates", () => {
+    const [updated] = applyCuratedDbqImageTranslations("dbq_9c7cf6e80d1f46cf", [
+      makeCartoonSource({
+        title: "2004年美國政治漫畫（Cox & Forkum 作）",
+        provenance: "Cox & Forkum（2004）",
+        assetId: "dbqimg_0300f89e446a4c01",
+        imageUrl: "/api/dbq/assets/dbqimg_0300f89e446a4c01",
+      }),
+    ]);
+
+    expect(updated.imageTextStatus).toBe("complete");
+    const display = resolveDbqImageTranslationDisplay(updated);
+    expect(display.callouts.map((c) => c.originalText)).toEqual([
+      "U.N. NUCLEAR WATCHDOG",
+      "IRAN",
+      "Cox & Forkum ©2004",
+    ]);
+    expect(display.residualTranslationLines).toHaveLength(0);
+  });
+
+  it("applies curated translation for 1919 Punch dove cartoon dbqimg_66c77086cf6641fd without duplicates", () => {
+    const [updated] = applyCuratedDbqImageTranslations("dbq_bea7db5a6251405d", [
+      makeCartoonSource({
+        title: "《負擔過重》政治漫畫",
+        provenance: "1919年3月英國《Punch》雜誌政治漫畫",
+        assetId: "dbqimg_66c77086cf6641fd",
+        imageUrl: "/api/dbq/assets/dbqimg_66c77086cf6641fd",
+      }),
+    ]);
+
+    expect(updated.imageTextStatus).toBe("complete");
+    const display = resolveDbqImageTranslationDisplay(updated);
+    expect(display.callouts.map((c) => c.originalText)).toEqual([
+      "LEAGUE OF NATIONS",
+      "OVERWEIGHTED.",
+    ]);
+    expect(display.residualTranslationLines).toHaveLength(0);
+  });
+
+  it("marks pure-Chinese historical asset dbqimg_e29c311b6cb44c1b as no-foreign-text instead of missing-translation", () => {
+    const [updated] = applyCuratedDbqImageTranslations("dbq_5da05ab6c6214427", [
+      makeCartoonSource({
+        title: "東亞銀行業務廣告",
+        provenance: "1922年8月報章商業廣告",
+        sourceType: "poster",
+        assetId: "dbqimg_e29c311b6cb44c1b",
+        imageUrl: "/api/dbq/assets/dbqimg_e29c311b6cb44c1b",
+      }),
+    ]);
+
+    expect(updated.imageTextStatus).toBe("no-foreign-text");
+    expect(updated.imageTextCallouts).toBeUndefined();
+    expect(updated.imageTextTranslation).toBeUndefined();
+  });
+
+  it("persists and reloads Vision AI image-text cache fields on dbq_media_library (Migration 0044) in an isolated temp DB", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "dbq-media-cache-"));
+    const prevPath = process.env.APP_DATABASE_PATH;
+    process.env.APP_DATABASE_PATH = path.join(tempDir, "test.db");
+    try {
+      const { closeDefaultDatabase } = await import("../src/server/db/connection");
+      closeDefaultDatabase();
+      const { createDbqMediaItem, updateDbqMediaItem, getDbqMediaItemById } = await import(
+        "../src/server/repositories/dbq"
+      );
+      const created = createDbqMediaItem({
+        stage: "senior",
+        topicId: "hs-topic-4",
+        sourceType: "cartoon",
+        title: "1938年慕尼黑危機漫畫",
+        provenance: "1938年英國報章政治漫畫",
+        assetId: "dbqimg_testcache01",
+        verifiedForStudents: true,
+        imageTextStatus: "no-foreign-text",
+      });
+      expect(created.imageTextStatus).toBe("no-foreign-text");
+      expect(created.imageTextTranslation).toBeNull();
+
+      const updated = updateDbqMediaItem(created.id, {
+        imageTextStatus: "complete",
+        imageTextTranslation: "PEACE：和平（紙條上）",
+        imageTextCallouts: [
+          {
+            originalText: "PEACE",
+            translation: "和平",
+            objectLocation: "紙條上",
+            confidence: "high",
+            translationSource: "vision-model",
+          },
+        ],
+      });
+      expect(updated?.imageTextStatus).toBe("complete");
+      expect(updated?.imageTextCallouts?.[0]?.translation).toBe("和平");
+
+      const reloaded = getDbqMediaItemById(created.id);
+      expect(reloaded?.imageTextTranslation).toBe("PEACE：和平（紙條上）");
+      expect(reloaded?.imageTextStatus).toBe("complete");
+      closeDefaultDatabase();
+    } finally {
+      if (prevPath === undefined) delete process.env.APP_DATABASE_PATH;
+      else process.env.APP_DATABASE_PATH = prevPath;
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("falls back to provenance/title matching in findCuratedImageTextTranslation when sourceUrl is absent", () => {
+    expect(
+      findCuratedImageTextTranslation(
+        null,
+        "1955 年香港工業安全宣傳海報 1955 年香港政府工業安全宣傳海報",
+      ),
+    ).toBe("保持地面清潔");
+    expect(
+      findCuratedImageTextTranslation(undefined, "完全無關的自訂歷史筆記"),
+    ).toBeUndefined();
   });
 });

@@ -25,13 +25,33 @@
  *   - 史料／文件：avalon.law.yale.edu、sourcebooks.fordham.edu、nationalarchives.gov.uk、
  *     archives.gov、history.state.gov、loc.gov、un.org、digitalarchive.wilsoncenter.org、
  *     cvce.eu、nsarchive.gwu.edu、nato.int、hansard.parliament.uk、wwi.lib.byu.edu、
- *     ghdi.ghi-dc.org、ndl.go.jp、jacar.archives.go.jp、oll.libertyfund.org（2026-12-25 核對可解析）
+ *     ghdi.ghi-dc.org、ndl.go.jp、jacar.archives.go.jp、oll.libertyfund.org、
+ *     millercenter.org、presidency.ucsb.edu、history.hanover.edu、eurodocs.lib.byu.edu、
+ *     gallica.bnf.fr、europeana.eu、dp.la、unesco.org、icrc.org、mofa.go.jp、
+ *     parliament.uk、trove.nla.gov.au、paperspast.natlib.govt.nz、yadvashem.org、
+ *     annefrank.org、icj-cij.org、wto.org、who.int、hathitrust.org、fdrlibrary.org、
+ *     jfklibrary.org、trumanlibrary.gov、eisenhowerlibrary.gov、reaganlibrary.gov、
+ *     nas.gov.sg、naa.gov.au、bac-lac.gc.ca、bundesarchiv.de、docsteach.org、
+ *     fordlibrarymuseum.gov、lbjlibrary.org、nixonlibrary.gov、bush41.org、
+ *     clintonlibrary.gov、treaties.un.org、constituteproject.org、
+ *     nationalarchives.ie、archives.govt.nz、archives.qld.gov.au、prov.vic.gov.au、
+ *     gutenberg.org、archive.org、chroniclingamerica.loc.gov、memory.loc.gov、
+ *     founders.archives.gov、ourdocuments.gov、teachingamericanhistory.org、
+ *     constitutioncenter.org、ushistory.org、digital.lib.hku.hk、
+ *     repository.lib.cuhk.edu.hk、hkpl.gov.hk、cudl.lib.cam.ac.uk、oac.cdlib.org、
+ *     calisphere.org、digital.library.ucla.edu、wellcomecollection.org、nls.uk、
+ *     slv.vic.gov.au、rijksmuseum.nl、quod.lib.umich.edu、docsouth.unc.edu、
+ *     digitalcollections.hoover.org、cfr.org、chathamhouse.org、sipri.org、
+ *     oecd.org、worldbank.org、imf.org、ilo.org、unhcr.org、unicef.org、
+ *     europa.eu、eui.eu、bnf.fr、bne.es、kb.nl、nb.no、kb.se、bsb-muenchen.de、
+ *     onb.ac.at、nli.org.il、nla.gov.au、natlib.govt.nz（2026-12-25 核對可解析）
  *   - 學術／博物館：ashmolean.org（Ashmolean Museum 官方域名；規格中的
  *     `ashmolian.com` 是錯字且無法解析，故以此取代）、britishmuseum.org、bl.uk、si.edu、
  *     iwm.org.uk、ushmm.org、jstor.org（大部分正文在付費牆後，抓不到時如實留空）
  *   - 香港／本地：edb.gov.hk、hk.history.museum（香港歷史博物館官方 host）、
  *     grs.gov.hk（政府檔案處 Government Records Service；規格中的 `pro.gov.hk`
- *     無法解析，故以實際官方 host 取代）、lcsd.gov.hk、basiclaw.gov.hk、hkmemory.hk
+ *     無法解析，故以實際官方 host 取代）、lcsd.gov.hk、basiclaw.gov.hk、hkmemory.hk、
+ *     elegislation.gov.hk、legco.gov.hk
  *
  * **刻意不包括**：`iwmi.yale.edu`（DNS 無記錄）、整個 `.edu.hk`（只放已確認的單一
  * host，不放整個網域）、`pro.gov.hk`／`ashmolian.com`（無 DNS 記錄）。
@@ -65,6 +85,90 @@ export const DEFAULT_TUTOR_WEB_ALLOWLIST: readonly string[] = [
   "ndl.go.jp",
   "jacar.archives.go.jp",
   "oll.libertyfund.org",
+  "millercenter.org",
+  "presidency.ucsb.edu",
+  "history.hanover.edu",
+  "eurodocs.lib.byu.edu",
+  "gallica.bnf.fr",
+  "europeana.eu",
+  "dp.la",
+  "unesco.org",
+  "icrc.org",
+  "mofa.go.jp",
+  "parliament.uk",
+  "trove.nla.gov.au",
+  "paperspast.natlib.govt.nz",
+  "yadvashem.org",
+  "annefrank.org",
+  "icj-cij.org",
+  "wto.org",
+  "who.int",
+  "hathitrust.org",
+  "fdrlibrary.org",
+  "jfklibrary.org",
+  "trumanlibrary.gov",
+  "eisenhowerlibrary.gov",
+  "reaganlibrary.gov",
+  "nas.gov.sg",
+  "naa.gov.au",
+  "bac-lac.gc.ca",
+  "bundesarchiv.de",
+  "docsteach.org",
+  "fordlibrarymuseum.gov",
+  "lbjlibrary.org",
+  "nixonlibrary.gov",
+  "bush41.org",
+  "clintonlibrary.gov",
+  "treaties.un.org",
+  "constituteproject.org",
+  "nationalarchives.ie",
+  "archives.govt.nz",
+  "archives.qld.gov.au",
+  "prov.vic.gov.au",
+  "gutenberg.org",
+  "archive.org",
+  "chroniclingamerica.loc.gov",
+  "memory.loc.gov",
+  "founders.archives.gov",
+  "ourdocuments.gov",
+  "teachingamericanhistory.org",
+  "constitutioncenter.org",
+  "ushistory.org",
+  "digital.lib.hku.hk",
+  "repository.lib.cuhk.edu.hk",
+  "hkpl.gov.hk",
+  "cudl.lib.cam.ac.uk",
+  "oac.cdlib.org",
+  "calisphere.org",
+  "digital.library.ucla.edu",
+  "wellcomecollection.org",
+  "nls.uk",
+  "slv.vic.gov.au",
+  "rijksmuseum.nl",
+  "quod.lib.umich.edu",
+  "docsouth.unc.edu",
+  "digitalcollections.hoover.org",
+  "cfr.org",
+  "chathamhouse.org",
+  "sipri.org",
+  "oecd.org",
+  "worldbank.org",
+  "imf.org",
+  "ilo.org",
+  "unhcr.org",
+  "unicef.org",
+  "europa.eu",
+  "eui.eu",
+  "bnf.fr",
+  "bne.es",
+  "kb.nl",
+  "nb.no",
+  "kb.se",
+  "bsb-muenchen.de",
+  "onb.ac.at",
+  "nli.org.il",
+  "nla.gov.au",
+  "natlib.govt.nz",
   // C. 學術／博物館
   "ashmolean.org",
   "britishmuseum.org",
@@ -80,6 +184,8 @@ export const DEFAULT_TUTOR_WEB_ALLOWLIST: readonly string[] = [
   "lcsd.gov.hk",
   "basiclaw.gov.hk",
   "hkmemory.hk",
+  "elegislation.gov.hk",
+  "legco.gov.hk",
 ];
 
 /**

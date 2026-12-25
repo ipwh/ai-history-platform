@@ -312,6 +312,35 @@ interface CuratedImageTranslationRule {
   verificationStatus: "verified-translation";
 }
 
+const VALTMAN_1978_CURATED_RULES: CuratedImageTranslationRule[] = [
+  {
+    originalText: "CHINA",
+    translation: "中國",
+    objectLocation: "漫畫右側噴火龍背上的英文標籤",
+    translationLine: "CHINA：中國（標示於漫畫右側噴火龍背上）",
+    confidence: "high",
+    textRole: "object-label",
+    boundingBox: { x: 0.66, y: 0.14, width: 0.24, height: 0.22 },
+    ocrConfidence: "high",
+    translationConfidence: "high",
+    translationSource: "curated",
+    verificationStatus: "verified-translation",
+  },
+  {
+    originalText: "Valtman'78",
+    translation: "瓦爾特曼 1978 年署名（漫畫家簽名）",
+    objectLocation: "漫畫右下角署名方框",
+    translationLine: "Valtman'78：瓦爾特曼 1978 年署名（漫畫右下角）",
+    confidence: "high",
+    textRole: "caption",
+    boundingBox: { x: 0.80, y: 0.89, width: 0.18, height: 0.09 },
+    ocrConfidence: "high",
+    translationConfidence: "high",
+    translationSource: "curated",
+    verificationStatus: "verified-translation",
+  },
+];
+
 const CURATED_DBQ_IMAGE_TRANSLATIONS: Readonly<Record<string, CuratedImageTranslationRule[]>> = {
   dbq_e006807331104ae3: [
     {
@@ -328,34 +357,7 @@ const CURATED_DBQ_IMAGE_TRANSLATIONS: Readonly<Record<string, CuratedImageTransl
       verificationStatus: "verified-translation",
     },
   ],
-  dbq_6c55e5f92a894591: [
-    {
-      originalText: "CHINA",
-      translation: "中國",
-      objectLocation: "漫畫右側噴火龍背上的英文標籤",
-      translationLine: "CHINA：中國（標示於漫畫右側噴火龍背上）",
-      confidence: "high",
-      textRole: "object-label",
-      boundingBox: { x: 0.66, y: 0.14, width: 0.24, height: 0.22 },
-      ocrConfidence: "high",
-      translationConfidence: "high",
-      translationSource: "curated",
-      verificationStatus: "verified-translation",
-    },
-    {
-      originalText: "Valtman'78",
-      translation: "瓦爾特曼 1978 年署名（漫畫家簽名）",
-      objectLocation: "漫畫右下角署名方框",
-      translationLine: "Valtman'78：瓦爾特曼 1978 年署名（漫畫右下角）",
-      confidence: "high",
-      textRole: "caption",
-      boundingBox: { x: 0.80, y: 0.89, width: 0.18, height: 0.09 },
-      ocrConfidence: "high",
-      translationConfidence: "high",
-      translationSource: "curated",
-      verificationStatus: "verified-translation",
-    },
-  ],
+  dbq_6c55e5f92a894591: VALTMAN_1978_CURATED_RULES,
 };
 
 function normalizeTranslationKey(value: string): string {
@@ -463,7 +465,164 @@ export function resolveDbqImageTranslationDisplay(
  * （保留原圖及原有英文文字，並以結構化 callout 為單一來源去重舊譯註與重複位置）。
  * 同時對所有題組執行香港歷史科標準譯名規範化、計算 `imageTextStatus`，並移除內部審核欄位 `reviewerNote`。
  */
+const NO_FOREIGN_TEXT_DBQ_ASSETS = new Set<string>([
+  "dbqimg_e29c311b6cb44c1b", // 1922年東亞銀行純繁體中文報章商業廣告，不含外文標籤
+]);
+
 const CURATED_DBQ_ASSET_TRANSLATIONS: Readonly<Record<string, CuratedImageTranslationRule[]>> = {
+  dbqimg_a87739a54fa04352: VALTMAN_1978_CURATED_RULES,
+  dbqimg_0300f89e446a4c01: [
+    {
+      originalText: "U.N. NUCLEAR WATCHDOG",
+      translation: "聯合國核武監察機構",
+      objectLocation: "小狗頸上名牌",
+      translationLine: "U.N. NUCLEAR WATCHDOG：聯合國核武監察機構（小狗頸上名牌）",
+      confidence: "high",
+      textRole: "object-label",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "IRAN",
+      translation: "伊朗",
+      objectLocation: "大型惡犬身上標籤",
+      translationLine: "IRAN：伊朗（大型惡犬身上標籤）",
+      confidence: "high",
+      textRole: "entity-name",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "Cox & Forkum ©2004",
+      translation: "Cox & Forkum 2004年漫畫署名",
+      objectLocation: "漫畫角落署名處",
+      translationLine: "Cox & Forkum ©2004：Cox & Forkum 2004年漫畫署名（漫畫角落署名處）",
+      confidence: "high",
+      textRole: "footnote",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+  ],
+  dbqimg_66c77086cf6641fd: [
+    {
+      originalText: "LEAGUE OF NATIONS",
+      translation: "國際聯盟",
+      objectLocation: "威爾遜遞給白鴿的巨型橄欖枝上",
+      translationLine: "LEAGUE OF NATIONS：國際聯盟（威爾遜遞給白鴿的巨型橄欖枝上）",
+      confidence: "high",
+      textRole: "object-label",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "OVERWEIGHTED.",
+      translation: "負擔過重。",
+      objectLocation: "漫畫下方標題",
+      translationLine: "OVERWEIGHTED.：負擔過重。（漫畫下方標題）",
+      confidence: "high",
+      textRole: "caption",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+  ],
+  dbqimg_f5f14431138f4bcf: [
+    {
+      originalText: "CUTTING IT OFF.",
+      translation: "剪掉它。",
+      objectLocation: "漫畫標題／下方英文圖說",
+      translationLine: "CUTTING IT OFF.：剪掉它。（漫畫標題／下方英文圖說）",
+      confidence: "high",
+      textRole: "caption",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "CHINA",
+      translation: "中國",
+      objectLocation: "人物衣袍／帽飾標籤",
+      translationLine: "CHINA：中國（人物衣袍／帽飾標籤）",
+      confidence: "high",
+      textRole: "entity-name",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "Despotism",
+      translation: "專制統治",
+      objectLocation: "被剪下的辮子標籤",
+      translationLine: "Despotism：專制統治（被剪下的辮子標籤）",
+      confidence: "high",
+      textRole: "object-label",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "SELF-GOVERNMENT",
+      translation: "自治／共和自治",
+      objectLocation: "剪刀刃身標籤",
+      translationLine: "SELF-GOVERNMENT：自治／共和自治（剪刀刃身標籤）",
+      confidence: "high",
+      textRole: "object-label",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+  ],
+  dbqimg_bfa9d3635676470e: [
+    {
+      originalText: "INDUSTRIALIZED COUNTRY",
+      translation: "工業化國家",
+      objectLocation: "左側工廠煙囪及污染排放處",
+      translationLine: "INDUSTRIALIZED COUNTRY：工業化國家（左側工廠煙囪及污染排放處）",
+      confidence: "high",
+      textRole: "object-label",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "DEVELOPING COUNTRY",
+      translation: "發展中國家",
+      objectLocation: "右側較小工廠或發展中國家區域",
+      translationLine: "DEVELOPING COUNTRY：發展中國家（右側較小工廠或發展中國家區域）",
+      confidence: "high",
+      textRole: "object-label",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "CAGLECARTOONS.COM",
+      translation: "Cagle Cartoons 漫畫版權署名",
+      objectLocation: "漫畫邊緣署名處",
+      translationLine: "CAGLECARTOONS.COM：Cagle Cartoons 漫畫版權署名（漫畫邊緣署名處）",
+      confidence: "high",
+      textRole: "footnote",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+  ],
   dbqimg_22b9e01069344050: [
     {
       originalText: "The Unspeakable Turk.",
@@ -586,6 +745,15 @@ export function applyCuratedDbqImageTranslations(
       imageTextTranslation: nextTranslationLines.length > 0 ? nextTranslationLines.join("\n") : undefined,
       ...(normalizedCallouts && normalizedCallouts.length > 0 ? { imageTextCallouts: normalizedCallouts } : {}),
     };
+
+    if (
+      assetId &&
+      NO_FOREIGN_TEXT_DBQ_ASSETS.has(assetId) &&
+      nextTranslationLines.length === 0 &&
+      (!normalizedCallouts || normalizedCallouts.length === 0)
+    ) {
+      return { ...nextSource, imageTextStatus: "no-foreign-text" };
+    }
 
     const imageTextStatus = computeImageTextStatus(nextSource);
     return imageTextStatus ? { ...nextSource, imageTextStatus } : nextSource;

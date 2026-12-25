@@ -68,6 +68,7 @@ import {
   getDbqAssetById,
   getDbqMediaItemById,
   getDbqPromptInternal,
+  updateDbqMediaItem,
   listDbqMediaItems,
   listDbqReferenceSamples,
 } from "../repositories/dbq";
@@ -178,6 +179,10 @@ interface NonTextDirective {
   chartData?: DbqSourceChart;
   bindAssetOnCreate?: boolean;
   fromVerifiedLibrary?: boolean;
+  mediaId?: string;
+  imageTextTranslation?: string;
+  imageTextCallouts?: DbqSource["imageTextCallouts"];
+  imageTextStatus?: DbqSource["imageTextStatus"];
   verifiedPrimaryText?: boolean;
   originalExcerpt?: string;
 }
@@ -831,19 +836,27 @@ export function pickVerifiedMediaForSubSkills(
     }
   }
 
-  const focus = customFocus?.trim() || requiredScope?.trim();
-  if (!focus) {
+  const trimmedCustomFocus = customFocus?.trim() ?? "";
+  const trimmedScope = requiredScope?.trim() ?? "";
+  if (!trimmedCustomFocus && !trimmedScope) {
     const topBonus = Math.max(...pool.map((i) => mediaTypePriorityBonus(i.sourceType, wantsData)));
     const topTier = pool.filter((i) => mediaTypePriorityBonus(i.sourceType, wantsData) === topBonus);
     return topTier[Math.floor(Math.random() * topTier.length)];
   }
 
+  const scoreCandidate = (item: DbqMediaItem) => {
+    const scopeScore = trimmedScope ? scoreMediaAgainstFocus(item, trimmedScope) : 0;
+    const customScore = trimmedCustomFocus ? scoreMediaAgainstFocus(item, trimmedCustomFocus) : 0;
+    // 使用者／題目明確指定的 customFocus 權重高於課題泛稱（3 倍），避免跨主題漫畫搶位
+    return customScore * 3 + scopeScore;
+  };
+
   let best = pool[0];
-  let bestFocusScore = scoreMediaAgainstFocus(best, focus);
+  let bestFocusScore = scoreCandidate(best);
   let bestTotal = bestFocusScore + mediaTypePriorityBonus(best.sourceType, wantsData);
   for (let i = 1; i < pool.length; i += 1) {
     const candidate = pool[i];
-    const focusScore = scoreMediaAgainstFocus(candidate, focus);
+    const focusScore = scoreCandidate(candidate);
     const total = focusScore + mediaTypePriorityBonus(candidate.sourceType, wantsData);
     if (
       total > bestTotal ||
@@ -892,6 +905,12 @@ function collectNonTextDirectives(
         ...(item.chartData ? { chartData: item.chartData } : {}),
         bindAssetOnCreate: false,
         fromVerifiedLibrary: item.verifiedForStudents,
+        mediaId: item.id,
+        ...(item.imageTextTranslation ? { imageTextTranslation: item.imageTextTranslation } : {}),
+        ...(item.imageTextCallouts && item.imageTextCallouts.length > 0
+          ? { imageTextCallouts: item.imageTextCallouts }
+          : {}),
+        ...(item.imageTextStatus ? { imageTextStatus: item.imageTextStatus } : {}),
       });
     }
   } else if (
@@ -930,7 +949,7 @@ function collectNonTextDirectives(
       const picked = pickVerifiedMediaForSubSkills(
         verifiedItems,
         input.subSkills,
-        [requiredScope, input.customFocus].filter(Boolean).join(" "),
+        input.customFocus?.trim() || undefined,
         requiredScope,
         input.preferredDataFormat,
       );
@@ -946,6 +965,12 @@ function collectNonTextDirectives(
           ...(picked.chartData ? { chartData: picked.chartData } : {}),
           bindAssetOnCreate: false,
           fromVerifiedLibrary: true,
+          mediaId: picked.id,
+          ...(picked.imageTextTranslation ? { imageTextTranslation: picked.imageTextTranslation } : {}),
+          ...(picked.imageTextCallouts && picked.imageTextCallouts.length > 0
+            ? { imageTextCallouts: picked.imageTextCallouts }
+            : {}),
+          ...(picked.imageTextStatus ? { imageTextStatus: picked.imageTextStatus } : {}),
         });
       }
     }
@@ -1058,8 +1083,14 @@ function applyNonTextDirectivesToSources(
   if (directives.length === 0) return sources;
   const result = sources.map((s) => ({ ...s }));
   for (const dir of directives) {
-    const translation = dir.imageUrl && dir.sourceUrl
-      ? findCuratedImageTextTranslation(dir.sourceUrl)
+    const translation = dir.imageUrl
+      ? findCuratedImageTextTranslation(
+          dir.sourceUrl,
+          [dir.title, dir.provenance].filter(Boolean).join(" "),
+        ) ?? dir.imageTextTranslation
+      : undefined;
+    const cachedCallouts = dir.imageTextCallouts && dir.imageTextCallouts.length > 0
+      ? dir.imageTextCallouts
       : undefined;
     const existing = result[dir.slotIndex];
     if (existing) {
@@ -1071,6 +1102,8 @@ function applyNonTextDirectivesToSources(
         ...(dir.imageUrl && !existing.imageAlt ? { imageAlt: dir.visualSummary || dir.title } : {}),
         ...(dir.imageUrl && !existing.imageCaption ? { imageCaption: dir.title } : {}),
         ...(translation ? { imageTextTranslation: translation } : {}),
+        ...(cachedCallouts && !existing.imageTextCallouts?.length ? { imageTextCallouts: cachedCallouts } : {}),
+        ...(dir.imageTextStatus && !existing.imageTextStatus ? { imageTextStatus: dir.imageTextStatus } : {}),
         ...(dir.sourceUrl ? { sourceUrl: dir.sourceUrl } : {}),
         ...(dir.originalExcerpt ? { originalExcerpt: dir.originalExcerpt } : {}),
         ...(dir.sourceNote ? { sourceNote: dir.sourceNote } : {}),
@@ -1086,6 +1119,8 @@ function applyNonTextDirectivesToSources(
         content: dir.visualSummary || `（請細閱下方${DBQ_SOURCE_TYPE_LABELS[dir.sourceType]}作答）`,
         ...(dir.assetId ? { assetId: dir.assetId, imageUrl: dir.imageUrl, imageAlt: dir.visualSummary || dir.title, imageCaption: dir.title } : {}),
         ...(translation ? { imageTextTranslation: translation } : {}),
+        ...(cachedCallouts ? { imageTextCallouts: cachedCallouts } : {}),
+        ...(dir.imageTextStatus ? { imageTextStatus: dir.imageTextStatus } : {}),
         ...(dir.sourceUrl ? { sourceUrl: dir.sourceUrl } : {}),
         ...(dir.originalExcerpt ? { originalExcerpt: dir.originalExcerpt } : {}),
         ...(dir.sourceNote ? { sourceNote: dir.sourceNote } : {}),
@@ -1147,8 +1182,15 @@ function buildDbqGeneratorMessages(input: {
             const typeLabel = DBQ_SOURCE_TYPE_LABELS[d.sourceType];
             const extra = [
               d.visualSummary ? `素材描述／摘要：${d.visualSummary}` : "",
-              d.imageUrl && d.sourceUrl && findCuratedImageTextTranslation(d.sourceUrl)
-                ? `圖片原文中文譯註：${findCuratedImageTextTranslation(d.sourceUrl)}`
+              d.imageUrl &&
+              findCuratedImageTextTranslation(
+                d.sourceUrl,
+                [d.title, d.provenance].filter(Boolean).join(" "),
+              )
+                ? `圖片原文中文譯註：${findCuratedImageTextTranslation(
+                    d.sourceUrl,
+                    [d.title, d.provenance].filter(Boolean).join(" "),
+                  )}`
                 : "",
               d.tableData ? formatTableDataForPrompt(d.tableData) : "",
               d.chartData ? formatChartDataForPrompt(d.chartData) : "",
@@ -1677,7 +1719,8 @@ export async function backfillMissingImageTextTranslations(input: {
   sources: DbqSource[];
   visionImages: ChatImageAttachment[];
   usedVision: boolean;
-  nonTextDirectives: Pick<NonTextDirective, "slotIndex" | "slotLabel" | "title">[];
+  allowBackfillWithoutMainVision?: boolean;
+  nonTextDirectives: Pick<NonTextDirective, "slotIndex" | "slotLabel" | "title" | "mediaId">[];
   translateFn: (
     image: ChatImageAttachment,
     sourceTitle: string,
@@ -1690,7 +1733,9 @@ export async function backfillMissingImageTextTranslations(input: {
     | undefined
   >;
 }): Promise<DbqSource[]> {
-  if (!input.usedVision || input.visionImages.length === 0) return input.sources;
+  if ((!input.usedVision && !input.allowBackfillWithoutMainVision) || input.visionImages.length === 0) {
+    return input.sources;
+  }
 
   const updated = [...input.sources];
   for (let index = 0; index < updated.length; index += 1) {
@@ -1722,6 +1767,13 @@ export async function backfillMissingImageTextTranslations(input: {
           ...source,
           imageTextStatus: "no-foreign-text",
         };
+        if (directive.mediaId) {
+          try {
+            updateDbqMediaItem(directive.mediaId, { imageTextStatus: "no-foreign-text" });
+          } catch {
+            // 快取回寫失敗不影響當次 DBQ 生成
+          }
+        }
         continue;
       }
       if ((cleaned && !hasNoneSentinel) || (rawCallouts && rawCallouts.length > 0)) {
@@ -1749,14 +1801,26 @@ export async function backfillMissingImageTextTranslations(input: {
             : cleaned && !hasNoneSentinel
               ? stripMarkdownArtifacts(cleaned)
               : "";
+        const nextStatus = hasUncertain ? ("partial-uncertain" as const) : ("complete" as const);
         updated[index] = {
           ...source,
           ...(derivedTranslation
             ? { imageTextTranslation: derivedTranslation.slice(0, 1200) }
             : {}),
           ...(nextCallouts && nextCallouts.length > 0 ? { imageTextCallouts: nextCallouts } : {}),
-          imageTextStatus: hasUncertain ? "partial-uncertain" : "complete",
+          imageTextStatus: nextStatus,
         };
+        if (directive.mediaId) {
+          try {
+            updateDbqMediaItem(directive.mediaId, {
+              imageTextTranslation: derivedTranslation ? derivedTranslation.slice(0, 1200) : null,
+              imageTextCallouts: nextCallouts ?? null,
+              imageTextStatus: nextStatus,
+            });
+          } catch {
+            // 快取回寫失敗不影響當次 DBQ 生成
+          }
+        }
       }
     } catch (err) {
       console.warn("[dbq-generator] image text translation backfill failed:", err);

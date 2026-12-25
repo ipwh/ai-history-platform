@@ -246,23 +246,53 @@ export const HKDSE_PUBLIC_DOMAIN_FILES: readonly CuratedHistoricalVisualItem[] =
   }),
 );
 
-export function findCuratedImageTextTranslation(sourceUrl: string): string | undefined {
-  let url: URL;
-  let filename: string;
-  try {
-    url = new URL(sourceUrl);
-    if (url.protocol !== "https:" || url.hostname !== "commons.wikimedia.org") return undefined;
-    const path = decodeURIComponent(url.pathname);
-    if (!path.startsWith("/wiki/File:")) return undefined;
-    filename = path.slice("/wiki/File:".length).replace(/_/g, " ");
-  } catch {
-    return undefined;
+export function findCuratedImageTextTranslation(
+  sourceUrl?: string | null,
+  metadataText?: string | null,
+): string | undefined {
+  const allCurated = [
+    ...HKDSE_PUBLIC_DOMAIN_FILES,
+    ...HKDSE_EXPANDED_HISTORICAL_VISUALS,
+  ].filter((item) => Boolean(item.imageTextTranslation?.trim()));
+
+  if (sourceUrl) {
+    try {
+      const url = new URL(sourceUrl);
+      if (url.protocol === "https:" && url.hostname === "commons.wikimedia.org") {
+        const path = decodeURIComponent(url.pathname);
+        if (path.startsWith("/wiki/File:")) {
+          const filename = path.slice("/wiki/File:".length).replace(/_/g, " ");
+          const match = allCurated.find(
+            (item) => item.searchQuery.slice("File:".length).replace(/_/g, " ") === filename,
+          );
+          if (match) return match.imageTextTranslation;
+        }
+      }
+    } catch {
+      // 略過無效 URL，改由出處／標題後備比對
+    }
   }
-  const match = HKDSE_PUBLIC_DOMAIN_FILES.find(
-    (item) => item.searchQuery.slice("File:".length).replace(/_/g, " ") === filename,
-  );
-  if (match) return match.imageTextTranslation;
-  return HKDSE_EXPANDED_HISTORICAL_VISUALS.find(
-    (item) => item.searchQuery.slice("File:".length).replace(/_/g, " ") === filename,
-  )?.imageTextTranslation;
+
+  // 當校本圖庫複本缺少原始 Wikimedia URL 時，改以明確且唯一的標題或檔案名關鍵詞作後備比對
+  const meta = metadataText?.trim().toLowerCase() ?? "";
+  if (meta.length >= 6) {
+    const titleMatches = allCurated.filter((item) => {
+      const title = item.titleZh.trim().toLowerCase();
+      return title.length >= 6 && meta.includes(title);
+    });
+    if (titleMatches.length === 1) return titleMatches[0]!.imageTextTranslation;
+
+    const fileMatches = allCurated.filter((item) => {
+      const rawName = item.searchQuery
+        .replace(/^File:/i, "")
+        .replace(/\.[a-z0-9]+$/i, "")
+        .replace(/_/g, " ")
+        .trim()
+        .toLowerCase();
+      return rawName.length >= 12 && meta.includes(rawName);
+    });
+    if (fileMatches.length === 1) return fileMatches[0]!.imageTextTranslation;
+  }
+
+  return undefined;
 }

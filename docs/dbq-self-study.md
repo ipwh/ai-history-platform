@@ -57,9 +57,9 @@
    - **第五階段圖像擴充（60 項）**：新增中日甲午戰爭、日俄戰爭、抗日戰爭及國共內戰地圖，對應高中中國及日本相關課題；索引已按 Commons 檔案頁公有領域／CC0 標示及圖片格式篩選，教師仍須核實授權適用性、地圖內容與原始製圖年份。
    - **其他網站的權利狀態**：Chinese Posters 表明須自行處理圖像版權；Flickr Commons 的「無已知版權限制」亦不等於確定公有領域。香港圖片檔案及一般免費圖片網站可作線索，但免費瀏覽不代表圖像可自由再用；必須逐項核對原作者、來源及香港適用權利，不會自動匯入。
    - 第二至第五階段新增的 697 個檔案索引按公有領域／CC0 及可匯入格式（JPEG／PNG／GIF／WebP）篩選，未按長邊 1,600、短邊 900 像素門檻篩選，部分原檔解析度較低；第一階段新增的 24 個檔案索引則符合上述解析度門檻，既有索引尚未全部按此門檻核對，不能視為全數符合高解像度要求。
-   - **英文圖片譯註**：部分具體檔案附有圖中文字的中文譯註；啟用視覺模型（`usedVision === true`）時，規則 `3b` 強制要求以「`原文：繁體中文譯文`」逐項對照翻譯任何清楚可辨之英文／外文標題、對話或小字標籤，並於主生成未填寫時由 `backfillMissingImageTextTranslations()` 單獨補漏（純中文／無字圖像回傳 `NONE` 不寫入；文字降級模式絕不猜測）。學生端 [DbqWorkbenchView.tsx](../src/components/DbqWorkbenchView.tsx) 以藍色對照框（`🔤 圖中英文／外文標籤中譯對照：`）同時呈現於圖片下方與放大燈箱內，方便學生直接比對小字。二戰海報中的「聯合國家」指戰時盟國，並不一定指戰後成立的聯合國組織。
+   - **英文圖片譯註與永久快取（Migration `0044`）**：部分具體檔案附有圖中文字的中文譯註，並支援 `findCuratedImageTextTranslation(sourceUrl, metadataText)` 出處／標題後備比對；`dbq_media_library` 已新增 `image_text_translation`、`image_text_callouts_json`、`image_text_status` 三欄（Migration `0044-dbq-media-image-text-cache`），於 Vision AI 審核入庫或 DBQ 生成補譯成功時自動快取並供後續出題優先複用（零重複呼叫），純中文歷史圖像（如 `dbqimg_e29c311b6cb44c1b`）標記為 `no-foreign-text` 以免誤掛 `missing-translation` 提示。啟用視覺模型（`usedVision === true`）時，規則 `3b` 強制要求以「`原文：繁體中文譯文`」逐項對照翻譯任何清楚可辨之英文／外文標題、對話或小字標籤，並於主生成未填寫時由 `backfillMissingImageTextTranslations()` 單獨補漏（文字降級模式絕不猜測）。學生端 [DbqWorkbenchView.tsx](../src/components/DbqWorkbenchView.tsx) 以藍色對照框（`🔤 圖中英文／外文標籤中譯對照：`）同時呈現於圖片下方與放大燈箱內，方便學生直接比對小字。二戰海報中的「聯合國家」指戰時盟國，並不一定指戰後成立的聯合國組織。
    - **校本非文字史料庫（`dbq_media_library`）**：教師可在 `/teacher/dbq` 選擇本機圖片、DOCX、CSV／TSV 或資料夾；普通檔案可指定階段及課題。所有單張與批次圖片上載於前端會自動壓縮超過 4 MB 之非 GIF 圖片（轉 JPEG、最長邊 2000px、品質 0.85），後端驗證上限為 5 MB。DOCX 上限 15 MB，按文件順序擷取最多 15 張合資格內嵌圖片（每張 4 KB–5 MB）及 8 個表格，不支援 PDF。出版社題庫及歷屆試題會按路徑、檔名及 DOCX 文字特徵攔截，不會透過一般圖像／表格匯入端點繞過隔離；請勿上載學生個人資料。圖片及相關脈絡會送往已設定的 AI 服務，初篩可指出適切性和可見疑點，但不能證明圖片真偽、來源、年份或授權。新流程不會自動開放或刪除，教師須核對後逐項或確認批次開放。當啟用 `fixGenericMetadata: true`（教師端預設）時，AI 讀圖會自動修復無意義校內出處標籤（如「校本教材」「校本考試卷」「DOCX」「Screenshots」）、異常或疑似試卷／上載年份（如 `date QS:`、`original upload date`、`2014–2029`）、未翻譯之純英文標題（`isUntranslatedEnglishTitle`），以及於高信心（`confidence === "high"`）下覆蓋與建議歷史年份明顯矛盾的繼承年份標籤（`hasTitleYearConflict`），同時保留真實具體歷史出處與已核實項目的學生開放狀態。視覺服務不可用、圖片無法讀取或大於 5 MB 時需人手覆核。只有開放後，學生端 AI 出題才能配對素材。
-   - **白名單官網文字參考**（[dbq-web-sources.ts](../src/server/services/dbq-web-sources.ts)）：在啟用 `TUTOR_WEB_SUPPLEMENT_ENABLED` 及搜尋供應商（主要／後備 `Brave → DeepSeek`）就緒時，教師與學生端 AI 生成 DBQ 可參考白名單權威官網的**文字摘錄**並標註 `sourceUrl` 出處（**僅限文字補充，不會直接抓取外部網站圖片**）。透過 [tutor-web-supplement.ts](../src/server/services/tutor-web-supplement.ts) 新增之可選 `maxBudgetMs` 參數，DBQ 出題採用獨立的 **5,000 ms** 搜尋與抓取預算（學伴即時對話維持 2,000 ms 上限），並於 `GET /api/dbq/prompts` 回報 `aiCapabilities.webSourcesEnabled`。
+   - **白名單官網一手文字史料管線**（[dbq-primary-text-pipeline.ts](../src/server/services/dbq-primary-text-pipeline.ts)、[dbq-web-sources.ts](../src/server/services/dbq-web-sources.ts)）：在啟用 `TUTOR_WEB_SUPPLEMENT_ENABLED` 及搜尋供應商（主要／後備 `Brave → DeepSeek`）就緒時，教師與學生端 AI 生成 DBQ 會優先從 **110 個**經 DNS 核實的官方檔案館域名（如 Yale Avalon、Fordham Sourcebooks、FRUS `history.state.gov`、Wilson Center、CVCE、NARA、UK National Archives、EU Portal、香港政府檔案處、香港記憶、HKU/CUHK 館藏等）搜尋、篩選並直譯一手文字摘錄（`maxCharsPerSource = 8,000`、`maxSources = 4`、摘錄上限 `900` 字、譯文下限 `80` 字），自動剝除 CVCE 版權聲明、FRUS 檔號抬頭、Yale Avalon 導覽列、NARA 按鈕外框與 Vue SPA 模板程式碼，並附上 `sourceUrl` 與可展開的 `originalExcerpt` 原文核對（**僅限文字補充，不會直接抓取外部網站圖片**）。透過 [tutor-web-supplement.ts](../src/server/services/tutor-web-supplement.ts) 新增之可選 `maxBudgetMs` 參數，DBQ 出題採用獨立的搜尋與抓取預算（學伴即時對話維持 2,000 ms 上限），並於 `GET /api/dbq/prompts` 回報 `aiCapabilities.webSourcesEnabled`。
 3. **初中 BD 答題鷹架（`scaffold`）**：
    - 初中分題可配摺疊「🪜 開啟答題鷹架」，提供思考步驟（`stepQuestions`）、二選一立場引導（`binaryChoicePrompt`）及一鍵插入作答框的句式骨架（`sentenceStarters`），絕不洩露標準答案。
 4. **高中逐步史料摘錄筆記（`inquirySteps`）**：
@@ -84,14 +84,14 @@
 
 ## 四、雙軌隔離架構：出版社材料僅存伺服器端
 
-### 資料庫結構（Migrations `0039`–`0042`，[migrations.ts](../src/server/db/migrations.ts)）
+### 資料庫結構（Migrations `0039`–`0044`，[migrations.ts](../src/server/db/migrations.ts)）
 
 | 資料表 | 用途 | 誰可讀取 |
 | --- | --- | --- |
 | `dbq_reference_samples` | 存放出版社題庫（`NJCDN`／`HNC`／`Hist_QB`／齡記／雅集／模擬卷）及歷屆試題的**結構摘要、題型欄位與題幹指紋**（`origin_type`、`prompt_fingerprint`）；不保存原題摘錄或出版頁面圖片 | **僅伺服器端 AI 生成／教師管理 API**；學生端永不讀取 |
 | `dbq_prompts` | 存放校本自編題組與 AI 原創原題（經教師審核發布）；教師用欄位 `markingPoints`、`structuredMarkingPoints`、`levelRubric`、`commonPitfalls` 於學生端讀取時完全剝除 | 已發布題目對學生公開；草稿與教師評分點僅教師可見 |
 | `dbq_assets` | 存放校本工作紙、教師上載或公有領域匯入之圖片儲存定位（`storage_locator`、`mime_type`、`prompt_id`、`content_sha256` 跨檔去重索引）；啟用 `BACKUP_BUCKET` 時經 [dbq-asset-gcs-mirror.ts](../src/server/storage/dbq-asset-gcs-mirror.ts) 自動鏡像至 GCS（暫時錯誤重試 2 次，失敗則回滾本機檔並回傳 HTTP 502，fail-closed），冷啟動遺失時按需還原；本機 `/tmp` 快取受 `DBQ_ASSET_CACHE_MAX_BYTES`（預設 256 MiB）LRU 上限控管，刪除史料／批次撞鍵或啟動維護（`dbq-orphan-asset-cleanup`）時會回收未引用孤兒資產 | 透過 `GET /api/dbq/assets/[assetId]` 串流，**草稿／停用／未綁定／未核實圖片嚴格限教師／管理員**，已發布題目或已核實史料庫項目始容許學生讀取 |
-| `dbq_media_library` | 存放校本非文字史料（漫畫、海報、照片、地圖、CSV／TSV 表格與 SVG 圖表），支援教師核實開關（`verified_for_students`） | 教師完整管理；學生 AI 出題僅可抽取 `verified_for_students = 1` 項目 |
+| `dbq_media_library` | 存放校本非文字史料（漫畫、海報、照片、地圖、CSV／TSV 表格與 SVG 圖表），支援教師核實開關（`verified_for_students`）及 Vision AI 中譯快取欄位（`image_text_translation`、`image_text_callouts_json`、`image_text_status`；Migration `0044`） | 教師完整管理；學生 AI 出題僅可抽取 `verified_for_students = 1` 項目 |
 | `grading_calibration_samples` | 存放校本範文評級與教師評語（`kind`、`target_band_or_score`、`teacher_commentary`），僅供批改服務端參考校準 | **僅伺服器端批改與教師介面** |
 
 ### 相關 API 與權限

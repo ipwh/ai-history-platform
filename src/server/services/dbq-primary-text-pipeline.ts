@@ -47,6 +47,92 @@ export const PRIMARY_TEXT_ARCHIVAL_HOSTS: readonly string[] = [
   "bl.uk",
   "basiclaw.gov.hk",
   "hkmemory.hk",
+  "millercenter.org",
+  "presidency.ucsb.edu",
+  "history.hanover.edu",
+  "eurodocs.lib.byu.edu",
+  "gallica.bnf.fr",
+  "europeana.eu",
+  "dp.la",
+  "unesco.org",
+  "icrc.org",
+  "mofa.go.jp",
+  "parliament.uk",
+  "elegislation.gov.hk",
+  "legco.gov.hk",
+  "trove.nla.gov.au",
+  "paperspast.natlib.govt.nz",
+  "yadvashem.org",
+  "annefrank.org",
+  "icj-cij.org",
+  "wto.org",
+  "who.int",
+  "hathitrust.org",
+  "fdrlibrary.org",
+  "jfklibrary.org",
+  "trumanlibrary.gov",
+  "eisenhowerlibrary.gov",
+  "reaganlibrary.gov",
+  "nas.gov.sg",
+  "naa.gov.au",
+  "bac-lac.gc.ca",
+  "bundesarchiv.de",
+  "docsteach.org",
+  "fordlibrarymuseum.gov",
+  "lbjlibrary.org",
+  "nixonlibrary.gov",
+  "bush41.org",
+  "clintonlibrary.gov",
+  "treaties.un.org",
+  "constituteproject.org",
+  "nationalarchives.ie",
+  "archives.govt.nz",
+  "archives.qld.gov.au",
+  "prov.vic.gov.au",
+  "gutenberg.org",
+  "archive.org",
+  "chroniclingamerica.loc.gov",
+  "memory.loc.gov",
+  "founders.archives.gov",
+  "ourdocuments.gov",
+  "teachingamericanhistory.org",
+  "constitutioncenter.org",
+  "ushistory.org",
+  "digital.lib.hku.hk",
+  "repository.lib.cuhk.edu.hk",
+  "hkpl.gov.hk",
+  "cudl.lib.cam.ac.uk",
+  "oac.cdlib.org",
+  "calisphere.org",
+  "digital.library.ucla.edu",
+  "wellcomecollection.org",
+  "nls.uk",
+  "slv.vic.gov.au",
+  "rijksmuseum.nl",
+  "quod.lib.umich.edu",
+  "docsouth.unc.edu",
+  "digitalcollections.hoover.org",
+  "cfr.org",
+  "chathamhouse.org",
+  "sipri.org",
+  "oecd.org",
+  "worldbank.org",
+  "imf.org",
+  "ilo.org",
+  "unhcr.org",
+  "unicef.org",
+  "europa.eu",
+  "eui.eu",
+  "bnf.fr",
+  "bne.es",
+  "kb.nl",
+  "nb.no",
+  "kb.se",
+  "bsb-muenchen.de",
+  "onb.ac.at",
+  "nli.org.il",
+  "nla.gov.au",
+  "natlib.govt.nz",
 ];
 
 const SECONDARY_REFERENCE_HOSTS: readonly string[] = [
@@ -118,6 +204,18 @@ const ARCHIVAL_URL_PATH_RE =
 const BOILERPLATE_NOISE_RE =
   /^(cookie|privacy policy|terms of use|all rights reserved|subscribe|sign in|search results|skip to main content|breadcrumb)/i;
 
+const COPYRIGHT_NOTICE_BOILERPLATE_RE =
+  /all rights of reproduction|of public communication, of adaptation, of distribution|strictly reserved|source and copyright|terms of use \/ reproduction|copyright:\s*all rights/i;
+
+const SPA_TEMPLATE_CODE_RE =
+  /\{\{[^}]+\}\}|@(?:focus|click|keydown|change)\s*=|\bv-(?:if|else|for|model|show|bind)\s*=|=>\s*pressTab\(|tabclick\(|shareItem\.label|Interactive map\s+Site Map/i;
+
+const TRANSLATOR_NO_CONTENT_RE =
+  /僅為網頁導覽列|並無任何一手史料|沒有可供翻譯|不含一手史料正文/;
+
+const NARA_UI_CHROME_RE =
+  /\bEnlarge\b[\s\S]*?\b(?:View All Pages in the National Archives Catalog|View Transcript)\b/i;
+
 export interface PrimaryTextCandidateInput {
   title: string;
   url: string;
@@ -151,8 +249,10 @@ export interface CollectPrimaryTextResult {
 }
 
 const DEFAULT_PRIMARY_TEXT_BUDGET_MS = 5_500;
-const MAX_EXCERPT_CHARS = 450;
+const MAX_EXCERPT_CHARS = 900;
 const MIN_PRIMARY_EXCERPT_CHARS = 80;
+const MIN_SUBSTANTIVE_BODY_CHARS = 120;
+const MIN_TRANSLATED_PRIMARY_CONTENT_CHARS = 80;
 
 export function isPrimaryArchivalHost(rawUrlOrHost: string): boolean {
   const input = rawUrlOrHost.trim();
@@ -172,7 +272,7 @@ export function isPrimaryArchivalHost(rawUrlOrHost: string): boolean {
 
 /**
  * 按課題及焦點挑選 5–6 個最相關的官方檔案館 host 作搜尋 `site:` 提示，
- * 避免一次把 24 個域名全部塞進搜尋查詢而稀釋命中率（實際抓取白名單仍包含全部 24 個）。
+ * 避免一次把 110 個域名全部塞進搜尋查詢而稀釋命中率（實際抓取白名單仍包含全部 110 個）。
  */
 export function selectPrimaryArchivalSiteHints(
   topicId: string,
@@ -187,28 +287,39 @@ export function selectPrimaryArchivalSiteHints(
       "grs.gov.hk",
       "hkmemory.hk",
       "basiclaw.gov.hk",
-      "hansard.parliament.uk",
+      "elegislation.gov.hk",
+      "legco.gov.hk",
       "nationalarchives.gov.uk",
-      "hk.history.museum",
     ];
   }
   if (["topic-11", "hs-topic-2", "hs-topic-3"].includes(topicId)) {
     return [
       "ndl.go.jp",
       "jacar.archives.go.jp",
+      "mofa.go.jp",
       "digitalarchive.wilsoncenter.org",
       "history.state.gov",
-      "sourcebooks.fordham.edu",
       "avalon.law.yale.edu",
     ];
   }
-  if (topicId === "hs-topic-5" || /歐洲統合|共同市場|羅馬條約|聯合國/.test(focus)) {
+  if (topicId === "hs-topic-5" || /歐洲統合|共同市場|羅馬條約|聯合國|國際合作/.test(focus)) {
     return [
       "cvce.eu",
       "un.org",
-      "avalon.law.yale.edu",
-      "archives.gov",
+      "icj-cij.org",
+      "who.int",
+      "wto.org",
+      "eurodocs.lib.byu.edu",
+    ];
+  }
+  if (/猶太|大屠殺|納粹|集中營|holocaust/i.test(focus)) {
+    return [
+      "yadvashem.org",
+      "annefrank.org",
+      "ushmm.org",
+      "fdrlibrary.org",
       "nationalarchives.gov.uk",
+      "ghdi.ghi-dc.org",
     ];
   }
   if (
@@ -218,10 +329,23 @@ export function selectPrimaryArchivalSiteHints(
     return [
       "digitalarchive.wilsoncenter.org",
       "nsarchive.gwu.edu",
-      "history.state.gov",
+      "trumanlibrary.gov",
+      "jfklibrary.org",
+      "reaganlibrary.gov",
       "nato.int",
+    ];
+  }
+  if (
+    topicId === "topic-7" ||
+    /美國革命|獨立宣言|美國憲法|邦聯條例/.test(focus)
+  ) {
+    return [
+      "founders.archives.gov",
+      "ourdocuments.gov",
+      "teachingamericanhistory.org",
+      "constitutioncenter.org",
       "avalon.law.yale.edu",
-      "archives.gov",
+      "loc.gov",
     ];
   }
   if (["topic-9", "hs-topic-4"].includes(topicId)) {
@@ -229,18 +353,18 @@ export function selectPrimaryArchivalSiteHints(
       "avalon.law.yale.edu",
       "wwi.lib.byu.edu",
       "ghdi.ghi-dc.org",
+      "fdrlibrary.org",
       "nationalarchives.gov.uk",
       "hansard.parliament.uk",
-      "archives.gov",
     ];
   }
   return [
     "sourcebooks.fordham.edu",
+    "history.hanover.edu",
     "avalon.law.yale.edu",
     "oll.libertyfund.org",
     "bl.uk",
-    "loc.gov",
-    "archives.gov",
+    "europeana.eu",
   ];
 }
 
@@ -303,11 +427,120 @@ function trimOnSentenceBoundary(text: string, maxChars: number): string {
   return `${slice.trim()}…`;
 }
 
+/**
+ * 跳過官方檔案館常見的書目頁首、頁碼、電報編號、地點日期行與空泛稱謂，
+ * 避免如 FRUS `d102` 般只擷取到 "Dear Mr. President: I have received your message..." 而遺失正文。
+ */
+export function extractPrimaryDocumentBody(raw: string): string {
+  let body = cleanExcerptText(raw);
+  // 移除 NARA (archives.gov) Milestone Documents 網頁 UI 按鈕及引用欄
+  body = body.replace(/^Top\b[\s\S]{0,160}\bEnlarge\s*/i, "");
+  body = body.replace(/\bCitation:\s*[\s\S]*?National Archives\.?\s*/i, " ");
+  body = body.replace(/\bView All Pages in the National Archives Catalog\s*/gi, " ");
+  body = body.replace(/\bView Transcript\s*/gi, " ");
+  // 移除 Yale Avalon 網站導覽列與「Previous Document Contents Next Document」外框
+  body = body.replace(
+    /^Avalon Home[\s\S]*?\bPrevious Document\s+Contents\s+Next Document\s*/i,
+    "",
+  );
+  body = body.replace(
+    /^[\s\S]{0,260}\bPrevious Document\s+Contents\s+Next Document\s*/i,
+    "",
+  );
+  // 移除 Avalon 單行文件編號標題（例如 No. 9. Speech by the Prime Minister at Birmingham on March 17, 1939.）
+  body = body.replace(
+    /^No\.\s*\d+\.\s*(?:Speech|Address|Message|Letter|Telegram|Statement|Proclamation)\b[^.]*?\d{4}\.\s*/i,
+    "",
+  );
+  // 移除 FRUS / Avalon / Fordham 常見前導書目頁首與內嵌頁碼 [Page 1474] / [Extract]
+  body = body.replace(
+    /^Foreign Relations of the United States[\s\S]*?(?:\[Page\s+[^\]]+\]\s*)/i,
+    "",
+  );
+  body = body.replace(/\[(?:Page\s+[^\]]+|Extract)\]\s*/gi, " ");
+  // 移除 FRUS 外交檔號、函電編號與公使館地點日期抬頭（如 893.011/16 Minister Reinsch ... No. 255 Legation ... June 5, 1914.）
+  body = body.replace(
+    /^\s*(?:File\s+)?\d{3}\.\d+(?:\/\d+)?(?:\s+[^\n.]+?\bNo\.\s*\d+)?\s*/i,
+    "",
+  );
+  body = body.replace(
+    /^(?:Minister|Ambassador|Consul|Charg[eé]\s+d'Affaires|The\s+Secretary\s+of\s+State|Acting\s+Secretary)[^.]*?(?:No\.\s*\d+)?\s*/i,
+    "",
+  );
+  body = body.replace(
+    /^(?:No\.\s*\d+\s+)?(?:Legation|Embassy|Consulate(?:\s+General)?|Department\s+of\s+State)[^.]*?(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s*\d{4}\s*\.?\s*/i,
+    "",
+  );
+  body = body.replace(
+    /^(?:Proclamation|Document|Telegram|Dispatch|Memorandum)\s+\d+\s+(?:Proclamation\s+by\s+the\s+Heads\s+of\s+Governments[^.]*?\d+\s*\(\d+\)\s*)?/i,
+    "",
+  );
+  body = body.replace(
+    /^\d+\.\s*(?:Message|Telegram|Letter|Memorandum|Dispatch|Paper)\s+From\b[^.]*?(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s*\d{4}\s*\.?\s*/i,
+    "",
+  );
+  body = body.replace(
+    /^(?:The\s+)?Avalon Project\s*[-–:]\s*[^.]*\.\s*/i,
+    "",
+  );
+  body = body.replace(
+    /^Internet\s+(?:Modern|Ancient|Medieval)\s+History\s+Sourcebook\s*[-–:]?\s*/i,
+    "",
+  );
+  // 若僅殘餘檔案地點／日期標記，繼續剥離至稱謂之前
+  body = body.replace(
+    /^[A-Z][a-z]+(?:,\s*[A-Z][a-z]+)?,\s*(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s*\d{4}\s*\.?\s*/,
+    "",
+  );
+  // 移除 CVCE 等檔案館常見的「Source and copyright」及版權轉載限制聲明區塊
+  body = body.replace(
+    /\bSource and copyright\b[\s\S]*?(?:\bstrictly reserved\.?|\ball rights reserved\.?|\bCVCE\.EU\b[^.]*\.?)/gi,
+    " ",
+  );
+  body = body.replace(
+    /\bCopyright\s*:\s*All rights of reproduction[\s\S]*?(?:\bstrictly reserved\.?|\ball rights reserved\.?|$)/gi,
+    " ",
+  );
+  body = body.replace(
+    /\bAll rights of reproduction[\s\S]*?(?:\bstrictly reserved\.?|\ball rights reserved\.?|$)/gi,
+    " ",
+  );
+  body = body.replace(
+    /\bTerms of use\s*\/\s*reproduction\b[\s\S]*?(?:\bstrictly reserved\.?|\ball rights reserved\.?|$)/gi,
+    " ",
+  );
+  return body.replace(/\s+/g, " ").trim();
+}
+
+function stripLeadingSalutationAndAck(text: string): string {
+  return text
+    .replace(/^(?:My\s+)?Dear\s+(?:Mr\.\s+President|Sir|Madam|Chairman|Prime Minister|Secretary|Excellency|Friends?)[^:.,]*[:.,]\s*/i, "")
+    .replace(/^Sirs?\s*:\s*/i, "")
+    .replace(/^In\s+continuation\s+of\s+my\s+despatch\s+No\.?\s*(?:\d+[.,]?\s*)?/i, "")
+    .replace(/^I\s+have\s+received\s+your\s+(?:message|letter|note|telegram)\s+of\s+[^.]+\.\s*/i, "")
+    .replace(/^We,\s+the\s+President\s+of\s+the\s+United\s+States[\s\S]*?,\s*(?:…|\.{3})?\s*$/i, "")
+    .trim();
+}
+
 export function classifyPrimaryTextCandidate(
   candidate: PrimaryTextCandidateInput,
 ): PrimaryTextClassification {
   const reasons: string[] = [];
-  const originalExcerpt = trimOnSentenceBoundary(cleanExcerptText(candidate.snippet), MAX_EXCERPT_CHARS);
+  if (SPA_TEMPLATE_CODE_RE.test(candidate.snippet)) {
+    return {
+      tier: "rejected",
+      score: 0,
+      reasons: ["抓到網頁導覽列或前端模板程式碼（非一手史料正文）"],
+      inferredSourceType: "text",
+      inferredYear: null,
+      originalExcerpt: "",
+    };
+  }
+  const rawHadCopyrightNotice = COPYRIGHT_NOTICE_BOILERPLATE_RE.test(candidate.snippet);
+  const rawHadNaraChrome = NARA_UI_CHROME_RE.test(candidate.snippet);
+  const extractedBody = extractPrimaryDocumentBody(candidate.snippet);
+  const substantiveText = stripLeadingSalutationAndAck(extractedBody);
+  const originalExcerpt = trimOnSentenceBoundary(extractedBody, MAX_EXCERPT_CHARS);
   const haystack = `${candidate.title}\n${candidate.url}\n${originalExcerpt}`;
   const inferredSourceType: "speech" | "text" = SPEECH_SIGNAL_RE.test(haystack) ? "speech" : "text";
   const yearMatch = /\b(1[5-9]\d{2}|200[0-5])\b/.exec(haystack);
@@ -342,7 +575,36 @@ export function classifyPrimaryTextCandidate(
     return {
       tier: "rejected",
       score: 0,
-      reasons: [`摘錄過短（${originalExcerpt.length} 字，少於 ${MIN_PRIMARY_EXCERPT_CHARS} 字）`],
+      reasons: [
+        rawHadCopyrightNotice
+          ? "僅含檔案館版權或引用聲明，缺少一手史料正文"
+          : `摘錄過短（${originalExcerpt.length} 字，少於 ${MIN_PRIMARY_EXCERPT_CHARS} 字）`,
+      ],
+      inferredSourceType,
+      inferredYear,
+      originalExcerpt,
+    };
+  }
+
+  // 防止只抓到「書目頁首＋Dear Mr. President...」、未完成的公告稱謂或版權聲明而沒有實質正文
+  const isTruncatedNoSentence =
+    /(?:…|\.{3})\s*$/.test(substantiveText) && !/[.!?。！？]\s+\S/.test(substantiveText);
+  if (
+    isPrimaryArchivalHost(parsedHost) &&
+    (substantiveText.length < MIN_SUBSTANTIVE_BODY_CHARS || isTruncatedNoSentence)
+  ) {
+    return {
+      tier: "rejected",
+      score: 0,
+      reasons: [
+        rawHadCopyrightNotice
+          ? "僅含檔案館版權或引用聲明，缺少一手史料正文"
+          : rawHadNaraChrome
+            ? "僅含檔案館網頁按鈕或引用圖說，缺少一手史料正文"
+            : isTruncatedNoSentence
+              ? "僅含檔案編號、標題或未完成開首稱謂，缺少實質史料正文"
+              : `僅含書目標題或開首寒暄，缺少實質史料正文（正文僅 ${substantiveText.length} 字，少於 ${MIN_SUBSTANTIVE_BODY_CHARS} 字）`,
+      ],
       inferredSourceType,
       inferredYear,
       originalExcerpt,
@@ -500,7 +762,9 @@ export async function translatePrimaryTextCandidate(
 
   if (!payload) return null;
   const content = normalizeToHkTraditionalChinese(payload.content.trim());
-  if (content.length < 20) return null;
+  if (content.length < MIN_TRANSLATED_PRIMARY_CONTENT_CHARS || TRANSLATOR_NO_CONTENT_RE.test(content)) {
+    return null;
+  }
 
   const title =
     normalizeToHkTraditionalChinese(payload.title.trim()).slice(0, 32) ||
@@ -573,7 +837,8 @@ export async function collectAndTranslatePrimaryTextSources(input: {
         ...config,
         mode: "always",
         allowlist: [...PRIMARY_TEXT_ARCHIVAL_HOSTS],
-        maxSources: 3,
+        maxSources: 4,
+        maxCharsPerSource: 8_000,
         budgetMs: DEFAULT_PRIMARY_TEXT_BUDGET_MS,
         fetchTimeoutMs: 4_500,
         provider: {

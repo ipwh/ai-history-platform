@@ -39,7 +39,14 @@ describe("出題提示詞的歷史科要求", () => {
 
   it("要求切合年級、課程主題、課題及分節，並分清難度要求", () => {
     expect(SYSTEM_PROMPT).toContain("切合使用者指出的年級、課程主題、課題及分節");
-    expect(buildUserPrompt(input)).toContain("難度要求：");
+    expect(SYSTEM_PROMPT).toContain("嚴禁與題幹本身前提自相矛盾");
+    expect(SYSTEM_PROMPT).toContain("必須打亂題幹中列舉事件的先後次序");
+    const basicPrompt = buildUserPrompt({ ...input, difficulty: "basic" });
+    const advancedPrompt = buildUserPrompt({ ...input, difficulty: "advanced" });
+    const challengePrompt = buildUserPrompt({ ...input, difficulty: "challenge" });
+    expect(basicPrompt).toContain("干擾項設計：");
+    expect(advancedPrompt).toContain("2×2 結構");
+    expect(challengePrompt).toContain("跨事件時序");
   });
 
   it("要求用語沿用教材寫法（繁體中文）並符合歷史科提問慣例", () => {

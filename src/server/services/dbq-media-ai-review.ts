@@ -17,11 +17,14 @@
 import { z } from "zod";
 
 import {
+  dbqImageTextCalloutSchema,
+  dbqImageTextStatusSchema,
   dbqStageSchema,
   hasTitleYearConflict,
   isGenericMediaProvenance,
   isGenericOrMalformedYearLabel,
   isSuspiciousModernUploadYearLabel,
+  type DbqImageTextCallout,
   type DbqMediaItem,
   type DbqSourceType,
   type DbqStage,
@@ -67,6 +70,9 @@ const aiMediaReviewLlmSchema = z.object({
   suggestedProvenance: z.string().trim().min(2).max(180),
   suggestedYearLabel: z.string().trim().max(60).default(""),
   visualSummary: z.string().trim().max(600).default(""),
+  imageTextStatus: dbqImageTextStatusSchema.optional(),
+  imageTextCallouts: z.array(dbqImageTextCalloutSchema).max(30).optional(),
+  imageTextTranslation: z.string().trim().max(1200).optional(),
   flags: z
     .object({
       isExcludedScope: z.boolean().default(false),
@@ -130,6 +136,7 @@ function buildReviewMessages(
     "- `sourceType` 分類指引：`cartoon` **僅限**具諷刺／幽默／評論性質的政治漫畫；古物／裝備示意圖、歷史復原插畫、課本圖解與文物相片請分類為 `photo`，歷史地圖分類為 `map`，切勿將教學示意圖標為 `cartoon`。",
     "- `suggestedYearLabel` 請使用簡潔標準格式（例如 `1936`、`1939年4月`、`1914–1918`、`1930年代`，無可辨識年份則留空），嚴禁輸出 `date QS:` 或現代上載／截圖年份。",
     "- `visualSummary`（<=260字）須客觀交代畫面主要人物、符號／標籤、對話或標題文字及歷史背景，供 DBQ 生成器準確描述圖片與命題。",
+    "- 如圖片含可辨識的英文或其他外文文字，請同時在 `imageTextCallouts` 逐項列出香港歷史科繁體中文譯名，並設 `imageTextStatus` 為 `complete` 或 `partial-uncertain`；若圖中**只有中文或沒有外文文字**，請設 `imageTextStatus` 為 `no-foreign-text` 並留空 `imageTextCallouts`。",
     "",
     "【應設為 needs-review 的情況】",
     "- 圖像模糊、課題不明、來源或年代有矛盾，或有可見的異常編輯痕跡時，設為 `needs-review` 並在 reason 說明可見疑點。",
@@ -147,6 +154,8 @@ function buildReviewMessages(
     '  "suggestedProvenance": "精簡歷史出處說明（禁用校本教材／校本考試卷／DOCX／Screenshots）",',
     '  "suggestedYearLabel": "年份或時期（如 1936、1939年4月、1945–1991，無則留空）",',
     '  "visualSummary": "客觀簡述圖像主要人物、符號標籤、標題／對話文字及歷史背景（<=260字）",',
+    '  "imageTextStatus": "complete | partial-uncertain | no-foreign-text",',
+    '  "imageTextCallouts": [{"originalText": "...", "translation": "...", "objectLocation": "具體位置", "confidence": "high"}],',
     '  "flags": { "isExcludedScope": false, "isAnswerKeyOrTeacherOnly": false, "isDecorativeOrIrrelevant": false, "hasStudentPii": false }',
     "}",
   ].join("\n");
@@ -444,6 +453,30 @@ export async function reviewAndApplyDbqMediaItem(
       (isBadExistingYear || hasHighConfidenceYearConflict) &&
       cleanSuggestedYear !== item.yearLabel;
 
+    const cachedCallouts: DbqImageTextCallout[] | null =
+      data.imageTextCallouts && data.imageTextCallouts.length > 0
+        ? data.imageTextCallouts
+            .filter((c) => c.originalText.trim().length > 0)
+            .map((c) => ({
+              ...c,
+              translationSource: c.translationSource ?? ("vision-model" as const),
+            }))
+        : null;
+    const cachedTranslation =
+      cachedCallouts && cachedCallouts.length > 0
+        ? cachedCallouts
+            .map((c) => `${c.originalText}：${c.translation}${c.objectLocation ? `（${c.objectLocation}）` : ""}`)
+            .join("\n")
+            .slice(0, 1200)
+        : data.imageTextTranslation?.trim() || null;
+    const cachedStatus =
+      data.imageTextStatus ??
+      (cachedCallouts && cachedCallouts.length > 0
+        ? cachedCallouts.some((c) => c.confidence === "low")
+          ? "partial-uncertain"
+          : "complete"
+        : undefined);
+
     const updatedItem = updateDbqMediaItem(item.id, {
       stage: resolvedStage,
       topicId: resolvedTopicId,
@@ -453,6 +486,15 @@ export async function reviewAndApplyDbqMediaItem(
       ...(shouldUpdateYearLabel ? { yearLabel: cleanSuggestedYear } : {}),
       visualSummary: data.visualSummary || item.visualSummary,
       verifiedForStudents: nextVerified,
+      ...(finalDecision !== "reject" && cachedStatus !== undefined
+        ? { imageTextStatus: cachedStatus }
+        : {}),
+      ...(finalDecision !== "reject" && cachedCallouts !== null
+        ? { imageTextCallouts: cachedCallouts }
+        : {}),
+      ...(finalDecision !== "reject" && cachedTranslation !== null
+        ? { imageTextTranslation: cachedTranslation }
+        : {}),
     });
 
     return {
