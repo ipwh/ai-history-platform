@@ -117,6 +117,9 @@ function studentNumberKey(value: string): number {
 }
 
 function dayColumn(day: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    throw new Error(`Invalid date format for dayColumn: ${day}`);
+  }
   return `d${day.replaceAll("-", "")}`;
 }
 
@@ -180,8 +183,7 @@ export function buildGradeMakeupReport(
                 WHERE lower(s.learner_id) = 'school:' || lower(r.email)
                   AND s.mode = 'standard'
                   AND ${lastWeekCondition}
-                  AND trim(a.answer) <> '') AS lastWeekAnswered,
-      ${creditColumns}
+                  AND trim(a.answer) <> '') AS lastWeekAnswered${creditColumns ? `,\n      ${creditColumns}` : ""}
          FROM roster_students r
         WHERE r.in_scope = 1 AND r.class_name GLOB @classPattern`,
     )

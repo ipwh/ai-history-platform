@@ -346,7 +346,7 @@ export async function reviewAndApplyDbqMediaItem(
     }
 
     logLlmUsage({
-      requestType: "essay-feedback",
+      requestType: "dbq-feedback",
       provider: targetProvider,
       model: targetModel,
       topicId: item.topicId,
@@ -470,7 +470,7 @@ export async function reviewAndApplyDbqMediaItem(
   } catch (error) {
     console.warn("[dbq-media-ai-review] review failed:", error);
     logLlmUsage({
-      requestType: "essay-feedback",
+      requestType: "dbq-feedback",
       provider: targetProvider,
       model: targetModel,
       topicId: item.topicId,

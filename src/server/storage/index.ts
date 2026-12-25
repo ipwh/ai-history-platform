@@ -8,9 +8,12 @@ import path from "node:path";
 import { getServerConfig } from "../config";
 import {
   deleteDbqAssetFromGcs,
+  deleteUploadFromGcs,
   extractDbqAssetFileName,
   mirrorDbqAssetToGcs,
+  mirrorUploadToGcs,
   restoreDbqAssetFromGcs,
+  restoreUploadFromGcs,
 } from "./dbq-asset-gcs-mirror";
 import { GcsStorageProvider } from "./gcs";
 import { LocalStorageProvider } from "./local";
@@ -109,6 +112,12 @@ class MirroredLocalStorageProvider implements StorageProvider {
         getServerConfig().dbqAssetCacheMaxBytes,
         fileName,
       );
+    } else if (this.persistent) {
+      // 同步鏡像管理員上載的教材檔案（.docx/.pdf），避免 Cloud Run 縮容後無法重新 OCR（P2-6）。
+      const mirrored = await mirrorUploadToGcs(key, data);
+      if (!mirrored) {
+        console.warn(`[storage] 上載教材鏡像至 GCS 失敗（${key}）`);
+      }
     }
     return locator;
   }
@@ -127,7 +136,23 @@ class MirroredLocalStorageProvider implements StorageProvider {
       }
       return localBytes;
     }
-    if (!fileName) return null;
+    if (!fileName) {
+      if (!this.persistent) return null;
+      const restoredUpload = await restoreUploadFromGcs(locator);
+      if (restoredUpload) {
+        try {
+          const rel = path.isAbsolute(locator)
+            ? path.relative(this.uploadsDir, locator).replace(/\\/g, "/")
+            : locator;
+          if (rel && !rel.startsWith("..")) {
+            await this.local.save(rel, restoredUpload);
+          }
+        } catch {
+          // 本機快取寫回失敗仍直接回傳 bytes
+        }
+      }
+      return restoredUpload;
+    }
     const restored = await restoreDbqAssetFromGcs(locator);
     if (restored) {
       try {
@@ -156,6 +181,8 @@ class MirroredLocalStorageProvider implements StorageProvider {
     await this.local.remove(locator);
     if (extractDbqAssetFileName(locator)) {
       await deleteDbqAssetFromGcs(locator);
+    } else if (this.persistent) {
+      await deleteUploadFromGcs(locator);
     }
   }
 }

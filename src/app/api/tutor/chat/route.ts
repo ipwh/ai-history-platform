@@ -359,6 +359,7 @@ export async function POST(request: Request) {
       body.depth ?? "auto",
       body.message,
       previousReplyDepth,
+      studentLevel,
     );
 
     // ── 學習目標、練習上下文（M4／P0）──────────────────────────────────
@@ -732,6 +733,7 @@ export async function POST(request: Request) {
           goalTopicId: effectiveGoalTopic?.published === true ? effectiveGoalTopic.id : null,
           depth: replyDepth,
           answerability,
+          studentLevel,
         }),
       },
       ...promptHistory,

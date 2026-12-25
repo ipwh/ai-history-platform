@@ -32,12 +32,13 @@ import { resolveStorageProvider } from "@/server/storage";
 export const runtime = "nodejs";
 
 const MAX_DOCX_BYTES = 15 * 1024 * 1024;
+const MAX_TOTAL_UNCOMPRESSED_BYTES = 40 * 1024 * 1024;
 const MIN_IMAGE_BYTES = 4096;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_IMAGES_PER_DOCX = 15;
 const MAX_TABLES_PER_DOCX = 8;
 
-function detectImageMime(buffer: Buffer, fileName: string): string | null {
+function detectImageMime(buffer: Buffer): string | null {
   if (
     buffer.length >= 8 &&
     buffer[0] === 0x89 &&
@@ -65,11 +66,7 @@ function detectImageMime(buffer: Buffer, fileName: string): string | null {
   ) {
     return "image/webp";
   }
-  const lower = fileName.toLowerCase();
-  if (lower.endsWith(".png")) return "image/png";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  if (lower.endsWith(".webp")) return "image/webp";
-  if (lower.endsWith(".gif")) return "image/gif";
+  // Fail-closed：不再信任副檔名（P2-4）
   return null;
 }
 
@@ -140,15 +137,27 @@ export async function POST(request: Request) {
     let htmlText = "";
     let zip: JSZip;
     try {
-      const [textRes, htmlRes, loadedZip] = await Promise.all([
+      // 先讀取 ZIP 目錄並檢查解壓總量上限，避免 ZIP 炸彈耗盡容器記憶體（P2-5）。
+      zip = await JSZip.loadAsync(buffer);
+      let totalUncompressed = 0;
+      for (const entry of Object.values(zip.files)) {
+        if (entry.dir) continue;
+        const size = (entry as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize;
+        if (typeof size === "number" && Number.isFinite(size) && size > 0) {
+          totalUncompressed += size;
+          if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+            throw new ApiRouteError("DOCX 解壓後總容量超出 40 MB 安全上限，已拒絕匯入。", 400);
+          }
+        }
+      }
+      const [textRes, htmlRes] = await Promise.all([
         mammoth.extractRawText({ buffer }),
         mammoth.convertToHtml({ buffer }),
-        JSZip.loadAsync(buffer),
       ]);
       rawText = textRes.value ?? "";
       htmlText = htmlRes.value ?? "";
-      zip = loadedZip;
     } catch (error) {
+      if (error instanceof ApiRouteError) throw error;
       throw new ApiRouteError(
         `無法解析 DOCX 檔案：${error instanceof Error ? error.message : String(error)}`,
         400,
@@ -208,7 +217,7 @@ export async function POST(request: Request) {
         continue;
       }
 
-      const mimeType = detectImageMime(imgBytes, mediaPath);
+      const mimeType = detectImageMime(imgBytes);
       if (!mimeType) continue;
 
       const digest = createHash("sha256").update(imgBytes).digest("hex");

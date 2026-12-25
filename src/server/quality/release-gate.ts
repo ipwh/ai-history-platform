@@ -305,6 +305,85 @@ export function runReleaseGate(options: ReleaseGateOptions): ReleaseGateRun {
       : null,
   });
 
+  const nowMs = Date.now();
+  const STALE_MS = 14 * 24 * 60 * 60 * 1000;
+  const checkStale = (filePath: string): { stale: boolean; ageDays: number } | null => {
+    try {
+      const mtimeMs = fs.statSync(filePath).mtimeMs;
+      const ageDays = Math.floor((nowMs - mtimeMs) / (24 * 60 * 60 * 1000));
+      return { stale: nowMs - mtimeMs > STALE_MS, ageDays };
+    } catch {
+      return null;
+    }
+  };
+  const testsAge = testsEvidence ? checkStale(testsEvidencePath) : null;
+  const deployAge = deploymentEvidence ? checkStale(deploymentEvidencePath) : null;
+  if (testsAge?.stale) {
+    report.gates.push({
+      id: "tests-evidence-freshness",
+      title: "測試證據時效性",
+      status: "WARN",
+      summary: `測試證據檔距今已 ${testsAge.ageDays} 天（超過 14 天上限），請重新產生最新測試證據。`,
+      numerator: null,
+      denominator: null,
+      evidence: [testsEvidencePath],
+      recommendations: ["重新執行測試並產生最新的 release-evidence 檔案。"],
+    });
+  }
+  if (deployAge?.stale) {
+    report.gates.push({
+      id: "deployment-evidence-freshness",
+      title: "部署證據時效性",
+      status: "WARN",
+      summary: `部署證據檔距今已 ${deployAge.ageDays} 天（超過 14 天上限），請確認與現行正式版本一致。`,
+      numerator: null,
+      denominator: null,
+      evidence: [deploymentEvidencePath],
+      recommendations: ["更新部署證據檔並確認與最新正式 revision 一致。"],
+    });
+  }
+
+  // 誠實回報 DBQ／論述題人工批改校準狀態（未有真實教師樣本時不得聲稱已校準）
+  let calibrationSamplesCount = 0;
+  try {
+    const dbProbe = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      const row = dbProbe
+        .prepare("SELECT COUNT(*) AS c FROM grading_calibration_samples")
+        .get() as { c: number } | undefined;
+      calibrationSamplesCount = row?.c ?? 0;
+    } finally {
+      dbProbe.close();
+    }
+  } catch {
+    calibrationSamplesCount = 0;
+  }
+  report.gates.push({
+    id: "ai-marking-calibration",
+    title: "AI 評核校準狀態（DBQ／論述題）",
+    status: calibrationSamplesCount >= 30 ? "PASS" : "INSUFFICIENT_EVIDENCE",
+    summary:
+      calibrationSamplesCount >= 30
+        ? `已有 ${calibrationSamplesCount} 份教師校準樣本，仍須配合統計誤差檢查。`
+        : `目前僅有 ${calibrationSamplesCount} 份真實教師批改校準樣本，狀態為 NOT_CALIBRATED；不得聲稱 AI 評分等同教師評改。`,
+    numerator: calibrationSamplesCount,
+    denominator: 30,
+    evidence: ["grading_calibration_samples"],
+    recommendations:
+      calibrationSamplesCount >= 30
+        ? ["持續追蹤 MAE、QWK 及史實錯誤偵測率。"]
+        : ["蒐集至少 30 份真實教師批改樣本後再進行統計校準。"],
+  });
+  if (
+    report.gates.some(
+      (g) => g.status === "FAIL" || g.status === "POLICY_PENDING" || g.status === "INSUFFICIENT_EVIDENCE",
+    )
+  ) {
+    report.verdict = "NOT READY";
+  } else if (report.gates.some((g) => g.status === "WARN")) {
+    report.verdict = "READY WITH LIMITATIONS";
+  }
+
   return {
     report,
     audit,

@@ -301,6 +301,39 @@ export interface LearningProgressPayload {
     /** 因時間戳缺失或格式錯誤而無法排程的作答數 */
     dataIssues: number;
   };
+  /** L1–L4 歷史能力剖析（嚴格排除缺乏技能標籤的題目） */
+  abilityProfile?: {
+    levels: {
+      level: "L1" | "L2" | "L3" | "L4";
+      label: string;
+      scorePercent: number | null;
+      sampleSize: number;
+      confidence: "insufficient" | "low" | "moderate" | "high";
+      dataSources: ("objective" | "dbq" | "essay")[];
+      note: string;
+    }[];
+    excludedBlankSkillAttempts: number;
+    objectiveAttemptsEvaluated: number;
+    dbqSubmissionsEvaluated: number;
+    essaySubmissionsEvaluated: number;
+    strengths: string[];
+    weaknesses: string[];
+    teacherActionSuggestions: {
+      pattern: string;
+      likelyProblem: string;
+      suggestedAction: string;
+      evidenceSummary: string;
+      priority: "high" | "medium";
+    }[];
+    recommendedPractice: {
+      kind: string;
+      title: string;
+      reason: string;
+      targetHref: string;
+      linkedSampleSize: number;
+    }[];
+    disclaimer: string;
+  } | null;
 }
 
 /**
@@ -1864,6 +1897,10 @@ export const LLM_REQUEST_TYPES = [
   "essay-generation",
   /** 高中 DSE 論述題四階形成性回饋與等級區間推算 */
   "essay-feedback",
+  /** 資料回應題（DBQ）題組生成 */
+  "dbq-generation",
+  /** 資料回應題（DBQ）回饋評核與媒體視覺核實 */
+  "dbq-feedback",
 ] as const;
 export const llmRequestTypeSchema = z.enum(LLM_REQUEST_TYPES);
 export type LlmRequestType = z.infer<typeof llmRequestTypeSchema>;
@@ -1875,6 +1912,8 @@ export const LLM_REQUEST_TYPE_LABELS: Record<LlmRequestType, string> = {
   "tutor-expansion": "學伴提問語意改寫",
   "essay-generation": "DSE 論述題與藍圖生成",
   "essay-feedback": "DSE 論述自學回饋",
+  "dbq-generation": "資料回應題（DBQ）生成",
+  "dbq-feedback": "資料回應題（DBQ）回饋與核實",
 };
 
 export const llmUsageEntrySchema = z.object({

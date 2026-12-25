@@ -103,6 +103,7 @@ export function resolveTutorReplyDepth(
   preference: TutorDepthPreference,
   message: string,
   previousDepth: TutorReplyDepth | null = null,
+  studentLevel: number | null = null,
 ): TutorReplyDepth {
   if (preference !== "auto") return preference;
 
@@ -125,7 +126,11 @@ export function resolveTutorReplyDepth(
   ) {
     return "standard";
   }
-  // 預設進階：香港中學歷史科的提問多數都不只是問「是哪一年」，
+  // 初中（中一至中二）未出現明確分析／評價詞彙的提問，不單因句長較長而自動升級為進階深度。
+  if (studentLevel !== null && studentLevel <= 2) {
+    return "standard";
+  }
+  // 預設進階：香港中學歷史科（中三及高中）的提問多數都不只是問「是哪一年」，
   // 寧可給出分析框架讓學生自行取捨，也不要每次只回三句線索。
   return normalized.length >= MIN_ANALYTICAL_LENGTH ? "advanced" : "standard";
 }

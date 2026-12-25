@@ -31,6 +31,8 @@ export async function POST(
   context: { params: Promise<{ attemptId: string }> },
 ) {
   return handleRoute(async () => {
+    const { requireSignInBeforeBody } = await import("@/server/auth/guards");
+    await requireSignInBeforeBody(request);
     const body = await parseJsonBody(request, submitFeedbackSchema);
     const actor = await requireSeniorEssayAccess(request, body.learnerId);
     const { attemptId } = await context.params;

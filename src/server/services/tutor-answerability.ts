@@ -557,7 +557,7 @@ const EVALUATIVE_QUESTION =
   /(?:評價|評估|判斷|多大程度|重要性|成功|失敗|爭議|同意|to what extent|evaluate|significance|failure|success)/i;
 
 const CAUSAL_EVIDENCE =
-  /(?:因為|由於|導致|造成|引致|促成|使|影響|結果|故|所以|because|due to|led to|caused|resulted in|as a result|impact)/i;
+  /(?:因為|由於|導致|造成|引致|促成|促使|致使|影響|結果|所以|because|due to|led to|caused|resulted in|as a result|impact)/i;
 const COMPARISON_EVIDENCE =
   /(?:相同|相似|不同|相比|比較|異同|同樣|both|whereas|unlike|similarly|in contrast)/i;
 const EVALUATIVE_EVIDENCE =

@@ -315,7 +315,13 @@ describe("還原", () => {
     process.env.BACKUP_PREFER_CLOUD = "true";
     connection.closeDefaultDatabase();
     fs.rmSync(databasePath, { force: true });
-    const stub = createStorageStub(Buffer.from("cloud-backup"));
+    const sourcePath = path.join(os.tmpdir(), `hist-test-backup-retry-${process.pid}.db`);
+    fs.rmSync(sourcePath, { force: true });
+    const source = connection.createDatabase(sourcePath);
+    source.exec("CREATE TABLE retry_probe(id TEXT PRIMARY KEY)");
+    source.close();
+    const stub = createStorageStub(fs.readFileSync(sourcePath));
+    fs.rmSync(sourcePath, { force: true });
 
     let attempts = 0;
     const flaky = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -341,7 +347,13 @@ describe("還原", () => {
 
     // 執行個體之後建立了新的（空白）資料庫，到期備份仍不可上載
     connection.getDb().exec("CREATE TABLE IF NOT EXISTS fresh_probe(id TEXT)");
-    const stub = createStorageStub(Buffer.from("cloud-backup"));
+    const sourcePath = path.join(os.tmpdir(), `hist-test-backup-retry-${process.pid}.db`);
+    fs.rmSync(sourcePath, { force: true });
+    const source = connection.createDatabase(sourcePath);
+    source.exec("CREATE TABLE retry_probe(id TEXT PRIMARY KEY)");
+    source.close();
+    const stub = createStorageStub(fs.readFileSync(sourcePath));
+    fs.rmSync(sourcePath, { force: true });
     await backup.backupNow({ fetchImpl: stub.fetchImpl, tokenProvider });
 
     expect(stub.uploads).toHaveLength(0);

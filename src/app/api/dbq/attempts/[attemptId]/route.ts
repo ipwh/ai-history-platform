@@ -10,6 +10,10 @@ const patchAttemptSchema = z.object({
   answers: z
     .record(z.string().max(64), z.string().max(6000, "單一分題作答不可超過 6000 字"))
     .refine((obj) => Object.keys(obj).length <= 10, "分題數量超出上限"),
+  inquiryNotes: z
+    .record(z.string().max(64), z.string().max(1000, "單一史料筆記不可超過 1000 字"))
+    .refine((obj) => Object.keys(obj).length <= 10, "史料筆記數量超出上限")
+    .optional(),
   learnerId: z.string().trim().optional(),
 });
 
@@ -33,6 +37,7 @@ export async function PATCH(
       attemptId: id,
       learnerId,
       answers: body.answers,
+      ...(body.inquiryNotes !== undefined ? { inquiryNotes: body.inquiryNotes } : {}),
     });
     return jsonOk({ attempt: updated });
   });

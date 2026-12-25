@@ -322,12 +322,10 @@ describe("題庫不足時的即時補題（questionSource: bank）", () => {
     // 教師覆核流程不會寫給學生（2026-11-27）
     expect(assembled.notice ?? "").not.toMatch(/未確定|教師確認/);
 
-    // 補題寫入題庫的題目仍然保留（草稿），教師可在「題目管理」看到並處理
+    // P0-2：學生即時補題不得把未經獨立驗證的題目默默寫入共用題庫（persist: false）
     const held = questionsRepo
       .listQuestions({ topicId: TOPIC })
       .filter((question) => question.teacherConfirmationRequired);
-    expect(held.length).toBeGreaterThan(0);
-    expect(held.every((question) => question.status === "draft")).toBe(true);
-    expect(held.some((question) => question.question === UNCERTAIN_STEM)).toBe(true);
+    expect(held.length).toBe(0);
   });
 });

@@ -32,6 +32,13 @@ const YEAR_TOKEN = /公元前\s*\d+\s*年|公元\s*\d+\s*年|\d{3,4}\s*年/g;
 const DATED_EVENT =
   /(?:公元前\s*\d+\s*年|公元\s*\d+\s*年|\d{3,4}\s*年)([^\d\s；;，,、。：:！？!?（）()〔〕【】「」『』《》〈〉]{2,})/g;
 
+/**
+ * 「事件描述（年份）」：年份放在事件後的括號內（「楊慕琦提出政制改革方案（1946年）」）。
+ * 2026-12-25 擴充：原先只偵測「年份在前」，會漏掉括號附註年份的題幹洩漏。
+ */
+const TRAILING_DATED_EVENT =
+  /([^\d\s；;，,、。：:！？!?（）()〔〕【】「」『』《》〈〉→\-—>]{2,})[（(]\s*(?:公元前\s*\d+\s*年|公元\s*\d+\s*年|\d{3,4}\s*年)\s*[）)]/g;
+
 /** 要排序的對象本身就是年份／年代（「按年代順序排列以下的年份」）：屬正當考核，不在此限 */
 const ORDERS_TIME_ITSELF = /(排列|排序|順序|次序)[^。；]{0,8}(年份|年代|世紀)/;
 
@@ -50,12 +57,51 @@ export function chronologyGivenAwayReason(question: string): string | null {
   if (!ORDERING_DEMAND.test(stem)) return null;
   if (ORDERS_TIME_ITSELF.test(stem)) return null;
 
-  const datedEvents = [...stem.matchAll(DATED_EVENT)].map((match) => match[0].trim());
-  if (datedEvents.length < 2) return null;
+  const leadingEvents = [...stem.matchAll(DATED_EVENT)].map((match) => match[0].trim());
+  const trailingEvents = [...stem.matchAll(TRAILING_DATED_EVENT)].map((match) => match[0].trim());
+  if (leadingEvents.length < 2 && trailingEvents.length < 2 && leadingEvents.length + trailingEvents.length < 2) {
+    return null;
+  }
 
   const years = unique(stem.match(YEAR_TOKEN) ?? []).slice(0, 4);
+  const patternNote =
+    trailingEvents.length >= 2 && leadingEvents.length < 2
+      ? "題幹已在事件後的括號標註年份"
+      : "題幹已把年份寫在事件之前或括號內";
   return (
-    `題幹已把年份寫在事件之前（${years.join("、")}），學生只須比較題幹印出的年份即可排出次序，` +
+    `${patternNote}（${years.join("、")}），學生只須比較題幹印出的年份即可排出次序，` +
     "並未考核時序；請刪去題幹的年份，或改為考核其他歷史理解"
+  );
+}
+
+/**
+ * 時序題的答案是否已在「選項」中直接印出年份（令學生不用記憶時序，只須比對數字即可排出先後）。
+ * 例如選項寫「1946年楊慕琦方案 → 1967年暴動 → 1984年中英聯合聲明」。
+ * 純粹以年份作為選項（「1946年」「1967年」）或題目明確要求排列年份時不在此限。
+ */
+export function chronologyOptionsLeakReason(question: string, options: string[]): string | null {
+  const stem = question.trim();
+  if (stem.length === 0 || options.length < 2) return null;
+  if (!ORDERING_DEMAND.test(stem)) return null;
+  if (ORDERS_TIME_ITSELF.test(stem)) return null;
+
+  const leakedYears = new Set<string>();
+  let leakedOptionCount = 0;
+
+  for (const option of options) {
+    const text = option.trim();
+    const leading = [...text.matchAll(DATED_EVENT)];
+    const trailing = [...text.matchAll(TRAILING_DATED_EVENT)];
+    if (leading.length + trailing.length >= 2) {
+      leakedOptionCount += 1;
+      for (const y of text.match(YEAR_TOKEN) ?? []) leakedYears.add(y);
+    }
+  }
+
+  if (leakedOptionCount === 0) return null;
+  const years = [...leakedYears].slice(0, 4);
+  return (
+    `選擇題選項在排序事件時已附帶年份（${years.join("、")}），學生只須比對選項印出的數字即可排除錯誤順序，` +
+    "並未真正考核時序記憶；請移除選項中的年份"
   );
 }

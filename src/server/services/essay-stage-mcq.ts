@@ -45,9 +45,7 @@ export function buildDeterministicStageMcqPack(
   const endY = prompt.blueprint.timeBounds.endYear;
   const typeLabel = ESSAY_TYPE_LABELS[prompt.essayType];
   const targetLabel = prompt.blueprint.factorCategories.targetLabel || "題目核心主角／指定因素";
-  const targetExamples = prompt.blueprint.factorCategories.targetExamples.slice(0, 3).join("、");
   const otherLabel = prompt.blueprint.factorCategories.otherLabel || "其他對照因素／背景條件";
-  const otherExamples = prompt.blueprint.factorCategories.otherExamples.slice(0, 3).join("、");
   const yardstickHint =
     prompt.blueprint.comparisonCriteriaHints[0] ||
     "先決條件 vs. 催化劑／影響持續時間／覆蓋層面廣度";
@@ -121,7 +119,7 @@ export function buildDeterministicStageMcqPack(
         {
           id: "term-correct",
           label: `界定「${targetLabel}」與「${otherLabel}」兩類邊界，不互相混淆`,
-          insertText: `題目主角（${targetLabel}）：${targetExamples || "核心變革"}；其他對照範疇（${otherLabel}）：${otherExamples || "外在與結構因素"}。`,
+          insertText: `題目主角（${targetLabel}）：核心變革；其他對照範疇（${otherLabel}）：外在與結構因素。`,
           kind: "recommended",
           explanation: "開首清晰劃界能防止把外部催化劑誤算為題目主角或重覆計分。",
         },
@@ -204,8 +202,8 @@ export function buildDeterministicStageMcqPack(
       options: [
         {
           id: "other-alt",
-          label: `${otherLabel}${otherExamples ? `（例：${otherExamples}）` : ""}`,
-          insertText: `對照他因：${otherLabel}${otherExamples ? `（如 ${otherExamples}）` : ""}`,
+          label: `${otherLabel}（請自行補上具體史實例證）`,
+          insertText: `對照他因：${otherLabel}（請補上具體史實）`,
           kind: "recommended",
           explanation: "對照核心以外的結構條件或外部因素，令權衡更有說服力。",
         },
@@ -247,14 +245,14 @@ export function buildDeterministicStageMcqPack(
       options: [
         {
           id: "ang-target",
-          label: `核心主線：${targetLabel}${targetExamples ? `（如 ${targetExamples}）` : ""}`,
+          label: `核心主線：${targetLabel}（請自行補上具體史實例證）`,
           insertText: `就${targetLabel}而言，它直接推動了相關時期的核心演變（請補上具體史實與比較句）`,
           kind: "valid-stance",
           explanation: "直接回應題目指定焦點，宜放在首個主體段或核心段。",
         },
         {
           id: "ang-other",
-          label: `對照角度：${otherLabel}${otherExamples ? `（如 ${otherExamples}）` : ""}`,
+          label: `對照角度：${otherLabel}（請自行補上具體史實例證）`,
           insertText: `另一方面，${otherLabel}亦發揮重要作用，但與核心因素相比仍存在先後或深淺之別（請補上史實）`,
           kind: "valid-stance",
           explanation: "建立對照段，配合比較準則權衡誰主誰次。",

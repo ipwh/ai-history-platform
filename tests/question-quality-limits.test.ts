@@ -245,8 +245,10 @@ describe("目前無法偵測的個案（已知限制，需要教師或人手覆�
       units,
     );
 
-    // 這是已知限制：兩個名詞指同一人時，規則不會偵測出來
-    expect(result.ok).toBe(true);
+    // 2026-12-25 Sprint 更新：verifyMcqQuality 結合 historyAnswersMatch 後，
+    // 已能攔截同一歷史人物的不同稱號（「康熙」與「清聖祖」），不再放行重複等價選項。
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.code === "multiple-defensible-options")).toBe(true);
   });
 
   it("教材只在無關地方提到答案字串時，規則無法判斷是否真的支持答案（已知限制）", () => {
@@ -324,9 +326,10 @@ describe("目前無法偵測的個案（已知限制，需要教師或人手覆�
       units,
     );
 
-    // 「產業革命」在部分文獻是同一件事的另一個譯名；規則無法判斷譯名等價，
-    // 因此題目會被保留（教師需自行判斷選項是否互相等同）
-    expect(result.ok).toBe(true);
+    // 2026-12-25 Sprint 更新：verifyMcqQuality 結合 historyAnswersMatch 後，
+    // 已能攔截常見等價譯名（「工業革命」與「產業革命」），避免出現兩個可辯護正確答案。
+    expect(result.ok).toBe(false);
+    expect(result.issues.some((issue) => issue.code === "multiple-defensible-options")).toBe(true);
   });
 
   it("有明確唯一答案的正常題目會被保留", () => {

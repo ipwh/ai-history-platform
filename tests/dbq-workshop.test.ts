@@ -239,7 +239,8 @@ describe("DBQ 資料回應題工作坊", () => {
     });
     expect(fbOutcome.provider).toBe("fallback");
     expect(fbOutcome.feedback.gradingMode).toBe("fallback");
-    expect(fbOutcome.feedback.summary).toContain("校本規則引擎");
+    expect(fbOutcome.feedback.totalScore).toBe(0);
+    expect(fbOutcome.feedback.summary).toContain("暫緩發放評分");
 
     // 直接驗證 normalizeLlmDbqPayload 可處理空陣列
     const normalized = normalizeLlmDbqPayload({ subFeedbacks: [] }, prompt) as {

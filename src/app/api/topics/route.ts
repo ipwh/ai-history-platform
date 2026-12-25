@@ -1,5 +1,5 @@
 import { handleRoute, jsonOk } from "@/server/http";
-import { resolveOptionalLearnerId } from "@/server/auth/guards";
+import { getRequestUser, isTeacherUser, resolveOptionalLearnerId } from "@/server/auth/guards";
 import { listTopicOverviews } from "@/server/services/topic-service";
 
 export const runtime = "nodejs";
@@ -8,8 +8,10 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   return handleRoute(async () => {
     const params = new URL(request.url).searchParams;
+    const user = await getRequestUser(request);
+    const staff = isTeacherUser(user);
     const learnerId = await resolveOptionalLearnerId(request, params.get("learnerId"));
-    const publishedOnly = params.get("publishedOnly") === "true";
+    const publishedOnly = staff ? params.get("publishedOnly") === "true" : true;
     return jsonOk({ topics: listTopicOverviews(learnerId, { publishedOnly }) });
   });
 }

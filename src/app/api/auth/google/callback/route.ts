@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { AuthError, fetchGoogleProfile, publicUrl, resolveRedirectUri } from "@/server/auth/google";
 import { safeNextPath } from "@/server/auth/redirect";
-import { buildSessionUserWithRoster, resolveSignInRole } from "@/server/auth/role";
+import { buildSessionUserWithRoster, isSchoolDomain, resolveSignInRole } from "@/server/auth/role";
 import {
   OAUTH_COOKIE,
   SESSION_COOKIE,
@@ -55,6 +55,13 @@ export async function GET(request: Request) {
     const baseRole = resolveSignInRole(profile.email, config.auth);
     const staffAccount = baseRole !== "student";
     let student: RosterStudent | null = null;
+
+    // 縱深防禦（P2-1）：即使名冊停用或暫時 fail-open，非明列教職員帳戶仍須符合學校網域。
+    if (!staffAccount && config.auth.schoolDomains.length > 0) {
+      if (!isSchoolDomain(profile.email, config.auth.schoolDomains)) {
+        return failure("domain_not_allowed");
+      }
+    }
 
     if (config.roster.enabled && !staffAccount) {
       const snapshot = await getRosterSnapshot();

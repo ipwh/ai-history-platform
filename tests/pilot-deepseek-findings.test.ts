@@ -69,8 +69,12 @@ describe("試點缺陷 2：選擇題正確答案是教材改寫時被誤丟", ()
   }
 
   it("教材語句的改寫會獲保留並照常發布，只記錄警告（2026-10-18 放寬）", () => {
+    const answer = "工業革命逐步令城市面貌改變，並設立公共衛生局負責清理污水";
     const result = checkQuestionQuality(
-      mc({ correctAnswer: "工業革命逐步令城市面貌改變，並設立公共衛生局負責清理污水" }),
+      mc({
+        options: [answer, "取消所有工廠", "禁止城市擴張", "推行計劃經濟"],
+        correctAnswer: answer,
+      }),
       UNITS,
     );
     expect(result.issues.filter((issue) => issue.severity === "blocking")).toHaveLength(0);
@@ -90,8 +94,12 @@ describe("試點缺陷 2：選擇題正確答案是教材改寫時被誤丟", ()
   it("重疊率低於 0.6 但仍屬改寫的答案，現在會保留並只記錄警告（2026-10-20 放寬）", () => {
     // 這條答案與教材的文字重疊率約為 0.54（只把句子換句話說），舊門檻 0.6 會把整題丟棄；
     // 放寬後保留題目並記錄警告。
+    const answer = "工業革命時期，各城市成立衛生局清理污水，並限制工廠工時";
     const result = checkQuestionQuality(
-      mc({ correctAnswer: "工業革命時期，各城市成立衛生局清理污水，並限制工廠工時" }),
+      mc({
+        options: [answer, "取消所有工廠", "禁止城市擴張", "推行計劃經濟"],
+        correctAnswer: answer,
+      }),
       UNITS,
     );
     expect(result.issues.filter((issue) => issue.severity === "blocking")).toHaveLength(0);

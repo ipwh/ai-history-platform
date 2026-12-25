@@ -371,9 +371,11 @@ function collectQuestionsFromWrongAttempts(
       withheldForReview += 1;
       continue;
     }
+    // 題庫題目若已更新並發布新版本，重做錯題時優先採用最新已發布版本，避免重派舊錯答案。
+    const effective = bank && bank.status === "published" ? bank : question;
     // 不可派給學生的題目（多個空格只有一個答案、選項失效、正確選項明顯最長等）不再派
-    if (!checkQuestionDeliverable(question).ok) continue;
-    collected.set(question.id, question);
+    if (!checkQuestionDeliverable(effective).ok) continue;
+    collected.set(effective.id, effective);
   }
 
   return { questions: [...collected.values()], withheldForReview };
@@ -694,6 +696,7 @@ export async function createPractice(setup: PracticeSetupInput): Promise<Assembl
           topUpRounds: 0,
           requestType: "question-instant",
           audience: "student",
+          persist: false,
         });
         const deliverable = generated.questions.filter(
           (q) => !q.teacherConfirmationRequired && checkQuestionDeliverable(q).ok,
@@ -865,6 +868,8 @@ export async function createPractice(setup: PracticeSetupInput): Promise<Assembl
           requestType: "question-instant",
           // 學生自行觸發：教材來源只可取用已確認可向學生發布的內容（fail-closed）
           audience: "student",
+          // 不把未經獨立驗證的學生即時補題默默寫入共用題庫
+          persist: false,
         });
         // 品質閘門判定「未確定」（仍待教師確認）的題目不得交付學生：這條路徑以往
         // 直接採用生成結果，會把「自動發布已暫緩」的題目寫進練習快照，令它繞過
@@ -1020,7 +1025,8 @@ export function getPracticeView(sessionId: string, learnerId: string): PracticeV
       .filter((question) => attemptByQuestion.has(question.id))
       .map((question) => {
         const attempt = attemptByQuestion.get(question.id)!;
-        return buildFeedback(question, attempt.answer, attempt, questionUsesOcr(question));
+        const storedNearMiss = attempt.uncertain ? "uncertain-answer" : null;
+        return buildFeedback(question, attempt.answer, attempt, questionUsesOcr(question), storedNearMiss);
       }),
   };
 }
@@ -1229,7 +1235,8 @@ export function getPracticeResult(sessionId: string, learnerId: string): Practic
     .filter((question) => attemptByQuestion.has(question.id))
     .map((question) => {
       const attempt = attemptByQuestion.get(question.id)!;
-      return buildFeedback(question, attempt.answer, attempt, questionUsesOcr(question));
+      const storedNearMiss = attempt.uncertain ? "uncertain-answer" : null;
+      return buildFeedback(question, attempt.answer, attempt, questionUsesOcr(question), storedNearMiss);
     });
 
   const graded = feedback.filter((item) => item.autoGraded);

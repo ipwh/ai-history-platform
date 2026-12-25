@@ -17,7 +17,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { DatabaseSync } from "node:sqlite";
+import { promisify } from "node:util";
+import { gunzip, gzip } from "node:zlib";
+
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
 
 import { getServerConfig, type BackupConfig } from "../config";
 import { getDb } from "./connection";
@@ -62,6 +67,8 @@ export interface BackupStatus {
   /** 還原結果：restored = 已由雲端還原、skipped = 未還原、failed = 還原失敗 */
   restore: "not-attempted" | "restored" | "skipped" | "failed";
   restoreMessage: string | null;
+  /** 最近已知的 GCS 物件 generation，用於 ifGenerationMatch 防止舊版本覆蓋新備份 */
+  lastKnownGeneration?: string | null;
 }
 
 const status: BackupStatus = {
@@ -72,6 +79,7 @@ const status: BackupStatus = {
   lastBytes: null,
   restore: "not-attempted",
   restoreMessage: null,
+  lastKnownGeneration: null,
 };
 
 interface BackupGlobal {
@@ -235,11 +243,34 @@ export async function downloadBackup(
   }
 
   const downloaded = Buffer.from(await response.arrayBuffer());
+  const generation = response.headers.get("x-goog-generation");
   // 新版本上載的是 gzip 過的快照（34 MB → 約 7 MB，實測壓縮比 0.2）；舊版備份仍是未壓縮的 SQLite。
   // 以檔頭判斷，兩種格式都讀得回來，還原不需要改動呼叫端。
-  const buffer = isGzip(downloaded) ? gunzipSync(downloaded) : downloaded;
+  const buffer = isGzip(downloaded) ? await gunzipAsync(downloaded) : downloaded;
   fs.mkdirSync(path.dirname(destination), { recursive: true });
-  fs.writeFileSync(destination, buffer);
+  const tempPath = `${destination}.restore-${process.pid}-${Date.now()}.tmp`;
+  try {
+    await fs.promises.writeFile(tempPath, buffer);
+    // 還原前先驗證 SQLite 完整性，損毀備份絕不會覆蓋本機資料庫（P1-1）。
+    const probe = new DatabaseSync(tempPath, { readOnly: true });
+    try {
+      const checkRow = probe.prepare("PRAGMA quick_check").get() as
+        | { quick_check?: string }
+        | undefined;
+      if (checkRow?.quick_check !== "ok") {
+        throw new Error(`還原備份完整性檢查失敗：${checkRow?.quick_check ?? "unknown"}`);
+      }
+    } finally {
+      probe.close();
+    }
+    await fs.promises.rename(tempPath, destination);
+    if (generation) {
+      statusRef().lastKnownGeneration = generation;
+    }
+  } catch (error) {
+    fs.rmSync(tempPath, { force: true });
+    throw error;
+  }
   return { downloaded: true, bytes: buffer.byteLength };
 }
 
@@ -247,7 +278,7 @@ function isGzip(buffer: Buffer): boolean {
   return buffer.length > 2 && buffer[0] === GZIP_MAGIC[0] && buffer[1] === GZIP_MAGIC[1];
 }
 
-/** 上傳資料庫快照（網絡抖動由呼叫端的 withRetry 重試） */
+/** 上傳資料庫快照（使用非同步壓縮及 ifGenerationMatch 防止舊執行個體覆蓋新備份） */
 export async function uploadBackup(
   config: BackupConfig,
   filePath: string,
@@ -256,11 +287,12 @@ export async function uploadBackup(
   if (!config.bucket) throw new Error("未設定 BACKUP_BUCKET，無法備份");
   const token = await getToken(io);
   const objectName = backupObjectName(config);
-  const url = `${UPLOAD_BASE}/b/${config.bucket}/o?uploadType=media&name=${encodeURIComponent(objectName)}`;
-  const snapshot = fs.readFileSync(filePath);
-  // 上載 gzip 後的快照：34 MB 的 SQLite 大多是可壓縮的文字，實測壓縮比 0.2（約 7 MB），
-  // 大幅降低連線中途停住的機會（見 UPLOAD_TIMEOUT_MS 的說明）。
-  const body = gzipSync(snapshot);
+  const generation = statusRef().lastKnownGeneration ?? null;
+  const genParam = generation ? `&ifGenerationMatch=${encodeURIComponent(generation)}` : "";
+  const url = `${UPLOAD_BASE}/b/${config.bucket}/o?uploadType=media&name=${encodeURIComponent(objectName)}${genParam}`;
+  const snapshot = await fs.promises.readFile(filePath);
+  // 非同步 gzip 壓縮，避免大型同步壓縮阻塞 Node event loop（P1-1）。
+  const body = await gzipAsync(snapshot);
 
   let response: Response;
   try {
@@ -277,8 +309,21 @@ export async function uploadBackup(
     throw new Error(describeFetchError(error));
   }
 
+  if (response.status === 412) {
+    throw new Error(
+      "上傳資料庫備份被拒（HTTP 412）：雲端已有較新版本的備份（generation 衝突），已阻止舊執行個體覆蓋。",
+    );
+  }
   if (!response.ok) {
     throw new Error(`上傳資料庫備份失敗（HTTP ${response.status}）`);
+  }
+  try {
+    const payload = (await response.json()) as { generation?: string | number };
+    if (payload?.generation !== undefined && payload?.generation !== null) {
+      statusRef().lastKnownGeneration = String(payload.generation);
+    }
+  } catch {
+    // 測試 mock 或空白回應體可忽略 JSON 解析
   }
 }
 

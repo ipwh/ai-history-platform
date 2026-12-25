@@ -21,7 +21,6 @@ import {
 import { createGoogleVisionProvider } from "../ocr/google-vision-provider";
 import { categorizeLlmError, logLlmUsage } from "./llm-usage";
 
-const ALLOWED_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 export const MAX_HANDWRITING_IMAGES = 3;
 export const MAX_HANDWRITING_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -44,9 +43,11 @@ const visionOcrResponseSchema = z.object({
 
 export function detectHandwritingImageMime(
   buffer: Buffer,
-  declaredType: string,
-  fileName: string,
+  _declaredType: string,
+  _fileName: string,
 ): string | null {
+  void _declaredType;
+  void _fileName;
   if (
     buffer.length >= 8 &&
     buffer[0] === 0x89 &&
@@ -69,14 +70,7 @@ export function detectHandwritingImageMime(
   ) {
     return "image/webp";
   }
-  const normalized = declaredType.split(";")[0]?.trim().toLowerCase();
-  if (normalized === "image/jpg") return "image/jpeg";
-  if (normalized && ALLOWED_MIMES.has(normalized)) return normalized;
-  const lower = fileName.toLowerCase();
-  if (lower.endsWith(".png")) return "image/png";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  if (lower.endsWith(".webp")) return "image/webp";
-  if (lower.endsWith(".gif")) return "image/gif";
+  // Fail-closed：不再信任用戶端宣告的 Content-Type 或副檔名（P2-4）
   return null;
 }
 

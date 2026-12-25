@@ -124,6 +124,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     ...(role === "student" || role === "teacher" || role === "admin" || demoMode
       ? [{ href: "/tutor", label: TUTOR_NAME, exact: false, icon: "🏛️", short: "學伴" }]
       : []),
+    {
+      href: "/study",
+      label: "時軸詞庫",
+      exact: false,
+      icon: "📚",
+      short: "詞庫",
+      optional: true,
+    },
     // 我的練習記錄：按教師端「學生練習記錄」的同一份內容，只顯示自己的記錄並可匯出
     ...(authEnabled || demoMode
       ? [{ href: "/records", label: "我的記錄", exact: false, icon: "📈", short: "記錄" }]

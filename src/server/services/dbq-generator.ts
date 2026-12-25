@@ -1207,7 +1207,7 @@ function buildDbqGeneratorMessages(input: {
           "3b. 本題組未附真實圖像且目前無法自動生成漫畫圖片，嚴禁把 `sourceType` 設為 `cartoon`、`poster`、`photo`、`map` 或以純文字描寫虛構漫畫畫面；請一律使用 `text`、`speech`、`dialogue`、`table` 或 `chart` 史料。",
         ]
       : [
-          "3b. 凡涉及政治漫畫或歷史海報，`sourceType` 必須設為 `\"cartoon\"` 或 `\"poster\"`。學生端不顯示 `content` 或 `imageAlt` 畫面分析；**如已附上實圖且圖中有任何清楚可辨的英文或其他外文標題、對話、圖說或小字標籤（例如國家縮寫、人名、藥箱／紙牌／旗幟上的字樣），必須在 `imageTextTranslation` 以「原文：繁體中文譯文」逐項列出對照譯註**，讓學生可直接比對小字標籤；僅翻譯可見原文，嚴禁解釋象徵、態度或洩露答案；只有確認完全沒有英文／外文、看不清或未附實圖時才省略該欄，絕不可猜測。若須由 AI 新繪漫畫，請優先採用純視覺敘事，避免密集或長句標語；確需極簡標籤時最多 2 個、每個 2–4 字。分題與評分要點引用的線索須是圖中直接可見的元素。",
+          "3b. 凡涉及政治漫畫或歷史海報，`sourceType` 必須設為 `\"cartoon\"` 或 `\"poster\"`。學生端不顯示 `content` 或 `imageAlt` 畫面分析；**如已附上實圖且圖中有任何清楚可辨的英文或其他外文文字，包括：(1) 主標題、(2) 副標題／欄標與圖說、(3) 物件標籤（樹幹、藥箱、紙牌、旗幟等）、(4) 對話氣泡與台詞、(5) 國家／人物／機構名稱、(6) 日期與年份、(7) 地圖標註、(8) 圖表標題、圖例與軸標、(9) 數值與單位、(10) 註腳與批註、(11) 政治口號與諷刺標語，必須在 `imageTextTranslation` 以「原文：香港繁體中文譯文（位置）」逐項列出對照譯註**，保留原圖英文不得猜測模糊文字；如能識別空間位置與置信度，可一併填寫結構化 `imageTextCallouts`（保留 `ocrConfidence`、`translationConfidence` 與 `textRole`）。嚴禁解釋象徵、態度或洩露答案；只有確認完全沒有外文才省略該欄，若字跡模糊無法辨認須標記「原文模糊／譯註待覆核」。若須由 AI 新繪漫畫，請優先採用純視覺敘事，避免密集或長句標語；確需極簡標籤時最多 2 個、每個 2–4 字。",
         ]),
     "3c. 若使用 `chart`／`table` 史料，**學生端只會看見系統繪製的圖表（`chartData`）或表格（`tableData`），絕對不會顯示 `content` 文字說明**！因此分題與 `markingPoints` 引用的每項數據、趨勢、地區、類別或比較項目，必須 100% 實際存在於 `chartData` 或 `tableData` 內；**嚴禁在 `content` 寫出圖表沒有的補充描述（例如「圖中另標示……」）**。嚴禁把校本教學筆記的純文字歸納摘要表冒充為 `sourceType: \"table\"`（統計數據表）；`table` 必須包含真實歷史統計數據（年份、數值、單位）或具簡短明確欄名（`headers` 每格 ≤ 12 字）的結構化對照表，不可把第一列資料寫進 `headers`，亦不可把多項內容無分隔黏連。若要同時呈現多維度指標、不同單位或文字補充，請改用 `sourceType: \"table\"` 並提供完整 `tableData: { headers, rows }`。",
     "3d. 若使用 `speech`（演說／文告）或 `dialogue`（人物對話／書信）史料，內文必須採用真實**第一人稱原聲改寫**（如「我／我們／本人／諸位／國民」），嚴禁寫成第三人稱課本敘述（例如「美國總統威爾遜認為……他在巴黎和會中提倡……」）；且出處年份必須與內文提及的一切事件時序完全一致（例如 1918 年的演說絕不可提及 1919 年才召開的巴黎和會）。",
@@ -1673,7 +1673,17 @@ export async function backfillMissingImageTextTranslations(input: {
   visionImages: ChatImageAttachment[];
   usedVision: boolean;
   nonTextDirectives: Pick<NonTextDirective, "slotIndex" | "slotLabel" | "title">[];
-  translateFn: (image: ChatImageAttachment, sourceTitle: string) => Promise<string | undefined>;
+  translateFn: (
+    image: ChatImageAttachment,
+    sourceTitle: string,
+  ) => Promise<
+    | string
+    | {
+        translation?: string;
+        callouts?: DbqSource["imageTextCallouts"];
+      }
+    | undefined
+  >;
 }): Promise<DbqSource[]> {
   if (!input.usedVision || input.visionImages.length === 0) return input.sources;
 
@@ -1693,15 +1703,46 @@ export async function backfillMissingImageTextTranslations(input: {
     );
     if (!attached) continue;
     try {
-      const translation = await input.translateFn(attached, source.title);
-      const cleaned = translation?.trim();
-      if (
+      const rawResult = await input.translateFn(attached, source.title);
+      const rawTranslation =
+        typeof rawResult === "string" ? rawResult : rawResult?.translation;
+      const rawCallouts =
+        typeof rawResult === "object" && rawResult !== null ? rawResult.callouts : undefined;
+      const cleaned = rawTranslation?.trim();
+      const hasNoneSentinel =
         cleaned &&
-        !/^(?:none|n\/a|nil|無|沒有|不適用)$/i.test(cleaned.replace(/[。，.\s]/g, ""))
-      ) {
+        /^(?:none|n\/a|nil|無|沒有|不適用)$/i.test(cleaned.replace(/[。，.\s]/g, ""));
+      if (hasNoneSentinel && (!rawCallouts || rawCallouts.length === 0)) {
         updated[index] = {
           ...source,
-          imageTextTranslation: stripMarkdownArtifacts(cleaned).slice(0, 600),
+          imageTextStatus: "no-foreign-text",
+        };
+        continue;
+      }
+      if ((cleaned && !hasNoneSentinel) || (rawCallouts && rawCallouts.length > 0)) {
+        const nextCallouts =
+          rawCallouts && rawCallouts.length > 0
+            ? rawCallouts
+                .filter((c) => c.originalText?.trim())
+                .slice(0, 30)
+                .map((c) => ({
+                  ...c,
+                  originalText: stripMarkdownArtifacts(c.originalText).slice(0, 200),
+                  translation: stripMarkdownArtifacts(c.translation || c.originalText).slice(0, 200),
+                  objectLocation: stripMarkdownArtifacts(c.objectLocation || "圖像文字位置").slice(0, 200),
+                  translationSource: "vision-model" as const,
+                }))
+            : undefined;
+        const hasUncertain = nextCallouts?.some(
+          (c) => c.confidence === "low" || c.ocrConfidence === "low" || c.translationConfidence === "low",
+        );
+        updated[index] = {
+          ...source,
+          ...(cleaned && !hasNoneSentinel
+            ? { imageTextTranslation: stripMarkdownArtifacts(cleaned).slice(0, 1200) }
+            : {}),
+          ...(nextCallouts && nextCallouts.length > 0 ? { imageTextCallouts: nextCallouts } : {}),
+          imageTextStatus: hasUncertain ? "partial-uncertain" : "complete",
         };
       }
     } catch (err) {
@@ -2076,7 +2117,7 @@ export async function generateDbqPromptDraft(
       }
 
       logLlmUsage({
-        requestType: "essay-generation",
+        requestType: "dbq-generation",
         provider: usedVision ? config.visionLlm.provider : config.llm.provider,
         model: usedVision ? config.visionLlm.model : config.llm.model,
         topicId: topic.id,
@@ -2122,11 +2163,11 @@ export async function generateDbqPromptDraft(
                 {
                   role: "system",
                   content:
-                    "你是香港歷史科圖像文字翻譯員。請細看附圖，只提取圖中清楚可辨的英文或其他外文標題、對話、圖說及小字標籤，並以繁體中文輸出 JSON：{\"translation\": \"...\"}。若有任何外文，格式須逐項列為「原文：中文譯文」（以換行或；分隔），嚴禁解釋象徵、人物態度或洩露任何答案。若圖中只有中文或沒有可辨文字，請回傳 {\"translation\": \"NONE\"}。",
+                    "你是香港歷史科圖像文字辨識與翻譯員（採用香港中學歷史科繁體中文標準譯名，例如 League of Nations→國際聯盟、CHINA→中國、Hitler→希特拉、Stalin→史太林、Churchill→邱吉爾）。請細看附圖，逐一辨識圖中清楚可辨的所有外文文字：主標題、副標題與圖說、物件標籤、對話氣泡、國家／人物／機構名稱、日期年份、地圖標註、圖表標題與軸標、數值與單位、註腳及口號標語。請輸出 JSON：{\"translation\": \"原文：繁體中文譯文（位置）\", \"callouts\": [{\"originalText\": \"...\", \"translation\": \"...\", \"objectLocation\": \"具體物件／方位\", \"textRole\": \"title|heading|caption|object-label|speech-bubble|entity-name|date|map-label|chart-label|number-unit|footnote|slogan\", \"ocrConfidence\": \"high|medium|low\", \"translationConfidence\": \"high|medium|low\", \"confidence\": \"high|medium|low\"}]}。無法辨認的文字切勿猜測，應保留原文並將 ocrConfidence 設為 \"low\"。嚴禁解釋象徵、人物態度或洩露答案。若圖中只有中文或沒有可辨外文，請回傳 {\"translation\": \"NONE\", \"callouts\": []}。",
                 },
                 {
                   role: "user",
-                  content: `歷史圖像標題：${sourceTitle}\n請逐項列出圖中英文／外文標籤及繁體中文譯文。`,
+                  content: `歷史圖像標題：${sourceTitle}\n請完整辨識並逐項列出圖中所有英文／外文文字及香港繁體中文譯文，並註明位置與置信度。`,
                   images: [image],
                 },
               ];
@@ -2134,8 +2175,14 @@ export async function generateDbqPromptDraft(
                 v.provider === "openai-compatible"
                   ? await requestJsonCompletion(vOpts, translateMsgs, "dbq-image-translation")
                   : await requestGeminiJsonCompletion(vOpts, translateMsgs);
-              const payload = res.data as { translation?: unknown } | null;
-              return typeof payload?.translation === "string" ? payload.translation : undefined;
+              const payload = res.data as { translation?: unknown; callouts?: unknown } | null;
+              if (!payload) return undefined;
+              const translation =
+                typeof payload.translation === "string" ? payload.translation : undefined;
+              const callouts = Array.isArray(payload.callouts)
+                ? (payload.callouts as DbqSource["imageTextCallouts"])
+                : undefined;
+              return callouts ? { translation, callouts } : translation;
             },
           })
         : baseSources;
@@ -2147,7 +2194,7 @@ export async function generateDbqPromptDraft(
     } catch (error) {
       console.warn("[dbq-generator] LLM generation failed, falling back to deterministic:", error);
       logLlmUsage({
-        requestType: "essay-generation",
+        requestType: "dbq-generation",
         provider: usedVision ? config.visionLlm.provider : config.llm.provider,
         model: usedVision ? config.visionLlm.model : config.llm.model,
         topicId: topic.id,
@@ -2171,15 +2218,43 @@ export async function generateDbqPromptDraft(
     }
   }
 
-  // 確保教師指定或自動選取的圖像／表格／圖表資產準確掛載於資料陣列（即使 LLM 遺漏欄位或走後備模板）
+  // 確保教師指定或自動選取的圖像／表格／圖表資產準確掛載於資料陣列（即使 LLM 遺漏欄位或走後備模板），
+  // 並明確區分已核實史料與 AI 創作情境（AI 創作永不得標示為真實一手史料）。
+  const mergedSources = applyNonTextDirectivesToSources(
+    draftData.sources,
+    nonTextDirectives,
+    examSpec.sourceCountMax,
+  ).map((source, idx) => {
+    if (source.sourceAuthenticity) return source;
+    const directive = nonTextDirectives.find((item) => item.slotIndex === idx);
+    if (directive) {
+      const origin = directive.fromVerifiedLibrary
+        ? ("verified-archival-source" as const)
+        : ("verified-published-source" as const);
+      return { ...source, sourceAuthenticity: origin };
+    }
+    return {
+      ...source,
+      sourceAuthenticity: "ai-reconstruction" as const,
+      sourceNote:
+        source.sourceNote?.trim() ||
+        "AI 輔助創作的歷史教學情境，並非真實一手歷史文件。",
+    };
+  });
   draftData = {
     ...draftData,
-    sources: applyNonTextDirectivesToSources(
-      draftData.sources,
-      nonTextDirectives,
-      examSpec.sourceCountMax,
-    ),
+    sources: mergedSources,
   };
+  if (
+    mergedSources.some((s) => s.sourceAuthenticity === "ai-reconstruction") &&
+    draftData.subQuestions.some((sq) =>
+      /真偽|可信|原作者意圖|一手史料|史料價值/.test(sq.question),
+    )
+  ) {
+    warnings.push(
+      "部分資料為「AI 創作歷史情境（非真實史料）」，請勿要求學生評估其原作者意圖或一手真偽。",
+    );
+  }
 
   // 為所有分題補上微技能標籤，令題庫可按 DBQ_SUB_SKILLS 篩選及覆蓋統計
   draftData = {

@@ -64,6 +64,7 @@ interface DbqAttemptRow {
   prompt_id: string;
   status: string;
   answers_json: string;
+  inquiry_notes_json?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -184,6 +185,9 @@ function mapAttempt(row: DbqAttemptRow): DbqAttemptRecord {
     promptId: row.prompt_id,
     status: row.status as DbqAttemptRecord["status"],
     answers: parseJson<Record<string, string>>(row.answers_json, {}),
+    inquiryNotes: row.inquiry_notes_json
+      ? parseJson<Record<string, string>>(row.inquiry_notes_json, {})
+      : {},
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -651,16 +655,28 @@ export function saveDbqAttemptDraft(input: {
   attemptId: string;
   learnerId: string;
   answers: Record<string, string>;
+  inquiryNotes?: Record<string, string>;
 }): DbqAttemptRecord | null {
   const db = getDb();
   const existing = getDbqAttemptById(input.attemptId);
   if (!existing || existing.learnerId !== input.learnerId) return null;
   const now = nowIso();
-  db.prepare("UPDATE dbq_attempts SET answers_json = ?, updated_at = ? WHERE id = ?").run(
-    JSON.stringify(input.answers),
-    now,
-    input.attemptId,
-  );
+  if (input.inquiryNotes !== undefined) {
+    db.prepare(
+      "UPDATE dbq_attempts SET answers_json = ?, inquiry_notes_json = ?, updated_at = ? WHERE id = ?",
+    ).run(
+      JSON.stringify(input.answers),
+      JSON.stringify(input.inquiryNotes),
+      now,
+      input.attemptId,
+    );
+  } else {
+    db.prepare("UPDATE dbq_attempts SET answers_json = ?, updated_at = ? WHERE id = ?").run(
+      JSON.stringify(input.answers),
+      now,
+      input.attemptId,
+    );
+  }
   return getDbqAttemptById(input.attemptId);
 }
 

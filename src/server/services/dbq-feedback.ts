@@ -262,9 +262,10 @@ export function runDeterministicDbqFeedback(input: {
     const normAnswer = normalizeText(answer);
     const requiresKnowledge = subRequiresKnowledge(sub, prompt);
     const hasSourceCue = /資料|引文|指出|反映|可見|「|『|寫道|提及|顯示|列出|圖中|漫畫|數據|表內|表中|上表|下表|根據/.test(answer);
+    // 不再以空泛連接詞（「因為／由於／因此／影響／然而」）充當「個人所知史實」證據
     const hasKnowledgeCue =
       hasSpecificExampleEvidence(answer) ||
-      /年|史實|因為|由於|例如|譬如|因此|影響|然而|中世紀|文藝復興|工業革命|冷戰|就我所知|個人所知|改革開放|馬歇爾|柏林|凡爾賽|國聯|聯合國/.test(answer);
+      /(?:\d{3,4}\s*年|史實|例如|譬如|中世紀|文藝復興|工業革命|冷戰|就我所知|個人所知|改革開放|馬歇爾|柏林|凡爾賽|國聯|聯合國)/.test(answer);
     const verbatim = detectVerbatimSourceCopy(answer, prompt);
 
     const hitPoints: string[] = [];
@@ -1179,7 +1180,7 @@ export async function evaluateDbqSubmission(input: {
         .join("; ");
       console.warn("[dbq-feedback] LLM JSON schema validation failed:", issueSummary);
       logLlmUsage({
-        requestType: "essay-feedback",
+        requestType: "dbq-feedback",
         provider: usedVision ? config.visionLlm.provider : config.llm.provider,
         model: usedVision ? config.visionLlm.model : config.llm.model,
         topicId: input.prompt.topicId,
@@ -1193,21 +1194,30 @@ export async function evaluateDbqSubmission(input: {
         answers: input.answers,
         mode: "fallback",
       });
+      const guarded = applyDbqInjectionGuardrail(
+        {
+          ...fallbackFeedback,
+          ...(groundingSources.length > 0 ? { groundingSources } : {}),
+        },
+        input.prompt,
+        input.answers,
+      ).feedback;
       return {
-        feedback: applyDbqInjectionGuardrail(
-          {
-            ...fallbackFeedback,
-            ...(groundingSources.length > 0 ? { groundingSources } : {}),
-          },
-          input.prompt,
-          input.answers,
-        ).feedback,
+        feedback: {
+          ...guarded,
+          totalScore: 0,
+          subFeedbacks: guarded.subFeedbacks.map((sf) => ({ ...sf, score: 0 })),
+          summary:
+            "AI 批改服務回應格式異常，系統已暫緩發放評分，不以關鍵詞規則估算分數。請稍後重試提交。",
+          disclaimer:
+            "AI 批改暫時不可用；本頁未發放任何分數，僅保留基本提示，請稍後重試。",
+        },
         provider: "fallback",
       };
     }
 
     logLlmUsage({
-      requestType: "essay-feedback",
+      requestType: "dbq-feedback",
       provider: usedVision ? config.visionLlm.provider : config.llm.provider,
       model: usedVision ? config.visionLlm.model : config.llm.model,
       topicId: input.prompt.topicId,
@@ -1233,7 +1243,7 @@ export async function evaluateDbqSubmission(input: {
   } catch (err) {
     console.warn("[dbq-feedback] LLM evaluation failed, falling back to deterministic:", err);
     logLlmUsage({
-      requestType: "essay-feedback",
+      requestType: "dbq-feedback",
       provider: usedVision ? config.visionLlm.provider : config.llm.provider,
       model: usedVision ? config.visionLlm.model : config.llm.model,
       topicId: input.prompt.topicId,
@@ -1249,15 +1259,24 @@ export async function evaluateDbqSubmission(input: {
     answers: input.answers,
     mode: "fallback",
   });
+  const guardedFallback = applyDbqInjectionGuardrail(
+    {
+      ...fallbackFeedback,
+      ...(groundingSources.length > 0 ? { groundingSources } : {}),
+    },
+    input.prompt,
+    input.answers,
+  ).feedback;
   return {
-    feedback: applyDbqInjectionGuardrail(
-      {
-        ...fallbackFeedback,
-        ...(groundingSources.length > 0 ? { groundingSources } : {}),
-      },
-      input.prompt,
-      input.answers,
-    ).feedback,
+    feedback: {
+      ...guardedFallback,
+      totalScore: 0,
+      subFeedbacks: guardedFallback.subFeedbacks.map((sf) => ({ ...sf, score: 0 })),
+      summary:
+        "AI 批改服務暫時未能連線，系統已暫緩發放評分，不以關鍵詞規則估算分數。請稍後重試提交。",
+      disclaimer:
+        "AI 批改暫時不可用；本頁未發放任何分數，僅保留基本提示，請稍後重試。",
+    },
     provider: "fallback",
   };
 }

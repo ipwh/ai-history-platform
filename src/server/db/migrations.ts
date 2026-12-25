@@ -1900,6 +1900,33 @@ export const MIGRATIONS: Migration[] = [
       `CREATE INDEX IF NOT EXISTS idx_dbq_assets_sha256 ON dbq_assets(content_sha256)`,
     ],
   },
+  {
+    id: "0043-ai-verification-and-dbq-enhancements",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS ai_verification_logs (
+        id TEXT PRIMARY KEY,
+        content_type TEXT NOT NULL,
+        content_id TEXT NOT NULL,
+        content_revision INTEGER,
+        status TEXT NOT NULL,
+        source_ids_json TEXT NOT NULL,
+        source_urls_json TEXT NOT NULL,
+        checks_performed_json TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model TEXT,
+        prompt_version TEXT,
+        confidence REAL,
+        uncertainty TEXT,
+        contradictions_json TEXT NOT NULL,
+        disposition TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_ai_verification_content
+         ON ai_verification_logs(content_type, content_id, created_at DESC)`,
+      `ALTER TABLE dbq_attempts ADD COLUMN inquiry_notes_json TEXT`,
+    ],
+  },
 ];
 
 export function runMigrations(db: DatabaseSync): void {

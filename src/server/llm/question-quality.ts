@@ -16,6 +16,7 @@
  */
 import type { QuestionType } from "../../lib/types";
 import { chronologyGivenAwayReason } from "./chronology-stem";
+import { verifyMcqQuality } from "./mcq-verifier";
 import { normalizeForMatch, splitSentences } from "../materials/text-utils";
 import { analyseOptionQuality } from "../quality/option-quality";
 import {
@@ -24,7 +25,7 @@ import {
   type MaterialDimension,
   type MaterialLimitationCode,
 } from "./material-analysis";
-import type { MaterialUnit } from "./provider";
+import type { MaterialUnit, QuestionStage } from "./provider";
 
 export type QualityIssueCode =
   | "ambiguous-options"
@@ -34,6 +35,14 @@ export type QualityIssueCode =
   | "stem-answer-type-mismatch"
   | "answer-in-stem"
   | "chronology-given-away"
+  | "chronology-options-leak"
+  | "ambiguous-stem-reference"
+  | "double-negative-stem"
+  | "cause-consequence-mismatch"
+  | "multiple-defensible-options"
+  | "no-correct-answer"
+  | "explanation-contradicts-answer"
+  | "stage-curriculum-mismatch"
   | "answer-not-in-material"
   | "explanation-unsupported"
   | "copied-source"
@@ -997,6 +1006,7 @@ export function checkQuestionQuality(
   candidate: QualityCandidate,
   units: MaterialUnit[],
   analysis?: MaterialAnalysis,
+  options?: { stage?: QuestionStage },
 ): QualityResult {
   const issues: QualityIssue[] = [];
   const blocking = (code: QualityIssueCode, message: string): void => {
@@ -1176,6 +1186,39 @@ export function checkQuestionQuality(
     });
     for (const finding of optionQuality.findings) {
       note(finding.code, finding.message, "warning");
+    }
+
+    // 獨立 MCQ 品質驗證器（Fail-Closed）：將未重複的明確缺陷或歧義匯入品質閘門結果，
+    // 確鑿缺陷標記為 blocking（reject），語義歧義標記為 uncertain（暫緩自動發布）。
+    const verified = verifyMcqQuality(
+      {
+        question: candidate.question,
+        options: candidate.options,
+        correctAnswer: candidate.correctAnswer,
+        explanation: candidate.explanation,
+        sourceExcerpt: candidate.sourceExcerpt,
+        sourceBlockIds: candidate.sourceBlockIds,
+      },
+      { units, stage: options?.stage },
+    );
+    const existingCodes = new Set(issues.map((issue) => issue.code));
+    for (const finding of verified.findings) {
+      if (
+        finding.code === "answer-leak-in-stem" ||
+        finding.code === "option-overlap" ||
+        finding.code === "unsupported-year" ||
+        finding.code === "missing-source-excerpt"
+      ) {
+        continue;
+      }
+      if (!existingCodes.has(finding.code)) {
+        issues.push({
+          code: finding.code,
+          message: finding.message,
+          severity: finding.severity,
+        });
+        existingCodes.add(finding.code);
+      }
     }
   }
 

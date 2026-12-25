@@ -1486,7 +1486,12 @@ export function messageUsesTopicVocabulary(
     .map(({ term }) => term);
   if (terms.length === 0) return false;
 
-  return blocksCoverTerms(listTutorCandidateBlocks(topicId), terms, minBlocks);
+  const distributable = listStudentDistributableDocumentIds();
+  if (distributable.size === 0) return false;
+  const blocks = listTutorCandidateBlocks(topicId).filter((block) =>
+    distributable.has(block.documentId),
+  );
+  return blocksCoverTerms(blocks, terms, minBlocks);
 }
 
 function blocksCoverTerms(
@@ -1526,9 +1531,13 @@ export function messageUsesAnyCourseVocabulary(
   const topics = loadTutorCurriculumIndex().topics.map((topic) => topic.id);
   if (topics.length === 0) return { matched: false, topicIds: [] };
 
+  const distributable = listStudentDistributableDocumentIds();
+  if (distributable.size === 0) return { matched: false, topicIds: [] };
+
   const totals = new Map<string, number>();
   const matched = new Map<string, { blocks: number; terms: Set<string> }>();
   for (const block of listTutorCandidateBlocks(topics)) {
+    if (!distributable.has(block.documentId)) continue;
     const topicId = block.topicId;
     if (!topicId) continue;
     totals.set(topicId, (totals.get(topicId) ?? 0) + 1);
@@ -1713,12 +1722,15 @@ const NOT_COVERED_SCAN_MAX_CHARS = 60;
  *     隱藏仍然相關的教材節錄。
  */
 export function answerDeclaresNotCovered(answer: string): boolean {
-  const firstSentence = answer.split(/[。！？!?\n]/, 1)[0] ?? "";
+  // 2026-11-16.1 起回覆開首會獨立一行輸出「【核心知識】」，原本 split(/\n/, 1) 只看到標題
+  // 本身而漏檢下一行的「校本教材找不到這部分的內容」。這裡先剝離前置 `【…】` 標題行，
+  // 再按原有規則只檢查第一句（至第一個。！？!? 或換行，最多 60 字），避免後半段局部
+  // 補充誤觸整篇降級。
+  const withoutLeadingHeader = answer
+    .trimStart()
+    .replace(/^(?:【[^】]+】\s*\r?\n+)+/, "");
+  const firstSentence = withoutLeadingHeader.split(/[。！？!?\n]/, 1)[0] ?? "";
   const opening = firstSentence.slice(0, NOT_COVERED_SCAN_MAX_CHARS);
-  // 2026-11-06：原本的「沒有／未」是無條件匹配，連「教材片段**並沒有把**革命寫成
-  // 加稅後立即爆發」這種**更正學生前提**的開場都算成「找不到教材」，令明明有四段
-  // 教材依據的回覆被降級成「未找到教材依據」並隱藏出處（實測個案）。現在只認
-  // 「找不到／沒有提及／未涵蓋／未見」等**指向涵蓋範圍**的寫法。
   const COVERAGE_DENIAL =
     /(?:教材|課本|教科書|筆記)[^。\n]{0,10}(?:找不到|不見|未見|(?:沒有|並未|並無|未)(?:提及|提到|涵蓋|相關|內容|交代|說明|記載|記錄|列出|寫到|講到))/;
   return COVERAGE_DENIAL.test(opening) || /(?:片段|教材)[^。\n]{0,6}未見/.test(opening);
@@ -2338,11 +2350,25 @@ const TUTOR_HOMEWORK_GUARD_STANDARD =
 const TUTOR_HOMEWORK_GUARD_DEEP =
   "【作業支援】不可提供可直接提交的完整作業答案，亦不可代寫整篇 DSE 論述題、範文或完整駁論段；但本回合容許較完整的示範論述框架（分析角度、正反論據方向、有條件的判斷示範），並必須：① 結尾用一句說明這是示範框架，不可直接提交為作業；② 留下最少一個由學生自行完成的環節（例如選定立場、補上教材史實、改寫成自己的文字）；③ 不可寫成一篇已完成的文章，如屬高中論述練習可提醒學生到「DSE 論述自學工作坊」親自撰寫。";
 
-const TUTOR_LEARNING_LOOP_PROMPT = [
-  "【核心知識卡與自我檢查】只適用於意思清楚、需要實質歷史回答的提問；簡單寒暄、澄清、離題回覆及自我檢查作答回饋不套用。",
-  "回覆最前先獨立輸出「【核心知識】」一行，下一行用 1 至 3 句直接回答問題的核心，讓初中學生先掌握必要概念或史實。只可使用本回合有依據的內容；教材只部分支持時要指出限制，找不到時按教材規則標明一般歷史知識。不要在卡片內寫成可直接提交的完整作業答案。",
-  "核心知識卡後留一空行，再按本回合的回覆結構補充分析；不要逐字重複核心知識卡。",
-  "實質回答末段另輸出「【自我檢查題】」一行，下一行只提出一條初中程度、可用本回覆及其教材依據作答的開放式問題；不附答案、提示或分數。題目不可要求學生記憶教材片段未交代的細節。",
+function buildTutorLearningLoopPrompt(isSenior: boolean): string {
+  const stageLabel = isSenior ? "高中（中四至中六／HKDSE）" : "初中（中一至中三）";
+  const selfCheckGuidance = isSenior
+    ? "實質回答末段另輸出「【自我檢查題】」一行，下一行只提出一條高中／HKDSE 程度、要求比較、因果推論或證據評價的開放式問題；不附答案、提示或分數。題目不可要求學生記憶教材片段未交代的細節。"
+    : "實質回答末段另輸出「【自我檢查題】」一行，下一行只提出一條初中程度、可用本回覆及其教材依據作答的開放式問題；不附答案、提示或分數。題目不可要求學生記憶教材片段未交代的細節。";
+  return [
+    "【核心知識卡與自我檢查】只適用於意思清楚、需要實質歷史回答的提問；簡單寒暄、澄清、離題回覆及自我檢查作答回饋不套用。",
+    `回覆最前先獨立輸出「【核心知識】」一行，下一行用 1 至 3 句直接回答問題的核心，讓${stageLabel}學生先掌握必要概念或史實。只可使用本回合有依據的內容；教材只部分支持時要指出限制，找不到時按教材規則標明一般歷史知識。不要在卡片內寫成可直接提交的完整作業答案。`,
+    "核心知識卡後留一空行，再按本回合的回覆結構補充分析；不要逐字重複核心知識卡。",
+    selfCheckGuidance,
+  ].join("\n");
+}
+
+const TUTOR_REASONING_STANDARDS_PROMPT = [
+  "【歷史知識區分與解答要求】",
+  "• 必須清楚區分：① 已確立史實、② 校本教材直接支持的內容、③ 外部白名單參考、④ 歷史詮釋與觀點、⑤ 仍具爭議或不確定的說法。",
+  "• 定義類問題：須說明概念含義、歷史背景、所屬時期、主要特徵、歷史意義及常見誤解，不可只重複名詞。",
+  "• 因果類問題：須區分背景條件、導火線／即時觸發、短期原因、長期結構性原因、後果，並避免將時間先後混同為因果關係。",
+  "• 爭議性課題：須並陳對立詮釋、各自支持的證據、證據限制及有條件判斷，不可把單一觀點說成絕對定論。",
 ].join("\n");
 
 const TUTOR_SELF_CHECK_FEEDBACK_PROMPT = [
@@ -2429,8 +2455,14 @@ export function buildTutorSystemPrompt(input: {
    * 明確要求「仍然作答並標明一般歷史知識」，而不是拒絕或假裝有教材依據。
    */
   answerability?: TutorAnswerabilityDecision;
+  /** 學生年級層級（1–3 初中、4 高中）；用來區分提示語體與提問難度 */
+  studentLevel?: number | null;
 }): string {
   const depth: TutorReplyDepth = input.depth ?? "standard";
+  const isSenior =
+    (input.studentLevel !== null && input.studentLevel !== undefined && input.studentLevel >= 4) ||
+    (input.grounding.topicId?.startsWith("hs-") ?? false) ||
+    (input.goalTopicId?.startsWith("hs-") ?? false);
   const sections: string[] = [TUTOR_BASE_SYSTEM_PROMPT];
   sections.push(
     depth === "standard" ? TUTOR_HOMEWORK_GUARD_STANDARD : TUTOR_HOMEWORK_GUARD_DEEP,
@@ -2438,7 +2470,8 @@ export function buildTutorSystemPrompt(input: {
   // 固定短結構（2026-11-01）：令回覆長度及形狀可預期，也令學生知道下一步可以做甚麼。
   // 只約束「歷史問題」的回覆；簡單確認或寒暄不強制套用，避免变成公式化廢話。
   sections.push(TUTOR_REPLY_STRUCTURES[depth]);
-  sections.push(TUTOR_LEARNING_LOOP_PROMPT, TUTOR_SELF_CHECK_FEEDBACK_PROMPT);
+  sections.push(TUTOR_REASONING_STANDARDS_PROMPT);
+  sections.push(buildTutorLearningLoopPrompt(isSenior), TUTOR_SELF_CHECK_FEEDBACK_PROMPT);
   if (depth !== "standard") sections.push(TUTOR_ANALYSIS_DIMENSIONS);
   // 可答性政策（Sprint 29）：必須先於教材片段出現，令「教材找不到也要作答」的
   // 指示不會被後面的片段規則蓋過。A 狀態不另加區塊（既有片段規則已足夠）。
@@ -2512,7 +2545,10 @@ export function buildTutorSystemPrompt(input: {
             passage.topicTitle !== undefined
               ? ` 課題="${passage.topicTitle}" 課題ID="${passage.topicId}"`
               : "";
-          return `<教材 編號="${index + 1}"${topicAttributes} 出處="${passage.documentLabel} ${passage.location}">\n${passage.promptText}\n</教材>`;
+          const safePromptText = passage.promptText
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+          return `<教材 編號="${index + 1}"${topicAttributes} 出處="${passage.documentLabel} ${passage.location}">\n${safePromptText}\n</教材>`;
         },
       )
       .join("\n");

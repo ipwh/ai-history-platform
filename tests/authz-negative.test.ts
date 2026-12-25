@@ -437,6 +437,12 @@ const ROUTES: RouteCase[] = [
     load: () => import("@/app/api/teacher/essays/analytics/route"),
   },
   {
+    target: "GET /api/teacher/analytics",
+    method: "GET",
+    adminOnly: false,
+    load: () => import("@/app/api/teacher/analytics/route"),
+  },
+  {
     target: "POST /api/teacher/essays/submissions/[submissionId]/note",
     method: "POST",
     adminOnly: false,
@@ -750,6 +756,7 @@ const PUBLIC_API_ROUTES = new Set([
   "POST /api/handwriting/ocr",
   // DBQ 資料回應題工作坊（學生端僅取得已發布題組與已發布題組圖片資產，不暴露教師評改要點；見 tests/dbq-workshop.test.ts 及 tests/dbq-import-and-calibration.test.ts）
   "GET /api/dbq/assets/[assetId]",
+  "GET /api/dbq/records",
   "GET /api/dbq/prompts",
   "GET /api/dbq/prompts/[promptId]",
   "POST /api/dbq/generate",

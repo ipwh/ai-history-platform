@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  DBQ_IMAGE_TEXT_ROLE_LABELS,
   DBQ_SKILL_META,
   DBQ_SOURCE_TYPE_LABELS,
   DBQ_STAGE_LABELS,
@@ -12,7 +13,10 @@ import {
   type DbqPromptPublic,
   type DbqSubmissionRecord,
 } from "@/lib/dbq-types";
-import { resolveDbqSourceDisplay } from "@/lib/dbq-source-display";
+import {
+  resolveDbqSourceAuthenticity,
+  resolveDbqSourceDisplay,
+} from "@/lib/dbq-source-display";
 import { DBQ_STRATEGY_MICRO_CARDS } from "@/lib/history-scaffolds";
 import { api, getLearnerId } from "@/lib/api-client";
 import { DbqSourceChartView } from "@/components/DbqSourceChart";
@@ -46,6 +50,9 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
     url: string;
     alt: string;
     translation?: string;
+    callouts?: NonNullable<DbqPromptPublic["sources"][number]["imageTextCallouts"]>;
+    imageTextStatus?: DbqPromptPublic["sources"][number]["imageTextStatus"];
+    authenticityLabel?: string;
   } | null>(null);
   const [failedImageUrls, setFailedImageUrls] = useState<Record<string, boolean>>({});
   const [inquiryNotes, setInquiryNotes] = useState<Record<string, string>>({});
@@ -65,6 +72,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
         setAttempt(data.attempt);
         setSubmissions(data.submissions);
         setAnswers(data.attempt.answers ?? {});
+        setInquiryNotes(data.attempt.inquiryNotes ?? {});
         setFailedImageUrls({});
         setLoading(false);
       })
@@ -97,16 +105,32 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
     if (!attempt) return;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      void persistDraft(attempt.id, next);
+      void persistDraft(attempt.id, next, inquiryNotes);
     }, 1800);
   }
 
-  async function persistDraft(attemptId: string, nextAnswers: Record<string, string>) {
+  function handleInquiryNoteChange(sourceLabel: string, value: string) {
+    const nextNotes = { ...inquiryNotes, [sourceLabel]: value };
+    setInquiryNotes(nextNotes);
+    setSaveNotice("編輯中…");
+    if (!attempt) return;
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      void persistDraft(attempt.id, answers, nextNotes);
+    }, 1800);
+  }
+
+  async function persistDraft(
+    attemptId: string,
+    nextAnswers: Record<string, string>,
+    nextInquiryNotes: Record<string, string> = inquiryNotes,
+  ) {
     setSaving(true);
     try {
       const learnerId = getLearnerId();
       await api.patch(`/api/dbq/attempts/${encodeURIComponent(attemptId)}`, {
         answers: nextAnswers,
+        inquiryNotes: nextInquiryNotes,
         learnerId,
       });
       setSaveNotice("已自動儲存草稿");
@@ -226,6 +250,28 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                     </span>
                   </div>
                   <h2 className="text-sm font-bold">{src.title}</h2>
+                  {(() => {
+                    const authenticity = resolveDbqSourceAuthenticity(src);
+                    const badgeClass = authenticity.isAiReconstruction
+                      ? "border-amber-300 bg-amber-100 text-amber-950"
+                      : authenticity.isVerified
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                        : "border-slate-200 bg-slate-100 text-slate-700";
+                    return (
+                      <div className="space-y-1">
+                        <span
+                          className={`inline-block rounded-full border px-2 py-0.5 text-[11px] font-semibold ${badgeClass}`}
+                        >
+                          {authenticity.label}
+                        </span>
+                        {authenticity.isAiReconstruction && authenticity.disclosure && (
+                          <p className="rounded-lg border border-amber-200 bg-amber-50/90 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-950">
+                            ⚠️ {authenticity.disclosure}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                   {display.showImage ? (
                     <div className="space-y-1">
                       <button
@@ -234,9 +280,14 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                           setLightboxImage({
                             url: src.imageUrl!,
                             alt: display.imageAltText,
+                            authenticityLabel: resolveDbqSourceAuthenticity(src).label,
                             ...(display.showImageTextTranslation && src.imageTextTranslation
                               ? { translation: src.imageTextTranslation }
                               : {}),
+                            ...(src.imageTextCallouts && src.imageTextCallouts.length > 0
+                              ? { callouts: src.imageTextCallouts }
+                              : {}),
+                            ...(src.imageTextStatus ? { imageTextStatus: src.imageTextStatus } : {}),
                           })
                         }
                         className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-left"
@@ -298,12 +349,65 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                   {display.showContent && (
                     <p className="whitespace-pre-line text-sm leading-relaxed">{src.content}</p>
                   )}
-                  {display.showImageTextTranslation && (
+                  {(display.showImageTextTranslation ||
+                    (src.imageTextCallouts && src.imageTextCallouts.length > 0) ||
+                    (display.isImageSource && src.imageTextStatus === "missing-translation")) && (
                     <div className="rounded-lg border border-sky-200 bg-sky-50/75 px-3 py-2 text-xs leading-relaxed text-sky-950">
                       <p className="font-semibold text-sky-900">
                         🔤 圖中英文／外文標籤中譯對照：
                       </p>
-                      <p className="mt-0.5 whitespace-pre-line">{src.imageTextTranslation}</p>
+                      {src.imageTextStatus === "missing-translation" &&
+                        !src.imageTextTranslation &&
+                        (!src.imageTextCallouts || src.imageTextCallouts.length === 0) && (
+                          <p className="mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-950">
+                            部分圖像文字尚未完成中譯核對，請先以原圖為準。
+                          </p>
+                        )}
+                      {src.imageTextTranslation && (
+                        <p className="mt-0.5 whitespace-pre-line break-words">{src.imageTextTranslation}</p>
+                      )}
+                      {src.imageTextCallouts && src.imageTextCallouts.length > 0 && (
+                        <ul className="mt-1.5 space-y-1">
+                          {src.imageTextCallouts.map((callout, cIdx) => {
+                            const isUncertain =
+                              callout.confidence === "low" ||
+                              callout.ocrConfidence === "low" ||
+                              callout.translationConfidence === "low" ||
+                              callout.verificationStatus === "uncertain" ||
+                              callout.verificationStatus === "pending-verification";
+                            return (
+                              <li
+                                key={`${callout.originalText}-${callout.objectLocation}-${cIdx}`}
+                                className="flex min-w-0 flex-wrap items-center gap-1.5 rounded border border-sky-200/80 bg-white/80 px-2 py-1 text-[11px] break-words"
+                              >
+                                {callout.textRole && (
+                                  <span className="rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-600">
+                                    {DBQ_IMAGE_TEXT_ROLE_LABELS[callout.textRole]}
+                                  </span>
+                                )}
+                                <span className="break-words font-semibold text-slate-900">
+                                  {callout.originalText}
+                                </span>
+                                <span className="text-slate-500">→</span>
+                                <span className="break-words font-bold text-sky-900">
+                                  {callout.translation}
+                                </span>
+                                <span className="break-words text-slate-600">
+                                  （{callout.objectLocation}）
+                                </span>
+                                {isUncertain && (
+                                  <span className="rounded bg-amber-100 px-1 text-amber-900">
+                                    原文模糊／譯註待覆核
+                                  </span>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                      <p className="mt-1.5 text-[10px] text-slate-600">
+                        註：譯註僅協助閱讀原圖外文，不改變原圖內容，亦不代表史料真實性或出處已獲核實。
+                      </p>
                     </div>
                   )}
                   {src.sourceNote && (display.showChart || display.showTable) && (
@@ -347,10 +451,7 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
                       placeholder="摘錄關鍵事件、數據或立場…"
                       value={inquiryNotes[step.sourceLabel] ?? ""}
                       onChange={(e) =>
-                        setInquiryNotes((prev) => ({
-                          ...prev,
-                          [step.sourceLabel]: e.target.value,
-                        }))
+                        handleInquiryNoteChange(step.sourceLabel, e.target.value)
                       }
                     />
                   </label>
@@ -687,7 +788,14 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-bold text-slate-800">{lightboxImage.alt}</p>
+              <div>
+                <p className="text-sm font-bold text-slate-800">{lightboxImage.alt}</p>
+                {lightboxImage.authenticityLabel && (
+                  <p className="text-[11px] font-medium text-slate-600">
+                    {lightboxImage.authenticityLabel}
+                  </p>
+                )}
+              </div>
               <button
                 type="button"
                 className="btn btn-sm"
@@ -702,12 +810,65 @@ export function DbqWorkbenchView({ promptId }: { promptId: string }) {
               alt={lightboxImage.alt}
               className="max-h-[68vh] w-auto object-contain"
             />
-            {lightboxImage.translation && (
-              <div className="rounded-lg border border-sky-200 bg-sky-50/90 px-3 py-2 text-xs leading-relaxed text-sky-950">
+            {(lightboxImage.translation ||
+              (lightboxImage.callouts && lightboxImage.callouts.length > 0) ||
+              lightboxImage.imageTextStatus === "missing-translation") && (
+              <div className="max-h-[24vh] overflow-y-auto rounded-lg border border-sky-200 bg-sky-50/90 px-3 py-2 text-xs leading-relaxed text-sky-950">
                 <p className="font-semibold text-sky-900">
                   🔤 圖中英文／外文標籤中譯對照：
                 </p>
-                <p className="mt-0.5 whitespace-pre-line">{lightboxImage.translation}</p>
+                {lightboxImage.imageTextStatus === "missing-translation" &&
+                  !lightboxImage.translation &&
+                  (!lightboxImage.callouts || lightboxImage.callouts.length === 0) && (
+                    <p className="mt-1 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] text-amber-950">
+                      部分圖像文字尚未完成中譯核對，請先以原圖為準。
+                    </p>
+                  )}
+                {lightboxImage.translation && (
+                  <p className="mt-0.5 whitespace-pre-line break-words">{lightboxImage.translation}</p>
+                )}
+                {lightboxImage.callouts && lightboxImage.callouts.length > 0 && (
+                  <ul className="mt-1.5 space-y-1">
+                    {lightboxImage.callouts.map((callout, cIdx) => {
+                      const isUncertain =
+                        callout.confidence === "low" ||
+                        callout.ocrConfidence === "low" ||
+                        callout.translationConfidence === "low" ||
+                        callout.verificationStatus === "uncertain" ||
+                        callout.verificationStatus === "pending-verification";
+                      return (
+                        <li
+                          key={`lb-${callout.originalText}-${callout.objectLocation}-${cIdx}`}
+                          className="flex min-w-0 flex-wrap items-center gap-1.5 rounded border border-sky-200/80 bg-white px-2 py-1 text-[11px] break-words"
+                        >
+                          {callout.textRole && (
+                            <span className="rounded bg-slate-100 px-1 py-0.5 text-[10px] font-medium text-slate-600">
+                              {DBQ_IMAGE_TEXT_ROLE_LABELS[callout.textRole]}
+                            </span>
+                          )}
+                          <span className="break-words font-semibold text-slate-900">
+                            {callout.originalText}
+                          </span>
+                          <span className="text-slate-500">→</span>
+                          <span className="break-words font-bold text-sky-900">
+                            {callout.translation}
+                          </span>
+                          <span className="break-words text-slate-600">
+                            （{callout.objectLocation}）
+                          </span>
+                          {isUncertain && (
+                            <span className="rounded bg-amber-100 px-1 text-amber-900">
+                              原文模糊／譯註待覆核
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                <p className="mt-1.5 text-[10px] text-slate-600">
+                  註：譯註僅協助閱讀原圖外文，不改變原圖內容，亦不代表史料真實性或出處已獲核實。
+                </p>
               </div>
             )}
           </div>

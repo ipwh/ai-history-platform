@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { requireStudentOrTeacher, requireTeacher } from "@/server/auth/guards";
+import { requireStudentOrTeacher, requireTeacher, resolveOptionalLearnerId } from "@/server/auth/guards";
 import { ApiRouteError, handleRoute, requireParam } from "@/server/http";
 import {
   getDbqAssetById,
   getDbqPromptInternal,
   isAssetInVerifiedMediaLibrary,
 } from "@/server/repositories/dbq";
-import { regenerateMissingCartoonAsset } from "@/server/services/dbq-cartoon-generator";
 import { readStoredFile } from "@/server/storage";
 
 export const runtime = "nodejs";
@@ -25,7 +24,7 @@ export async function GET(
     }
 
     // 嚴格隔離：若該圖片屬於已發布題組，或屬於已核實的校本史料庫，容許學生與教師存取；
-    // 否則（草稿／停用／未核實素材）嚴格只限教師／管理員存取。
+    // 學生個人 AI 生成之私人題組圖片只限建立者本人或教師／管理員存取（P3-1）。
     const verifiedMedia = isAssetInVerifiedMediaLibrary(asset.id);
     if (verifiedMedia) {
       await requireStudentOrTeacher(request);
@@ -34,16 +33,27 @@ export async function GET(
       if (!prompt || prompt.status !== "published") {
         await requireTeacher(request);
       } else {
-        await requireStudentOrTeacher(request);
+        const actor = await requireStudentOrTeacher(request);
+        const effectiveLearnerId =
+          actor.learnerId ??
+          (await resolveOptionalLearnerId(
+            request,
+            new URL(request.url).searchParams.get("learnerId"),
+          ));
+        if (
+          prompt.createdBy.startsWith("student:") &&
+          !actor.isTeacher &&
+          prompt.createdBy !== `student:${effectiveLearnerId}`
+        ) {
+          throw new ApiRouteError("無權存取其他學生的私人資料題圖片", 403);
+        }
       }
     } else {
       await requireTeacher(request);
     }
 
-    let bytes = await readStoredFile(asset.storageLocator);
-    if (!bytes && asset.promptId) {
-      bytes = await regenerateMissingCartoonAsset(asset);
-    }
+    // 避免在學生 GET 請求內觸發未計入配額的付費圖片生成（P1-2）。
+    const bytes = await readStoredFile(asset.storageLocator);
     if (!bytes) {
       throw new ApiRouteError("圖片檔案已遺失或尚未寫入儲存層", 404);
     }

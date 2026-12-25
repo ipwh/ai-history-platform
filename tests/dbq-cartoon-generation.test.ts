@@ -335,7 +335,17 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    // 1. 讀取題目時自動補繪漫畫
+    // 1. P1-2：學生 GET 讀取題目不會觸發未計入配額的付費圖片生成
+    const getBeforeRes = await getDbqPrompt(
+      new Request(`http://localhost:3000/api/dbq/prompts/${prompt.id}?learnerId=stu-demo`),
+      { params: Promise.resolve({ promptId: prompt.id }) },
+    );
+    expect(getBeforeRes.status).toBe(200);
+    expect(imageGenUrls).toHaveLength(0);
+
+    // 2. 明確呼叫伺服器端補繪函式後，GET 可正常回傳圖片資產
+    const genResult = await ensureDbqPromptCartoonImages(prompt.id);
+    expect(genResult.updated).toBe(true);
     const promptRes = await getDbqPrompt(
       new Request(`http://localhost:3000/api/dbq/prompts/${prompt.id}?learnerId=stu-demo`),
       { params: Promise.resolve({ promptId: prompt.id }) },
@@ -348,20 +358,17 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
     expect(imageGenUrls).toHaveLength(1);
     expect(visionCheckUrls).toHaveLength(1);
 
-    // 2. 模擬 Cloud Run 重啟後 /tmp 暫存檔遺失
+    // 3. 模擬 /tmp 暫存檔遺失：GET /api/dbq/assets 不應再觸發未計入配額的付費重繪（回傳 404）
     const assetRecord = getDbqAssetById(assetId)!;
     await removeStoredFile(assetRecord.storageLocator);
 
     const assetRes = await getDbqAsset(
-      new Request(`http://localhost:3000${imageUrl}`),
+      new Request(`http://localhost:3000${imageUrl}?learnerId=stu-demo`),
       { params: Promise.resolve({ assetId }) },
     );
-    expect(assetRes.status).toBe(200);
-    expect(assetRes.headers.get("Content-Type")).toBe("image/png");
-    const returnedBytes = Buffer.from(await assetRes.arrayBuffer());
-    expect(returnedBytes.byteLength).toBeGreaterThan(0);
-    expect(imageGenUrls).toHaveLength(2);
-    expect(visionCheckUrls).toHaveLength(2);
+    expect(assetRes.status).toBe(404);
+    expect(imageGenUrls).toHaveLength(1);
+    expect(visionCheckUrls).toHaveLength(1);
   });
 
   it("所有內建種子漫畫題均附有存在於 public/dbq-cartoons 的 SVG 圖檔，且 ensureStarterDbqPrompts 冪等回填舊資料庫", () => {
@@ -538,7 +545,7 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
 
     const updated = getDbqPromptInternal(prompt.id)!;
     const assetRes = await getDbqAsset(
-      new Request(`http://localhost:3000${updated.sources[0].imageUrl}`),
+      new Request(`http://localhost:3000${updated.sources[0].imageUrl}?learnerId=stu-fcac`),
       { params: Promise.resolve({ assetId: updated.sources[0].assetId! }) },
     );
     expect(assetRes.status).toBe(200);
@@ -673,6 +680,8 @@ describe("DBQ 政治漫畫自動生圖、冷啟動補繪與內建種子漫畫圖
     });
     vi.stubGlobal("fetch", fetchMock);
 
+    // P1-2：先由明確伺服器端補繪函式修復，再由 GET 讀取驗證學生呈現
+    await ensureDbqPromptCartoonImages("dbq_f87bc9fa6f594219");
     const res = await getDbqPrompt(
       new Request("http://localhost:3000/api/dbq/prompts/dbq_f87bc9fa6f594219?learnerId=stu-f87"),
       { params: Promise.resolve({ promptId: "dbq_f87bc9fa6f594219" }) },

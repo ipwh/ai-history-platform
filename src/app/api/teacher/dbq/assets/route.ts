@@ -9,9 +9,8 @@ import { resolveStorageProvider } from "@/server/storage";
 export const runtime = "nodejs";
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-const ALLOWED_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 
-function detectImageMime(buffer: Buffer, declaredType: string, fileName: string): string | null {
+function detectImageMime(buffer: Buffer): string | null {
   if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
     return "image/png";
   }
@@ -31,14 +30,7 @@ function detectImageMime(buffer: Buffer, declaredType: string, fileName: string)
   ) {
     return "image/webp";
   }
-  const normalized = declaredType.split(";")[0]?.trim().toLowerCase();
-  if (normalized === "image/jpg") return "image/jpeg";
-  if (normalized && ALLOWED_MIMES.has(normalized)) return normalized;
-  const lower = fileName.toLowerCase();
-  if (lower.endsWith(".png")) return "image/png";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  if (lower.endsWith(".webp")) return "image/webp";
-  if (lower.endsWith(".gif")) return "image/gif";
+  // Fail-closed：不再信任用戶端宣告的 Content-Type 或副檔名（P2-4）
   return null;
 }
 
@@ -72,7 +64,7 @@ export async function POST(request: Request) {
     }
 
     const bytes = Buffer.from(await file.arrayBuffer());
-    const mimeType = detectImageMime(bytes, file.type, file.name);
+    const mimeType = detectImageMime(bytes);
     if (!mimeType) {
       throw new ApiRouteError("只支援 PNG、JPG、WebP 或 GIF 圖片格式。", 400);
     }

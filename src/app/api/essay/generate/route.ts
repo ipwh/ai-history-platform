@@ -32,6 +32,8 @@ const studentGenerateEssaySchema = z.object({
 
 export async function POST(request: Request) {
   return handleRoute(async () => {
+    const { requireSignInBeforeBody } = await import("@/server/auth/guards");
+    await requireSignInBeforeBody(request);
     const body = await parseJsonBody(request, studentGenerateEssaySchema);
     const actor = await requireSeniorEssayAccess(request, body.learnerId);
 

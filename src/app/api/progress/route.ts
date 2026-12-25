@@ -9,6 +9,7 @@ import {
   listProgressTopics,
   sectionTitles,
 } from "@/server/services/learning-loop";
+import { buildHistoricalAbilityProfile } from "@/server/services/ability-profile";
 
 export const runtime = "nodejs";
 
@@ -30,6 +31,7 @@ export async function GET(request: Request) {
         topics: [],
         skills: [],
         review: { dueItems: [], dueCount: 0, dataIssues: 0 },
+        abilityProfile: null,
       });
     }
 
@@ -72,6 +74,7 @@ export async function GET(request: Request) {
       topics: topicSummaries,
       skills,
       review: { dueItems, dueCount: queue.dueCount, dataIssues: queue.dataIssues },
+      abilityProfile: buildHistoricalAbilityProfile(learnerId),
     });
   });
 }

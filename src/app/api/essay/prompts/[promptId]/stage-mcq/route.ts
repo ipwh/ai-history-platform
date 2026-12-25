@@ -4,8 +4,9 @@ import {
   getEssayPromptInternal,
   getPublishedEssayPromptForStudent,
 } from "@/server/repositories/essays";
+import { getCachedEssayStageMcq } from "@/server/repositories/essays";
 import { requireSeniorEssayAccess } from "@/server/services/essay-access";
-import { getOrGenerateEssayStageMcq } from "@/server/services/essay-stage-mcq";
+import { buildDeterministicStageMcqPack } from "@/server/services/essay-stage-mcq";
 
 export const runtime = "nodejs";
 
@@ -37,7 +38,10 @@ export async function GET(
       throw new ApiRouteError("高中 DSE 論述工作坊請選擇高中課題題目。", 403);
     }
 
-    const mcqPack = await getOrGenerateEssayStageMcq(prompt);
+    // 避免在學生 GET 請求內觸發未計入配額的付費 LLM 呼叫（P1-2）：
+    // 優先讀取已快取結果，否則以確定性結構模板回傳（不含藍圖例證外洩）。
+    const cached = getCachedEssayStageMcq(prompt.id);
+    const mcqPack = cached ?? buildDeterministicStageMcqPack(prompt);
     return jsonOk({ mcqPack });
   });
 }

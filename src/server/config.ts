@@ -917,10 +917,12 @@ export function getServerConfig(): ServerConfig {
       "DEMO_AUTO_PUBLISH_QUESTIONS",
       process.env.NODE_ENV !== "production",
     ),
-    // Sprint 7.8：通過自動品質驗證的題目可即時供學生自學（任何環境，包括正式環境），
-    // 毋須等待教師逐題預先批准；教師覆核改為事後補救。設為 false 可回復「只發布
-    // 經人工覆核題目」的舊行為（已通過自動驗證的題目會留在草稿）。
-    autoPublishValidatedQuestions: readBoolean("AUTO_PUBLISH_VALIDATED_QUESTIONS", true),
+    // 預設值：正式環境為 false（fail-closed），避免未經獨立驗證的 AI 題目自動發布；
+    // 本機／測試環境保留 true（或可由環境變數明確覆寫）。
+    autoPublishValidatedQuestions: readBoolean(
+      "AUTO_PUBLISH_VALIDATED_QUESTIONS",
+      process.env.NODE_ENV !== "production",
+    ),
     // 解釋未達標是否暫緩派發（產品政策，預設 off = 維持現行行為）。
     // 不合法或空白一律回退 off（fail-open 於「維持現狀」而不是意外封鎖全部題目），
     // 並由 describeConfigIssues() 產生 error 級設定警示。

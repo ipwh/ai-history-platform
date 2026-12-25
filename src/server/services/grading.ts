@@ -151,6 +151,14 @@ function isNearMiss(normalizedAnswer: string, normalizedAccepted: string): boole
   // 太短的答案（例如「封建」）差異意義不大，不標示為不確定
   if (Math.min(normalizedAnswer.length, normalizedAccepted.length) < 3) return false;
 
+  // 數字／年份差異屬明確史實錯誤（例如 1914 vs 1918、1945 vs 1949），絕不可視為錯別字。
+  const hasDigits = /\d/.test(normalizedAnswer) || /\d/.test(normalizedAccepted);
+  if (hasDigits) {
+    const answerDigits = normalizedAnswer.replace(/\D+/g, "");
+    const acceptedDigits = normalizedAccepted.replace(/\D+/g, "");
+    if (answerDigits !== acceptedDigits) return false;
+  }
+
   let prefix = 0;
   while (
     prefix < normalizedAnswer.length &&
@@ -239,7 +247,7 @@ export function gradeSubmittedAnswer(
   }
 
   const outcomes = parts.map((part, index) =>
-    gradeAnswer({ ...question, correctAnswer: expected[index]! }, part),
+    gradeAnswer({ ...question, correctAnswer: expected[index]!, acceptedAnswers: [] }, part),
   );
   const isCorrect = outcomes.every((outcome) => outcome.isCorrect === true);
   const uncertain = !isCorrect && outcomes.some((outcome) => outcome.uncertain === true);

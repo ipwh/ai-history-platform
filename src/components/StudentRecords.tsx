@@ -17,6 +17,7 @@ import type {
 import { EmptyState, ErrorNotice, Loading, Notice, StatBox } from "@/components/ui";
 import { PracticeRecordCard } from "@/components/PracticeRecordCard";
 import { SkillProgressCard } from "@/components/SkillProgressCard";
+import { StudentDbqRecords } from "@/components/StudentDbqRecords";
 import { StudentEssayRecords } from "@/components/StudentEssayRecords";
 
 interface Filters {
@@ -76,11 +77,13 @@ export function StudentRecords() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [essayAllowed, setEssayAllowed] = useState(false);
   const [skills, setSkills] = useState<SkillProgressSummary[]>([]);
-  const [activeTab, setActiveTab] = useState<"practice" | "essay">(() => {
+  const [abilityProfile, setAbilityProfile] =
+    useState<LearningProgressPayload["abilityProfile"]>(null);
+  const [activeTab, setActiveTab] = useState<"practice" | "dbq" | "essay">(() => {
     if (typeof window !== "undefined") {
-      return new URLSearchParams(window.location.search).get("tab") === "essay"
-        ? "essay"
-        : "practice";
+      const tab = new URLSearchParams(window.location.search).get("tab");
+      if (tab === "essay") return "essay";
+      if (tab === "dbq") return "dbq";
     }
     return "practice";
   });
@@ -104,8 +107,9 @@ export function StudentRecords() {
     api
       .get<LearningProgressPayload>(`/api/progress?learnerId=${encodeURIComponent(getLearnerId())}`)
       .then((progress) => {
-        if (!cancelled && Array.isArray(progress.skills)) {
-          setSkills(progress.skills);
+        if (!cancelled) {
+          if (Array.isArray(progress.skills)) setSkills(progress.skills);
+          setAbilityProfile(progress.abilityProfile ?? null);
         }
       })
       .catch(() => {
@@ -201,17 +205,26 @@ export function StudentRecords() {
             🖨️ 下載考前錯題溫習單（A4 PDF）
           </a>
         </div>
-        {essayAllowed ? (
-          <div className="flex flex-wrap gap-2 pt-2" role="tablist" aria-label="切換記錄類別">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "practice"}
-              className={`btn text-xs ${activeTab === "practice" ? "btn-primary" : ""}`}
-              onClick={() => setActiveTab("practice")}
-            >
-              📝 客觀題練習記錄（MC／填充）
-            </button>
+        <div className="flex flex-wrap gap-2 pt-2" role="tablist" aria-label="切換記錄類別">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "practice"}
+            className={`btn text-xs ${activeTab === "practice" ? "btn-primary" : ""}`}
+            onClick={() => setActiveTab("practice")}
+          >
+            📝 客觀題練習記錄（MC／填充）
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "dbq"}
+            className={`btn text-xs ${activeTab === "dbq" ? "btn-primary" : ""}`}
+            onClick={() => setActiveTab("dbq")}
+          >
+            🖼️ 資料回應題（DBQ）記錄
+          </button>
+          {essayAllowed ? (
             <button
               type="button"
               role="tab"
@@ -221,13 +234,14 @@ export function StudentRecords() {
             >
               ✍️ 論述自學記錄（獨立統計）
             </button>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </header>
 
+      {activeTab === "dbq" ? <StudentDbqRecords /> : null}
       {essayAllowed && activeTab === "essay" ? <StudentEssayRecords /> : null}
 
-      {essayAllowed && activeTab === "essay" ? null : (
+      {activeTab === "dbq" || (essayAllowed && activeTab === "essay") ? null : (
       <>
       <section className="card flex flex-col gap-3">
         <div className="card__heading">
@@ -400,6 +414,49 @@ export function StudentRecords() {
           </Notice>
         ) : null}
       </section>
+
+      {abilityProfile ? (
+        <section className="card space-y-3" aria-label="歷史思維能力剖析">
+          <div className="card__heading">
+            <h2 className="card__title">歷史思維能力剖析（L1–L4）</h2>
+            <span className="text-xs text-slate-500">
+              已排除 {abilityProfile.excludedBlankSkillAttempts} 次缺技能標籤作答
+            </span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {abilityProfile.levels.map((item) => (
+              <div
+                key={item.level}
+                className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+              >
+                <p className="font-semibold text-slate-800">{item.label}</p>
+                <p className="mt-1 text-lg font-bold text-slate-900">
+                  {item.scorePercent !== null ? `${item.scorePercent}%` : "樣本不足"}
+                </p>
+                <p className="mt-0.5 text-slate-600">{item.note}</p>
+              </div>
+            ))}
+          </div>
+          {abilityProfile.recommendedPractice.length > 0 ? (
+            <div className="space-y-1.5 border-t border-slate-200 pt-2 text-xs">
+              <p className="font-semibold text-slate-800">個人化針對練習建議：</p>
+              <ul className="space-y-1">
+                {abilityProfile.recommendedPractice.map((rec, idx) => (
+                  <li key={`${rec.kind}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-slate-700">
+                      <strong>{rec.title}</strong> — {rec.reason}
+                    </span>
+                    <Link href={rec.targetHref} className="text-blue-700 hover:underline">
+                      前往練習 →
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <p className="text-[11px] text-slate-500">{abilityProfile.disclaimer}</p>
+        </section>
+      ) : null}
 
       <SkillProgressCard skills={skills} />
 

@@ -1,5 +1,5 @@
 import { handleRoute, jsonOk } from "@/server/http";
-import { resolveOptionalLearnerId } from "@/server/auth/guards";
+import { getRequestUser, isTeacherUser, resolveOptionalLearnerId } from "@/server/auth/guards";
 import { summarizeSessionsForRecords } from "@/server/repositories/practice";
 import { listTopics } from "@/server/repositories/topics";
 import {
@@ -20,10 +20,12 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   return handleRoute(async () => {
     const params = new URL(request.url).searchParams;
+    const user = await getRequestUser(request);
+    const staff = isTeacherUser(user);
     const learnerId = await resolveOptionalLearnerId(request, params.get("learnerId"));
 
     const topics = listTopics()
-      .filter((topic) => topic.level !== 0)
+      .filter((topic) => topic.level !== 0 && (staff || topic.published))
       .map((topic) => ({
         id: topic.id,
         title: topic.title,

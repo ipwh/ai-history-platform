@@ -62,6 +62,8 @@ export function StudyHubView({
   const [glossary, setGlossary] = useState<BilingualGlossaryItem[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
   const speechSupported = useSyncExternalStore(
     subscribeNever,
     () => typeof window !== "undefined" && "speechSynthesis" in window,
@@ -86,14 +88,15 @@ export function StudyHubView({
         }
         setLoading(false);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
+        setLoadError(err instanceof Error ? err.message : "暫時無法載入時軸與詞彙資料，請重試。");
         setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [initialTopic, resolvedInitialGrade]);
+  }, [initialTopic, resolvedInitialGrade, retryToken]);
 
   const topicOptions = useMemo(() => {
     return ALL_CURRICULUM_TOPICS.filter((topic) => matchesGrade(topic.id, gradeFilter)).map(
@@ -159,6 +162,25 @@ export function StudyHubView({
 
   return (
     <div className="space-y-5">
+      {loadError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setLoadError(null);
+              setLoading(true);
+              setRetryToken((n) => n + 1);
+            }}
+          >
+            重試
+          </button>
+        </div>
+      )}
       <div className="page-head">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>

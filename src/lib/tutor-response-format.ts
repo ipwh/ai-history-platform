@@ -4,29 +4,61 @@ export interface TutorResponseSections {
   selfCheckQuestion: string | null;
 }
 
-function extractSingleLineSection(
+function extractSection(
   content: string,
   marker: string,
   maxLength: number,
+  allowMultiLine = false,
 ): { content: string; value: string | null } {
   const lines = content.split(/\r?\n/);
   const markerIndex = lines.findIndex((line) => line.trim() === marker);
   if (markerIndex < 0) return { content, value: null };
 
-  const value = lines[markerIndex + 1]?.trim() ?? "";
-  const followingLine = lines[markerIndex + 2]?.trim();
-  if (
-    value.length === 0 ||
-    value.length > maxLength ||
-    (followingLine !== undefined && followingLine.length > 0)
-  ) {
+  if (!allowMultiLine) {
+    const value = lines[markerIndex + 1]?.trim() ?? "";
+    const followingLine = lines[markerIndex + 2]?.trim();
+    if (
+      value.length === 0 ||
+      value.length > maxLength ||
+      (followingLine !== undefined && followingLine.length > 0)
+    ) {
+      return { content, value: null };
+    }
+
+    const start = markerIndex > 0 && lines[markerIndex - 1]?.trim() === ""
+      ? markerIndex - 1
+      : markerIndex;
+    const end = followingLine === "" ? markerIndex + 3 : markerIndex + 2;
+    return {
+      content: [...lines.slice(0, start), ...lines.slice(end)]
+        .join("\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim(),
+      value,
+    };
+  }
+
+  // 多行區塊：從 marker 下一行起收集，直至遇上空白行或另一個 `【…】` 標題為止。
+  const collected: string[] = [];
+  let cursor = markerIndex + 1;
+  while (cursor < lines.length) {
+    const line = lines[cursor] ?? "";
+    const trimmed = line.trim();
+    if (trimmed.length === 0) break;
+    if (/^【[^】]+】/.test(trimmed)) break;
+    collected.push(trimmed);
+    cursor += 1;
+  }
+
+  const value = collected.join("\n").trim();
+  if (value.length === 0 || value.length > maxLength) {
     return { content, value: null };
   }
 
   const start = markerIndex > 0 && lines[markerIndex - 1]?.trim() === ""
     ? markerIndex - 1
     : markerIndex;
-  const end = followingLine === "" ? markerIndex + 3 : markerIndex + 2;
+  const end = lines[cursor]?.trim() === "" ? cursor + 1 : cursor;
   return {
     content: [...lines.slice(0, start), ...lines.slice(end)]
       .join("\n")
@@ -38,11 +70,12 @@ function extractSingleLineSection(
 
 /** Extracts the two explicitly marked learning blocks while preserving unmarked answers. */
 export function parseTutorResponseSections(content: string): TutorResponseSections {
-  const selfCheck = extractSingleLineSection(content, "【自我檢查題】", 240);
-  const coreKnowledge = extractSingleLineSection(
+  const selfCheck = extractSection(content, "【自我檢查題】", 240, false);
+  const coreKnowledge = extractSection(
     selfCheck.content,
     "【核心知識】",
     600,
+    true,
   );
   return {
     content: coreKnowledge.content,

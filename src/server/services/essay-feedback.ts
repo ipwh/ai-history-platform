@@ -505,7 +505,8 @@ export function detectOutOfRangeYears(
   text: string,
   bounds: EssayBlueprint["timeBounds"],
 ): number[] {
-  const matches = text.match(/\b(18\d{2}|19\d{2}|20[0-2]\d)\b/g) ?? [];
+  // 支援古代／近代早期三位或四位年份（1000–2029），不再忽略 1800 年以前之年代錯誤
+  const matches = text.match(/(?<!\d)(1\d{3}|20[0-2]\d)(?!\d)/g) ?? [];
   const out = new Set<number>();
   for (const token of matches) {
     const year = Number(token);
@@ -685,8 +686,8 @@ export function applyCalibratedBandGuardrails(input: {
 } {
   const capReasons: string[] = [];
 
-  // 階段一至三絕不輸出整體 DSE 等級區間
-  if (input.stage !== "full") {
+  // 階段一至三，或初中題目（不論字數），絕不輸出高中 DSE 25 分制等級區間
+  if (input.stage !== "full" || input.prompt.stage === "junior") {
     return { estimatedBand: null, bandCapReasons: [] };
   }
 
@@ -703,17 +704,12 @@ export function applyCalibratedBandGuardrails(input: {
     return {
       estimatedBand: null,
       bandCapReasons: [
-        input.prompt.stage === "junior"
-          ? "請以香港繁體中文作答後再進行批改。"
-          : "本自學模組供中四至中六中文組使用，請以香港繁體中文作答後再進行等級區間推算。",
+        "本自學模組供中四至中六中文組使用，請以香港繁體中文作答後再進行等級區間推算。",
       ],
     };
   }
 
   if (input.wordCount < ESSAY_FULL_ESTIMATE_MIN_CHARS) {
-    if (input.prompt.stage === "junior") {
-      return { estimatedBand: null, bandCapReasons: [] };
-    }
     return {
       estimatedBand: null,
       bandCapReasons: [
@@ -1565,7 +1561,11 @@ export async function evaluateEssaySubmission(input: {
     return {
       feedback: {
         ...fallback,
-        summary: `AI 回饋服務暫時未能連線，系統已改以校本結構檢核引擎提供基本形成性回饋（作答約 ${wordCount} 字）。稍後可再按「提交以取得 AI 回饋」。`,
+        // LLM 異常時暫緩發出等級區間，不以關鍵詞規則冒充可靠批改
+        estimatedBand: null,
+        bandRationale: null,
+        bandCapReasons: [],
+        summary: `AI 回饋服務暫時未能連線，系統已暫緩估算參考等級區間，以免產生不可靠評分（作答約 ${wordCount} 字）。以下僅提供結構與年代提醒，請稍後重試。`,
       },
       provider: "fallback",
       model: null,

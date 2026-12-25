@@ -50,6 +50,89 @@ export function extractDbqAssetFileName(keyOrLocator: string): string | null {
   return null;
 }
 
+/** 教學教材等一般上載檔的 GCS 物件路徑（防止 Cloud Run 縮容後遺失上載教材，P2-6）。 */
+export function normalizeUploadObjectKey(keyOrLocator: string): string | null {
+  const normalized = keyOrLocator.replace(/\\/g, "/").replace(/^\/+/, "").trim();
+  if (!normalized || normalized.includes("..")) return null;
+  const uploadsMarker = normalized.lastIndexOf("/uploads/");
+  const rel = uploadsMarker >= 0 ? normalized.slice(uploadsMarker + "/uploads/".length) : normalized;
+  if (!rel || rel.startsWith(".") || rel.includes("..")) return null;
+  return rel;
+}
+
+export async function mirrorUploadToGcs(
+  keyOrLocator: string,
+  data: Buffer,
+  io: DbqAssetMirrorIO = {},
+): Promise<boolean> {
+  const rel = normalizeUploadObjectKey(keyOrLocator);
+  const backup = resolveBackup(io);
+  if (!rel || !backup.enabled || !backup.bucket) return false;
+  const cleanPrefix = backup.prefix.replace(/^\/+|\/+$/g, "");
+  const objectName = cleanPrefix ? `${cleanPrefix}/uploads/${rel}` : `uploads/${rel}`;
+  const url = `${UPLOAD_BASE}/b/${encodeURIComponent(backup.bucket)}/o?uploadType=media&name=${encodeURIComponent(objectName)}`;
+  try {
+    const token = await resolveToken(io);
+    const response = await (io.fetchImpl ?? fetch)(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/octet-stream",
+      },
+      body: new Uint8Array(data),
+      signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function restoreUploadFromGcs(
+  keyOrLocator: string,
+  io: DbqAssetMirrorIO = {},
+): Promise<Buffer | null> {
+  const rel = normalizeUploadObjectKey(keyOrLocator);
+  const backup = resolveBackup(io);
+  if (!rel || !backup.enabled || !backup.bucket) return null;
+  const cleanPrefix = backup.prefix.replace(/^\/+|\/+$/g, "");
+  const objectName = cleanPrefix ? `${cleanPrefix}/uploads/${rel}` : `uploads/${rel}`;
+  const url = `${STORAGE_API_BASE}/${encodeURIComponent(backup.bucket)}/${encodeURI(objectName)}?alt=media`;
+  try {
+    const token = await resolveToken(io);
+    const response = await (io.fetchImpl ?? fetch)(url, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    return Buffer.from(await response.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteUploadFromGcs(
+  keyOrLocator: string,
+  io: DbqAssetMirrorIO = {},
+): Promise<void> {
+  const rel = normalizeUploadObjectKey(keyOrLocator);
+  const backup = resolveBackup(io);
+  if (!rel || !backup.enabled || !backup.bucket) return;
+  const cleanPrefix = backup.prefix.replace(/^\/+|\/+$/g, "");
+  const objectName = cleanPrefix ? `${cleanPrefix}/uploads/${rel}` : `uploads/${rel}`;
+  const url = `${STORAGE_API_BASE}/storage/v1/b/${encodeURIComponent(backup.bucket)}/o/${encodeURIComponent(objectName)}`;
+  try {
+    const token = await resolveToken(io);
+    await (io.fetchImpl ?? fetch)(url, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS),
+    });
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
 export function dbqAssetGcsObjectName(prefix: string, fileName: string): string {
   const cleanPrefix = prefix.replace(/^\/+|\/+$/g, "");
   return cleanPrefix ? `${cleanPrefix}/dbq-assets/${fileName}` : `dbq-assets/${fileName}`;

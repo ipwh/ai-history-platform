@@ -54,6 +54,11 @@ export interface HistoryTermGroup {
    * 這一組才算命中，避免「新界五大族」被當成「新界租借」。
    */
   requiresAny?: string[];
+  /**
+   * 只供檢索／詞彙展開使用，不得在填充題批改時視為等價標準答案（例如上位詞與
+   * 下位詞、人物與發明、不同歷史時期的相似機構）。
+   */
+  gradingExcludedAliases?: string[];
 }
 
 /**
@@ -249,6 +254,7 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
   {
     canonical: "石器時代",
     aliases: ["舊石器時代", "新石器時代", "stone age"],
+    gradingExcludedAliases: ["舊石器時代", "新石器時代"],
     category: "event",
     scope: "課題1",
   },
@@ -506,6 +512,7 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
     // 2026-11-06 英文實測：「What was the printing press?」原本被當成離題。
     canonical: "活字印刷術",
     aliases: ["活字印刷", "印刷術", "printing press", "movable type", "gutenberg", "古騰堡"],
+    gradingExcludedAliases: ["gutenberg", "古騰堡"],
     category: "reform",
     scope: "課題5",
   },
@@ -791,6 +798,7 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
       "新界",
       "convention for the extension of hong kong territory",
     ],
+    gradingExcludedAliases: ["新界"],
     requiresAny: ["租", "界址", "條約", "1898", "九十九年", "99年"],
     category: "treaty",
     scope: "課題8",
@@ -1009,6 +1017,7 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
   {
     canonical: "東華醫院",
     aliases: ["東華三院", "tung wah hospital"],
+    gradingExcludedAliases: ["東華三院"],
     category: "institution",
     scope: "課題8",
   },
@@ -1027,12 +1036,14 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
   {
     canonical: "立法局",
     aliases: ["立法會", "legislative council", "legco"],
+    gradingExcludedAliases: ["立法會"],
     category: "institution",
     scope: "課題8",
   },
   {
     canonical: "行政局",
     aliases: ["行政會議", "executive council", "exco"],
+    gradingExcludedAliases: ["行政會議"],
     category: "institution",
     scope: "課題8",
   },
@@ -1301,6 +1312,7 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
   {
     canonical: "柏林危機",
     aliases: ["柏林封鎖", "berlin blockade", "berlin crisis"],
+    gradingExcludedAliases: ["柏林封鎖", "berlin blockade"],
     category: "event",
     scope: "課題10",
   },
@@ -1476,6 +1488,7 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
   {
     canonical: "世界人權宣言",
     aliases: ["人權宣言", "universal declaration of human rights"],
+    gradingExcludedAliases: ["人權宣言"],
     category: "treaty",
     scope: "課題11",
   },
@@ -1972,13 +1985,29 @@ export const HISTORY_TERM_GROUPS: readonly HistoryTermGroup[] = [
   },
 ];
 
-/** 所有寫法（已標準化）→ 課程慣用寫法 */
+/** 所有寫法（已標準化）→ 課程慣用寫法（供檢索與詞彙展開用） */
 const canonicalIndex: ReadonlyMap<string, string> = (() => {
   const index = new Map<string, string>();
   for (const group of HISTORY_TERM_GROUPS) {
     for (const term of [group.canonical, ...group.aliases]) {
       const key = normalizeHistoryAnswer(term);
       if (key.length > 0 && !index.has(key)) index.set(key, group.canonical);
+    }
+  }
+  return index;
+})();
+
+/** 批改專用的標準化寫法 → 詞彙組（排除 `gradingExcludedAliases`） */
+const gradingGroupIndex: ReadonlyMap<string, HistoryTermGroup> = (() => {
+  const index = new Map<string, HistoryTermGroup>();
+  for (const group of HISTORY_TERM_GROUPS) {
+    const excluded = new Set(
+      (group.gradingExcludedAliases ?? []).map((term) => normalizeHistoryAnswer(term)),
+    );
+    for (const term of [group.canonical, ...group.aliases]) {
+      const key = normalizeHistoryAnswer(term);
+      if (key.length === 0 || excluded.has(key)) continue;
+      if (!index.has(key)) index.set(key, group);
     }
   }
   return index;
@@ -2096,7 +2125,11 @@ export function historyTermAliases(referenceAnswer: string): string[] {
  *
  * 標準答案以「/」列出多個可接受寫法時，逐一比對。
  */
-export function historyAnswersMatch(studentAnswer: string, referenceAnswer: string): boolean {
+export function historyAnswersMatch(
+  studentAnswer: string,
+  referenceAnswer: string,
+  contextText?: string,
+): boolean {
   const answer = normalizeHistoryAnswer(studentAnswer);
   if (answer.length === 0) return false;
 
@@ -2106,11 +2139,23 @@ export function historyAnswersMatch(studentAnswer: string, referenceAnswer: stri
     .filter((part) => part.length > 0);
   if (references.includes(answer)) return true;
 
-  const answerCanonical = canonicalIndex.get(answer);
-  if (answerCanonical === undefined) return false;
+  const answerGroup = gradingGroupIndex.get(answer);
+  if (answerGroup === undefined) return false;
+
+  // 若詞彙組設有 requiresAny（例如「展拓香港界址專條」的簡稱），學生答案或額外語境必須
+  // 包含至少一個限定用語，避免過度寬鬆的簡稱在缺乏語境時被判對。
+  if (answerGroup.requiresAny && answerGroup.requiresAny.length > 0) {
+    const normalizedCanonical = normalizeHistoryAnswer(answerGroup.canonical);
+    const fullContext = normalizeHistoryAnswer(`${studentAnswer} ${contextText ?? ""}`);
+    const hasRequiredCue =
+      answer === normalizedCanonical ||
+      answerGroup.requiresAny.some((cue) => fullContext.includes(normalizeHistoryAnswer(cue)));
+    if (!hasRequiredCue) return false;
+  }
 
   return references.some((reference) => {
-    const referenceCanonical = canonicalIndex.get(reference) ?? reference;
-    return referenceCanonical === answerCanonical;
+    const referenceGroup = gradingGroupIndex.get(reference);
+    const referenceCanonical = referenceGroup?.canonical ?? reference;
+    return referenceCanonical === answerGroup.canonical;
   });
 }

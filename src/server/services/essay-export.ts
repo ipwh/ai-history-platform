@@ -5,6 +5,7 @@ import {
   ESSAY_DIMENSION_LEVEL_LABELS,
   ESSAY_FEEDBACK_DISCLAIMER,
   ESSAY_GRADE_BAND_META,
+  ESSAY_JUNIOR_FEEDBACK_DISCLAIMER,
   ESSAY_STAGE_LABELS,
   ESSAY_TYPE_LABELS,
   type StudentEssayRecordItem,
@@ -16,11 +17,22 @@ export async function buildStudentEssayPortfolioPdf(
   records: readonly StudentEssayRecordItem[],
   studentLabel: string,
 ): Promise<Buffer> {
+  const allJunior = records.length > 0 && records.every((r) => r.promptStage === "junior");
+  const docTitle = allJunior
+    ? "香港初中歷史科論述寫作個人自學溫習集"
+    : "香港 DSE 歷史科論述題（卷二）個人自學溫習集";
+  const disclaimerText = allJunior
+    ? ESSAY_JUNIOR_FEEDBACK_DISCLAIMER
+    : ESSAY_FEEDBACK_DISCLAIMER;
+  const footerText = allJunior
+    ? "AI 歷史科自學平台｜初中歷史寫作自學記錄（僅供形成性參考）"
+    : "AI 歷史科自學平台｜DSE 論述題自學記錄（非 HKEAA 官方評分）";
+
   const blocks: PdfBlock[] = [
-    { kind: "title", text: "香港 DSE 歷史科論述題（卷二）個人自學溫習集" },
+    { kind: "title", text: docTitle },
     {
       kind: "note",
-      text: `學生／帳戶：${studentLabel}｜匯出日期：${new Date().toISOString().slice(0, 10)}｜記錄數：${records.length} 項\n${ESSAY_FEEDBACK_DISCLAIMER}`,
+      text: `學生／帳戶：${studentLabel}｜匯出日期：${new Date().toISOString().slice(0, 10)}｜記錄數：${records.length} 項\n${disclaimerText}`,
     },
   ];
 
@@ -89,7 +101,7 @@ export async function buildStudentEssayPortfolioPdf(
   }
 
   return buildPdf(blocks, {
-    title: "DSE 歷史科論述題個人自學溫習集",
-    footer: "AI 歷史科自學平台｜DSE 論述題自學記錄（非 HKEAA 官方評分）",
+    title: docTitle,
+    footer: footerText,
   });
 }

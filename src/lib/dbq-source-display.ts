@@ -1,6 +1,17 @@
 import { inferChartDataFromSource } from "./dbq-chart-inference";
+import {
+  computeImageTextStatus,
+  stripInternalCalloutFields,
+  verifyAndNormalizeImageTextCallouts,
+} from "./dbq-image-terminology";
 import { parseDelimitedTableText } from "./dbq-table-parser";
-import type { DbqSource, DbqSourceChart, DbqSourceTable } from "./dbq-types";
+import type {
+  DbqImageTextCallout,
+  DbqSource,
+  DbqSourceAuthenticity,
+  DbqSourceChart,
+  DbqSourceTable,
+} from "./dbq-types";
 
 const IMAGE_SOURCE_TYPES = new Set<DbqSource["sourceType"]>([
   "cartoon",
@@ -211,4 +222,202 @@ export function resolveDbqSourceDisplay(
     effectiveChartData,
     effectiveTableData,
   };
+}
+
+export interface DbqSourceAuthenticityBadge {
+  status: DbqSourceAuthenticity;
+  label: string;
+  disclosure: string | null;
+  isAiReconstruction: boolean;
+  isVerified: boolean;
+}
+
+/**
+ * 統一決定學生介面上的史料真實性標籤與揭露聲明。
+ * AI 生成情境／漫畫永不得標示為真實一手史料。
+ */
+export function resolveDbqSourceAuthenticity(source: DbqSource): DbqSourceAuthenticityBadge {
+  const raw = source.sourceAuthenticity;
+  const prov = `${source.provenance} ${source.title}`;
+  const looksAi =
+    raw === "ai-reconstruction" ||
+    /AI\s*創作|AI\s*生成|非真實史料|情境重構/.test(prov);
+
+  if (looksAi) {
+    return {
+      status: "ai-reconstruction",
+      label: "AI 創作歷史情境（非真實史料）",
+      disclosure:
+        "此素材由 AI 輔助創作以輔助理解歷史情境，並非真實一手歷史文件或當時漫畫；不可作為評估史料真偽、原作者意圖或真實歷史輿論的依據。",
+      isAiReconstruction: true,
+      isVerified: false,
+    };
+  }
+  if (raw === "verified-archival-source") {
+    return {
+      status: "verified-archival-source",
+      label: "真實歷史史料（已核實）",
+      disclosure: null,
+      isAiReconstruction: false,
+      isVerified: true,
+    };
+  }
+  if (raw === "verified-published-source") {
+    return {
+      status: "verified-published-source",
+      label: "真實歷史史料（已核實）",
+      disclosure: null,
+      isAiReconstruction: false,
+      isVerified: true,
+    };
+  }
+  if (raw === "verified-textbook-adaptation") {
+    return {
+      status: "verified-textbook-adaptation",
+      label: "已核實教材改編",
+      disclosure: "此史料改編自已核實教學資料或出版物，非檔案原件逐字影印。",
+      isAiReconstruction: false,
+      isVerified: true,
+    };
+  }
+  if (raw === "rejected") {
+    return {
+      status: "rejected",
+      label: "已退回素材",
+      disclosure: "此素材未能通過核實，暫不適合作為正式評核史料。",
+      isAiReconstruction: false,
+      isVerified: false,
+    };
+  }
+  return {
+    status: raw ?? "unverified",
+    label: "待核實史料",
+    disclosure: "此史料尚未完成獨立出處核實，請配合教材與其他史料審慎查證。",
+    isAiReconstruction: false,
+    isVerified: false,
+  };
+}
+
+interface CuratedImageTranslationRule {
+  originalText: string;
+  translation: string;
+  objectLocation: string;
+  translationLine: string;
+  confidence: "high" | "medium" | "low";
+  textRole: DbqImageTextCallout["textRole"];
+  ocrConfidence: "high" | "medium" | "low";
+  translationConfidence: "high" | "medium" | "low";
+  translationSource: "curated";
+  verificationStatus: "verified-translation";
+}
+
+const CURATED_DBQ_IMAGE_TRANSLATIONS: Readonly<Record<string, CuratedImageTranslationRule[]>> = {
+  dbq_e006807331104ae3: [
+    {
+      originalText: "League of Nations",
+      translation: "國際聯盟",
+      objectLocation: "漫畫中樹幹上的英文標籤",
+      translationLine: "League of Nations：國際聯盟（標示於漫畫中的樹幹）",
+      confidence: "high",
+      textRole: "object-label",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+  ],
+  dbq_6c55e5f92a894591: [
+    {
+      originalText: "CHINA",
+      translation: "中國",
+      objectLocation: "漫畫右側噴火龍背上的英文標籤",
+      translationLine: "CHINA：中國（標示於漫畫右側噴火龍背上）",
+      confidence: "high",
+      textRole: "object-label",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+    {
+      originalText: "Valtman'78",
+      translation: "瓦爾特曼 1978 年署名（漫畫家簽名）",
+      objectLocation: "漫畫右下角署名方框",
+      translationLine: "Valtman'78：瓦爾特曼 1978 年署名（漫畫右下角）",
+      confidence: "high",
+      textRole: "caption",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    },
+  ],
+};
+
+/**
+ * 針對已確認需補充外文標籤中譯的指定 DBQ 題組，非破壞性地補齊繁體中文譯註與物件定位標記
+ * （保留原圖及原有英文文字，不覆蓋已存在的正確內容）。
+ * 同時對所有題組執行香港歷史科標準譯名規範化、計算 `imageTextStatus`，並移除內部審核欄位 `reviewerNote`。
+ */
+export function applyCuratedDbqImageTranslations(
+  promptId: string,
+  sources: DbqSource[],
+): DbqSource[] {
+  const rules = CURATED_DBQ_IMAGE_TRANSLATIONS[promptId] ?? [];
+
+  return sources.map((source) => {
+    const effectiveType = inferCartoonOrPosterSourceType(source) ?? source.sourceType;
+    const isVisual = IMAGE_SOURCE_TYPES.has(effectiveType) || Boolean(source.imageUrl?.trim());
+    if (!isVisual) return source;
+
+    const existingTranslation = source.imageTextTranslation?.trim() ?? "";
+    const missingLines = rules
+      .filter(
+        (rule) =>
+          !existingTranslation.includes(rule.translation) ||
+          !existingTranslation.toLowerCase().includes(rule.originalText.toLowerCase()),
+      )
+      .map((rule) => rule.translationLine);
+
+    const existingCallouts: DbqImageTextCallout[] = source.imageTextCallouts ?? [];
+    const mergedCallouts: DbqImageTextCallout[] = [...existingCallouts];
+    for (const rule of rules) {
+      const exists = mergedCallouts.some(
+        (c) =>
+          c.originalText.toLowerCase() === rule.originalText.toLowerCase() &&
+          c.objectLocation.toLowerCase() === rule.objectLocation.toLowerCase(),
+      );
+      if (!exists) {
+        mergedCallouts.push({
+          originalText: rule.originalText,
+          translation: rule.translation,
+          objectLocation: rule.objectLocation,
+          confidence: rule.confidence,
+          textRole: rule.textRole,
+          ocrConfidence: rule.ocrConfidence,
+          translationConfidence: rule.translationConfidence,
+          translationSource: rule.translationSource,
+          verificationStatus: rule.verificationStatus,
+        });
+      }
+    }
+
+    const normalizedCallouts =
+      mergedCallouts.length > 0
+        ? stripInternalCalloutFields(verifyAndNormalizeImageTextCallouts(mergedCallouts))
+        : undefined;
+
+    const nextTranslation = [existingTranslation, ...missingLines]
+      .filter((line) => line.length > 0)
+      .join("\n");
+
+    const nextSource: DbqSource = {
+      ...source,
+      imageTextTranslation: nextTranslation || undefined,
+      ...(normalizedCallouts ? { imageTextCallouts: normalizedCallouts } : {}),
+    };
+
+    const imageTextStatus = computeImageTextStatus(nextSource);
+    return imageTextStatus ? { ...nextSource, imageTextStatus } : nextSource;
+  });
 }

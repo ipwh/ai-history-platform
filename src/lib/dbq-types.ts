@@ -397,6 +397,84 @@ export function inferProvenanceMeta(input: {
   return Object.keys(meta).length > 0 ? meta : undefined;
 }
 
+export const DBQ_SOURCE_AUTHENTICITY_STATUSES = [
+  "verified-archival-source",
+  "verified-published-source",
+  "verified-textbook-adaptation",
+  "ai-reconstruction",
+  "unverified",
+  "rejected",
+  "pending-automated-verification",
+] as const;
+export type DbqSourceAuthenticity = (typeof DBQ_SOURCE_AUTHENTICITY_STATUSES)[number];
+export const dbqSourceAuthenticitySchema = z.enum(DBQ_SOURCE_AUTHENTICITY_STATUSES);
+
+export const DBQ_IMAGE_TEXT_ROLES = [
+  "title",
+  "heading",
+  "caption",
+  "object-label",
+  "speech-bubble",
+  "entity-name",
+  "date",
+  "map-label",
+  "chart-label",
+  "number-unit",
+  "footnote",
+  "slogan",
+] as const;
+export type DbqImageTextRole = (typeof DBQ_IMAGE_TEXT_ROLES)[number];
+
+export const DBQ_IMAGE_TEXT_ROLE_LABELS: Record<DbqImageTextRole, string> = {
+  title: "主標題",
+  heading: "副標題／欄標",
+  caption: "圖說／註釋",
+  "object-label": "物件標籤",
+  "speech-bubble": "對話氣泡",
+  "entity-name": "人物／國家／機構",
+  date: "年份／日期",
+  "map-label": "地圖標註",
+  "chart-label": "圖表標題／軸標",
+  "number-unit": "數值／單位",
+  footnote: "註腳",
+  slogan: "口號／諷刺標語",
+};
+
+export const dbqImageTextBoundingBoxSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  width: z.number().min(0).max(1),
+  height: z.number().min(0).max(1),
+});
+export type DbqImageTextBoundingBox = z.infer<typeof dbqImageTextBoundingBoxSchema>;
+
+export const dbqImageTextCalloutSchema = z.object({
+  originalText: z.string().min(1).max(200),
+  translation: z.string().min(1).max(200),
+  objectLocation: z.string().min(1).max(200),
+  confidence: z.enum(["high", "medium", "low"]).default("high"),
+  boundingBox: dbqImageTextBoundingBoxSchema.optional(),
+  textRole: z.enum(DBQ_IMAGE_TEXT_ROLES).optional(),
+  ocrConfidence: z.enum(["high", "medium", "low"]).optional(),
+  translationConfidence: z.enum(["high", "medium", "low"]).optional(),
+  translationSource: z.enum(["curated", "vision-model", "manual"]).optional(),
+  verificationStatus: z
+    .enum(["verified-translation", "pending-verification", "uncertain", "untranslated"])
+    .optional(),
+  /** 僅限教師／內部審核用途，序列化給學生端前必須移除 */
+  reviewerNote: z.string().max(400).optional(),
+});
+export type DbqImageTextCallout = z.infer<typeof dbqImageTextCalloutSchema>;
+
+export const DBQ_IMAGE_TEXT_STATUSES = [
+  "complete",
+  "partial-uncertain",
+  "no-foreign-text",
+  "missing-translation",
+] as const;
+export type DbqImageTextStatus = (typeof DBQ_IMAGE_TEXT_STATUSES)[number];
+export const dbqImageTextStatusSchema = z.enum(DBQ_IMAGE_TEXT_STATUSES);
+
 export const dbqSourceSchema = z.object({
   label: z.string().min(1),
   title: z.string().min(1),
@@ -404,10 +482,13 @@ export const dbqSourceSchema = z.object({
   provenanceMeta: dbqProvenanceMetaSchema.optional(),
   content: z.string().min(1),
   sourceType: z.enum(DBQ_SOURCE_TYPES).default("text"),
+  sourceAuthenticity: dbqSourceAuthenticitySchema.optional(),
   imageCaption: z.string().optional(),
   imageUrl: z.string().optional(),
   imageAlt: z.string().optional(),
   imageTextTranslation: z.string().optional(),
+  imageTextCallouts: z.array(dbqImageTextCalloutSchema).optional(),
+  imageTextStatus: dbqImageTextStatusSchema.optional(),
   assetId: z.string().optional(),
   sourceUrl: z.string().optional(),
   sourceNote: z.string().optional(),
@@ -589,6 +670,7 @@ export interface DbqAttemptRecord {
   promptId: string;
   status: "draft" | "submitted" | "revised";
   answers: Record<string, string>;
+  inquiryNotes?: Record<string, string>;
   createdAt: string;
   updatedAt: string;
 }

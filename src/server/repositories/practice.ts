@@ -512,13 +512,13 @@ function sessionRecordWhere(filter: SessionRecordFilter): { clause: string; para
     conditions.push("s.topic_id = ?");
     params.push(filter.topicId);
   }
-  // created_at 為 ISO 字串，取前 10 個字元即日期部分，可直接作字串比較
+  // created_at 為 UTC ISO 字串；轉為香港時間（UTC+8）日期部分比較，避免凌晨作答跨日落差
   if (filter.from) {
-    conditions.push("substr(s.created_at, 1, 10) >= ?");
+    conditions.push("date(s.created_at, '+8 hours') >= ?");
     params.push(filter.from);
   }
   if (filter.to) {
-    conditions.push("substr(s.created_at, 1, 10) <= ?");
+    conditions.push("date(s.created_at, '+8 hours') <= ?");
     params.push(filter.to);
   }
   if (typeof filter.correctMin === "number") {
@@ -695,7 +695,8 @@ export function listPublishedAttemptsForLearner(
        FROM attempts a
        JOIN practice_sessions s ON s.id = a.session_id
        JOIN questions q ON q.id = a.question_id
-       WHERE s.learner_id = ? AND q.status = 'published'${clause}
+       WHERE s.learner_id = ? AND q.status = 'published' AND q.teacher_confirmation_required = 0
+         AND (a.question_revision IS NULL OR a.question_revision = q.revision)${clause}
        ORDER BY a.answered_at ASC, a.id ASC`,
     )
     .all(...params) as unknown as {
@@ -725,7 +726,7 @@ export function listPublishedQuestionsForProgress(
 ): { id: string; sectionId: string; skill: string | null }[] {
   return getDb()
     .prepare(
-      "SELECT id, section_id AS sectionId, skill FROM questions WHERE topic_id = ? AND status = 'published'",
+      "SELECT id, section_id AS sectionId, skill FROM questions WHERE topic_id = ? AND status = 'published' AND teacher_confirmation_required = 0",
     )
     .all(topicId) as unknown as { id: string; sectionId: string; skill: string | null }[];
 }

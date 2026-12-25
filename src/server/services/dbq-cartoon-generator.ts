@@ -583,6 +583,7 @@ async function runEnsureDbqPromptCartoonImages(
       nextSources[idx] = {
         ...src,
         sourceType: visualType,
+        sourceAuthenticity: "ai-reconstruction",
         assetId: existingAsset.id,
         imageUrl: `/api/dbq/assets/${existingAsset.id}`,
         imageAlt: src.imageAlt || src.content || src.title,
@@ -614,6 +615,7 @@ async function runEnsureDbqPromptCartoonImages(
     nextSources[idx] = {
       ...src,
       sourceType: visualType,
+      sourceAuthenticity: "ai-reconstruction",
       assetId,
       imageUrl: `/api/dbq/assets/${assetId}`,
       imageAlt: src.imageAlt || src.content || src.title,

@@ -1,0 +1,268 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  computeImageTextStatus,
+  lookupHkHistoryTranslation,
+  normalizeToHkTraditionalChinese,
+  stripInternalCalloutFields,
+  verifyAndNormalizeImageTextCallouts,
+} from "../src/lib/dbq-image-terminology";
+import {
+  applyCuratedDbqImageTranslations,
+  resolveDbqSourceAuthenticity,
+} from "../src/lib/dbq-source-display";
+import type { DbqImageTextCallout, DbqSource } from "../src/lib/dbq-types";
+import { backfillMissingImageTextTranslations } from "../src/server/services/dbq-generator";
+
+function makeCartoonSource(overrides: Partial<DbqSource> = {}): DbqSource {
+  return {
+    label: "資料 A",
+    title: "1930 年代國際聯盟政治漫畫",
+    provenance: "歷史報章政治漫畫",
+    content: "政治漫畫",
+    sourceType: "cartoon",
+    sourceAuthenticity: "verified-archival-source",
+    imageUrl: "https://example.org/original-cartoon.png",
+    ...overrides,
+  };
+}
+
+describe("DBQ Image Text Recognition & Traditional Chinese Translation Quality", () => {
+  it("translates curated case dbq_e006807331104ae3 (League of Nations → 國際聯盟, tree trunk) non-destructively", () => {
+    const originalUrl = "https://example.org/league-cartoon.png";
+    const [updated] = applyCuratedDbqImageTranslations("dbq_e006807331104ae3", [
+      makeCartoonSource({ imageUrl: originalUrl }),
+    ]);
+
+    expect(updated.imageUrl).toBe(originalUrl);
+    expect(updated.imageTextTranslation).toContain("League of Nations");
+    expect(updated.imageTextTranslation).toContain("國際聯盟");
+    expect(updated.imageTextTranslation).toContain("樹幹");
+    expect(updated.imageTextCallouts?.[0]).toMatchObject({
+      originalText: "League of Nations",
+      translation: "國際聯盟",
+      objectLocation: "漫畫中樹幹上的英文標籤",
+      textRole: "object-label",
+      ocrConfidence: "high",
+      translationConfidence: "high",
+      translationSource: "curated",
+      verificationStatus: "verified-translation",
+    });
+    expect(updated.imageTextStatus).toBe("complete");
+  });
+
+  it("translates curated case dbq_6c55e5f92a894591 (CHINA → 中國) and preserves original image", () => {
+    const originalUrl = "https://example.org/china-cartoon.png";
+    const [updated] = applyCuratedDbqImageTranslations("dbq_6c55e5f92a894591", [
+      makeCartoonSource({
+        title: "近代中國局勢政治漫畫",
+        imageUrl: originalUrl,
+      }),
+    ]);
+
+    expect(updated.imageUrl).toBe(originalUrl);
+    expect(updated.imageTextTranslation).toContain("CHINA：中國");
+    expect(updated.imageTextCallouts?.[0]).toMatchObject({
+      originalText: "CHINA",
+      translation: "中國",
+      verificationStatus: "verified-translation",
+    });
+    expect(updated.imageTextStatus).toBe("complete");
+  });
+
+  it("normalizes Mainland/Simplified terminology to Hong Kong Traditional Chinese", () => {
+    expect(normalizeToHkTraditionalChinese("希特勒与斯大林签订协议")).toBe(
+      "希特拉与史太林签订協定",
+    );
+    expect(normalizeToHkTraditionalChinese("丘吉尔反对绥靖政策")).toBe(
+      "邱吉爾反对綏靖政策",
+    );
+    expect(normalizeToHkTraditionalChinese("朝鲜战争与马歇尔计划")).toBe(
+      "韓戰与馬歇爾計劃",
+    );
+    expect(normalizeToHkTraditionalChinese("凡尔赛条约及国际联盟")).toBe(
+      "凡爾賽條約及國際聯盟",
+    );
+    expect(normalizeToHkTraditionalChinese("義大利")).toBe("意大利");
+  });
+
+  it("looks up established Hong Kong historical proper nouns, treaties, and institutions", () => {
+    expect(lookupHkHistoryTranslation("League of Nations")).toBe("國際聯盟");
+    expect(lookupHkHistoryTranslation("Treaty of Versailles")).toBe("《凡爾賽條約》");
+    expect(lookupHkHistoryTranslation("NATO")).toBe("北大西洋公約組織");
+    expect(lookupHkHistoryTranslation("Legislative Council")).toBe("立法局");
+    expect(lookupHkHistoryTranslation("Hitler")).toBe("希特拉");
+    expect(lookupHkHistoryTranslation("Manchuria")).toBe("滿洲");
+  });
+
+  it("preserves multiple labels, dates, numbers, and duplicate text in distinct locations while deduplicating identical pairs", () => {
+    const callouts: DbqImageTextCallout[] = [
+      {
+        originalText: "CHINA",
+        translation: "中國",
+        objectLocation: "左側人物外套標籤",
+        confidence: "high",
+        textRole: "entity-name",
+      },
+      {
+        originalText: "CHINA",
+        translation: "中國",
+        objectLocation: "左側人物外套標籤", // 相同位置 → 去重
+        confidence: "high",
+        textRole: "entity-name",
+      },
+      {
+        originalText: "CHINA",
+        translation: "中國",
+        objectLocation: "右側旗幟標籤", // 不同位置 → 保留
+        confidence: "high",
+        textRole: "object-label",
+      },
+      {
+        originalText: "1931",
+        translation: "1931年",
+        objectLocation: "右下角日期標示",
+        confidence: "high",
+        textRole: "date",
+      },
+      {
+        originalText: "50%",
+        translation: "50%",
+        objectLocation: "圖表縱軸數值",
+        confidence: "high",
+        textRole: "number-unit",
+      },
+    ];
+
+    const normalized = verifyAndNormalizeImageTextCallouts(callouts);
+    expect(normalized).toHaveLength(4);
+    expect(normalized.filter((c) => c.originalText === "CHINA")).toHaveLength(2);
+    expect(normalized.some((c) => c.textRole === "date" && c.originalText === "1931")).toBe(true);
+    expect(normalized.some((c) => c.textRole === "number-unit" && c.originalText === "50%")).toBe(true);
+  });
+
+  it("never upgrades low-confidence OCR to verified-translation and flags partial-uncertain status", () => {
+    const callouts = verifyAndNormalizeImageTextCallouts([
+      {
+        originalText: "M?nch?",
+        translation: "疑似地名（原文模糊）",
+        objectLocation: "背景地圖右上角",
+        confidence: "low",
+        ocrConfidence: "low",
+        verificationStatus: "verified-translation",
+      },
+    ]);
+
+    expect(callouts[0].verificationStatus).toBe("uncertain");
+    expect(callouts[0].confidence).toBe("low");
+    expect(callouts[0].translationConfidence).toBe("low");
+
+    const status = computeImageTextStatus(
+      makeCartoonSource({ imageTextCallouts: callouts }),
+    );
+    expect(status).toBe("partial-uncertain");
+  });
+
+  it("marks untranslated identical English labels as untranslated and missing text as missing-translation", () => {
+    const [untranslated] = verifyAndNormalizeImageTextCallouts([
+      {
+        originalText: "UnknownSloganXYZ",
+        translation: "UnknownSloganXYZ",
+        objectLocation: "上方橫額",
+        confidence: "medium",
+      },
+    ]);
+    expect(untranslated.verificationStatus).toBe("untranslated");
+
+    expect(computeImageTextStatus(makeCartoonSource())).toBe("missing-translation");
+  });
+
+  it("strips internal reviewerNote before exposing callouts to students (even for non-curated IDs)", () => {
+    const [sanitized] = applyCuratedDbqImageTranslations("dbq_custom_non_curated", [
+      makeCartoonSource({
+        imageTextCallouts: [
+          {
+            originalText: "Appeasement",
+            translation: "綏靖政策",
+            objectLocation: "標語牌",
+            confidence: "high",
+            reviewerNote: "INTERNAL-TEACHER-ONLY-NOTE",
+          },
+        ],
+      }),
+    ]);
+
+    expect(sanitized.imageTextCallouts?.[0].reviewerNote).toBeUndefined();
+    expect(stripInternalCalloutFields(sanitized.imageTextCallouts)?.[0].reviewerNote).toBeUndefined();
+  });
+
+  it("handles long Traditional Chinese translations without truncating valid callout fields", () => {
+    const longTrans = "這是一段相當長的諷刺對話繁體中文譯註，用於測試手機與桌面版面換行及資料契約相容性，不會被意外截斷。".repeat(2);
+    const [result] = verifyAndNormalizeImageTextCallouts([
+      {
+        originalText: "Long satirical speech bubble text from the 1938 cartoon",
+        translation: longTrans,
+        objectLocation: "中央人物對話氣泡",
+        confidence: "medium",
+        textRole: "speech-bubble",
+      },
+    ]);
+    expect(result.translation).toBe(longTrans);
+    expect(result.textRole).toBe("speech-bubble");
+  });
+
+  it("supports both structured { translation, callouts } and legacy string responses in backfillMissingImageTextTranslations", async () => {
+    const img = {
+      label: "資料 A：測試漫畫",
+      mimeType: "image/png" as const,
+      base64: "AAAA",
+    };
+
+    const structured = await backfillMissingImageTextTranslations({
+      sources: [makeCartoonSource({ title: "測試漫畫" })],
+      visionImages: [img],
+      usedVision: true,
+      nonTextDirectives: [{ slotIndex: 0, slotLabel: "資料 A", title: "測試漫畫" }],
+      translateFn: async () => ({
+        translation: "League of Nations：國際聯盟（樹幹）",
+        callouts: [
+          {
+            originalText: "League of Nations",
+            translation: "國際聯盟",
+            objectLocation: "樹幹",
+            confidence: "high",
+            textRole: "object-label",
+            ocrConfidence: "high",
+            translationConfidence: "high",
+          },
+        ],
+      }),
+    });
+    expect(structured[0].imageTextStatus).toBe("complete");
+    expect(structured[0].imageTextCallouts?.[0].translationSource).toBe("vision-model");
+
+    const noneRes = await backfillMissingImageTextTranslations({
+      sources: [makeCartoonSource({ title: "測試漫畫" })],
+      visionImages: [img],
+      usedVision: true,
+      nonTextDirectives: [{ slotIndex: 0, slotLabel: "資料 A", title: "測試漫畫" }],
+      translateFn: async () => "NONE",
+    });
+    expect(noneRes[0].imageTextStatus).toBe("no-foreign-text");
+  });
+
+  it("keeps translation verification strictly separate from sourceAuthenticity", () => {
+    const [aiCartoon] = applyCuratedDbqImageTranslations("dbq_e006807331104ae3", [
+      makeCartoonSource({
+        sourceAuthenticity: "ai-reconstruction",
+        provenance: "AI 創作歷史情境（非真實史料）",
+      }),
+    ]);
+
+    expect(aiCartoon.imageTextCallouts?.[0].verificationStatus).toBe("verified-translation");
+    const badge = resolveDbqSourceAuthenticity(aiCartoon);
+    expect(badge.isAiReconstruction).toBe(true);
+    expect(badge.isVerified).toBe(false);
+    expect(badge.label).toBe("AI 創作歷史情境（非真實史料）");
+  });
+});
